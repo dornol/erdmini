@@ -1391,10 +1391,10 @@ describe('applyAutoLayout', () => {
     expect(out.tables.find((t) => t.id === 'h1')!.position).toEqual({ x: 999, y: 888 });
   });
 
-  it('supports smart layout', () => {
+  it('supports smart and left-to-right hierarchical layouts', () => {
     const schema = withTables([tbl('a'), tbl('b'), tbl('c')]);
-    const { moved } = applyAutoLayout(schema, 'smart');
-    expect(moved).toBe(3);
+    expect(applyAutoLayout(schema, 'smart').moved).toBe(3);
+    expect(applyAutoLayout(schema, 'hierarchical-lr').moved).toBe(3);
   });
 
   it('returns the schema unchanged when every table is locked', () => {

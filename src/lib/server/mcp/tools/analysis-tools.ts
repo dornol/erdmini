@@ -25,10 +25,10 @@ export const registerAnalysisTools: RegisterFn = (server, ctx) => {
 
   server.tool(
     'auto_layout',
-    'Automatically arrange tables on the canvas. Algorithms: smart (FK-aware spread with hub anchoring and edge avoidance — recommended), grid (rows/cols), hierarchical (referenced tables above referencing ones, barycenter ordering), radial (force-directed), radial-tree (concentric rings from the highest-degree hub — IntelliJ-style). Locked tables are never moved and the arranged tables are kept clear of them. Set groupByGroup=true to cluster by group (ignored by smart); set schema to arrange only one schema namespace.',
+    'Automatically arrange tables on the canvas. Algorithms: smart (FK-aware spread with hub anchoring and edge avoidance — recommended), grid (rows/cols), hierarchical (layered: referenced tables above referencing ones, crossing-minimized), hierarchical-lr (same, referenced tables on the left — FK lines attach to table sides, so this often reads best for ERDs), radial (force-directed), radial-tree (concentric rings from the highest-degree hub — IntelliJ-style). Locked tables are never moved and the arranged tables are kept clear of them. Set groupByGroup=true to cluster by group (ignored by smart); set schema to arrange only one schema namespace.',
     {
       projectId: z.string().max(256).describe('Project ID'),
-      type: z.enum(['smart', 'grid', 'hierarchical', 'radial', 'radial-tree']).describe('Layout algorithm'),
+      type: z.enum(['smart', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree']).describe('Layout algorithm'),
       groupByGroup: z.boolean().optional().describe('Layout groups separately (default: false)'),
       schema: z.string().max(256).optional().describe('Only arrange tables in this schema namespace (default: all tables)'),
     },

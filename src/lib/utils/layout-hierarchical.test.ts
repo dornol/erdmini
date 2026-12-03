@@ -80,6 +80,32 @@ describe('hierarchicalLayout — structure', () => {
     expect(disjoint(g, o)).toBe(true);
   });
 
+  it('TB: the orphan block sits right of the graph and is no taller than it', () => {
+    const connected = [tbl('a'), tbl('b', ['a']), tbl('c', ['b']), tbl('d', ['c'])];
+    const orphans = Array.from({ length: 9 }, (_, i) => tbl(`o${i}`));
+    const l = layout([...connected, ...orphans]);
+    const g = bbox(connected.map((t) => l.rect(t.id)));
+    const o = bbox(orphans.map((t) => l.rect(t.id)));
+    expect(o.minX).toBeGreaterThanOrEqual(g.maxX);
+    expect(o.minY).toBe(g.minY);
+    expect(o.maxY - o.minY).toBeLessThanOrEqual(g.maxY - g.minY);
+  });
+
+  it('LR: the orphan block sits below the graph and is no wider than it', () => {
+    const connected = [tbl('a'), tbl('b', ['a']), tbl('c', ['b']), tbl('d', ['c'])];
+    const orphans = Array.from({ length: 5 }, (_, i) => tbl(`o${i}`));
+    const l = layout([...connected, ...orphans], 'LR');
+    const g = bbox(connected.map((t) => l.rect(t.id)));
+    const o = bbox(orphans.map((t) => l.rect(t.id)));
+    expect(o.minY).toBeGreaterThanOrEqual(g.maxY);
+    expect(o.maxX - o.minX).toBeLessThanOrEqual(g.maxX - g.minX);
+  });
+
+  it('only orphans: a plain square-ish grid', () => {
+    const l = layout(Array.from({ length: 9 }, (_, i) => tbl(`o${i}`)));
+    expect(new Set([...l.positions.values()].map((p) => p.y)).size).toBe(3);
+  });
+
   it('disconnected components get separate, non-overlapping areas', () => {
     const c1 = [tbl('a'), tbl('a1', ['a']), tbl('a2', ['a'])];
     const c2 = [tbl('b'), tbl('b1', ['b']), tbl('b2', ['b1'])];

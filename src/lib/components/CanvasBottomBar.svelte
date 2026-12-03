@@ -72,6 +72,7 @@
     { type: 'smart', label: () => m.layout_smart() },
     { type: 'grid', label: () => m.layout_grid() },
     { type: 'hierarchical', label: () => m.layout_hierarchical() },
+    { type: 'hierarchical-lr', label: () => m.layout_hierarchical_lr() },
     { type: 'radial', label: () => m.layout_radial() },
     { type: 'radial-tree', label: () => m.layout_radial_tree() },
   ];

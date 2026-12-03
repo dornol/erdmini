@@ -5,9 +5,9 @@ import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
 import { getFilteredColumnCount } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
 import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, type Pos, type SubLayout, type TableSizer } from './layout-shared';
-import { hierarchicalLayout } from './layout-hierarchical';
+import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
 
-export type LayoutType = 'grid' | 'hierarchical' | 'radial' | 'radial-tree' | 'smart';
+export type LayoutType = 'grid' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'radial-tree' | 'smart';
 
 const RING_GAP = 8;
 const ARC_PAD = 4;
@@ -188,9 +188,9 @@ function gridLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
 // ─── Hierarchical Layout ────────────────────────────────────────────
 // Sugiyama-style layered layout — see layout-hierarchical.ts
 
-function hierarchicalLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
+function hierarchicalLayoutFlat(tables: Table[], sz: TableSizer, dir: LayerDirection): Map<string, Pos> {
   if (tables.length === 0) return new Map();
-  const sl = hierarchicalLayout(tables, sz);
+  const sl = hierarchicalLayout(tables, sz, dir);
   const result = new Map<string, Pos>();
   for (const [id, pos] of sl.positions) {
     result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -1352,9 +1352,12 @@ function layoutByType(
         ? withGroupClustering(tables, (g) => gridLayoutSingle(bfsOrder(g), sz))
         : gridLayoutFlat(tables, sz);
     case 'hierarchical':
+    case 'hierarchical-lr': {
+      const dir: LayerDirection = type === 'hierarchical-lr' ? 'LR' : 'TB';
       return grouped
-        ? withGroupClustering(tables, (g) => hierarchicalLayout(g, sz))
-        : hierarchicalLayoutFlat(tables, sz);
+        ? withGroupClustering(tables, (g) => hierarchicalLayout(g, sz, dir))
+        : hierarchicalLayoutFlat(tables, sz, dir);
+    }
     case 'radial':
       return grouped
         ? withGroupClustering(tables, (g) => radialLayoutSingle(g, sz))

@@ -1,5 +1,5 @@
 import type { Table } from '$lib/types/erd';
-import { GAP_X, GAP_Y, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
+import { GAP_X, GAP_Y, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 
 /**
  * Layered (Sugiyama-style) layout for FK graphs. Referenced tables sit in
@@ -18,7 +18,8 @@ import { GAP_X, GAP_Y, packGrid, shelfPack, type Pos, type SubLayout, type Table
  * Over-wide layers are wrapped after a first ordering pass: their sink tables are
  * dealt round-robin (in order) into extra rows, so children stay under their parent
  * as a compact block, then ordering runs again.
- * Components are packed into shelves; tables with no FK at all go into a grid block.
+ * Components are packed into shelves; tables with no FK at all go into a grid
+ * block beside the graph — to its right in TB, below it in LR — sized to match it.
  *
  * Direction 'TB' stacks layers top→bottom (referenced tables on top); 'LR' puts
  * referenced tables on the left. Deterministic for the same input.
@@ -60,12 +61,41 @@ export function hierarchicalLayout(
   const orphans = tables.filter((t) => parents.get(t.id)!.length === 0 && !hasChild.has(t.id));
   const connected = tables.filter((t) => parents.get(t.id)!.length > 0 || hasChild.has(t.id));
 
-  const blocks = components(connected, parents).map((comp) => layoutComponent(comp, parents, sz, direction));
-  if (orphans.length > 0) {
-    const sorted = [...orphans].sort(byName);
-    blocks.push(packGrid(sorted, Math.ceil(Math.sqrt(sorted.length)), sz));
+  const sortedOrphans = [...orphans].sort(byName);
+  if (connected.length === 0) return packGrid(sortedOrphans, Math.ceil(Math.sqrt(orphans.length)), sz);
+
+  const graph = shelfPack(components(connected, parents).map((comp) => layoutComponent(comp, parents, sz, direction)));
+  if (orphans.length === 0) return graph;
+  return placeBeside(graph, orphanBlock(sortedOrphans, graph, sz, direction), direction);
+}
+
+/**
+ * Grid of orphan tables that matches the graph: in TB it is a column strip no
+ * taller than the graph (fewest columns that fit); in LR a row strip no wider
+ * than the graph (most columns that fit).
+ */
+function orphanBlock(orphans: Table[], graph: SubLayout, sz: TableSizer, dir: LayerDirection): SubLayout {
+  if (dir === 'TB') {
+    for (let cols = 1; cols < orphans.length; cols++) {
+      const block = packGrid(orphans, cols, sz);
+      if (block.height <= graph.height) return block;
+    }
+    return packGrid(orphans, orphans.length, sz);
   }
-  return shelfPack(blocks);
+  for (let cols = orphans.length; cols > 1; cols--) {
+    const block = packGrid(orphans, cols, sz);
+    if (block.width <= graph.width) return block;
+  }
+  return packGrid(orphans, 1, sz);
+}
+
+function placeBeside(graph: SubLayout, side: SubLayout, dir: LayerDirection): SubLayout {
+  const positions = new Map(graph.positions);
+  const [dx, dy] = dir === 'TB' ? [graph.width + GROUP_GAP, 0] : [0, graph.height + GROUP_GAP];
+  for (const [id, p] of side.positions) positions.set(id, { x: p.x + dx, y: p.y + dy });
+  return dir === 'TB'
+    ? { positions, width: dx + side.width, height: Math.max(graph.height, side.height) }
+    : { positions, width: Math.max(graph.width, side.width), height: dy + side.height };
 }
 
 // ─── Graph helpers ──────────────────────────────────────────────────

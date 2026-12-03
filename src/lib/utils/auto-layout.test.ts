@@ -695,7 +695,7 @@ describe('edge cases', () => {
 
 // ─── Shared fixtures for layout-quality tests ───────────────────────
 
-const ALL_TYPES = ['grid', 'hierarchical', 'radial', 'radial-tree', 'smart'] as const;
+const ALL_TYPES = ['grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'smart'] as const;
 
 /** Deterministic random FK schema: table i references up to 2 earlier tables. */
 function randomSchema(n: number, seed = 1): Table[] {

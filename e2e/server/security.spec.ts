@@ -5536,7 +5536,7 @@ const mcpMutationCases: McpMutationCase[] = [
   { tool: 'export_prisma', args: {}, invalid: [{ includeComments: 'true' }] },
   { tool: 'export_dbml', args: {}, invalid: [{ includeIndexes: 'true' }] },
 
-  ...['grid', 'hierarchical', 'radial', 'radial-tree'].map(type => ({ tool: 'auto_layout', variant: type, args: { type, groupByGroup: true }, invalid: [{ type: 'invalid' }, { type, groupByGroup: 'true' }] })),
+  ...['grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree'].map(type => ({ tool: 'auto_layout', variant: type, args: { type, groupByGroup: true }, invalid: [{ type: 'invalid' }, { type, groupByGroup: 'true' }] })),
   { tool: 'get_table_by_name', args: { name: 'UsE', exact: false }, invalid: [{ name: 'missing' }, { name: 'use', exact: true }, { name: 'users', exact: 'true' }] },
   { tool: 'search_columns', args: { name: 'NO', type: 'VARCHAR', domainId: 'label' }, invalid: [{ type: 'invalid' }, { hasNoDomain: 'true' }] },
   { tool: 'find_orphan_tables', args: {}, invalid: [{ projectId: 123 }] },

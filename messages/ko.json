@@ -37,6 +37,7 @@
   "toolbar_image_export": "이미지",
   "layout_grid": "격자",
   "layout_hierarchical": "계층",
+  "layout_hierarchical_lr": "계층 (좌→우)",
   "layout_radial": "방사형",
   "layout_radial_tree": "방사 트리",
   "layout_smart": "스마트 (베타)",

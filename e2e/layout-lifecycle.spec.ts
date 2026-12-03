@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
 import { importSchema, savedSchema } from './helpers/local-schema';
 
-for (const algorithm of ['Smart', 'Grid', 'Hierarchical', 'Radial', 'Radial Tree']) {
+for (const algorithm of ['Smart', 'Grid', 'Hierarchical', 'Hierarchical (left to right)', 'Radial', 'Radial Tree']) {
   test(`${algorithm} layout changes only positions and supports undo, redo and reload`, async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 }); await page.goto('/'); await page.getByTestId('create-project').click();
     const model: ERDSchema = { version: '1', domains: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), memos: [],
