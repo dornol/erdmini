@@ -4,24 +4,15 @@ import type { Table } from '$lib/types/erd';
 import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
 import { getFilteredColumnCount } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
+import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, type Pos, type SubLayout, type TableSizer } from './layout-shared';
+import { hierarchicalLayout } from './layout-hierarchical';
 
 export type LayoutType = 'grid' | 'hierarchical' | 'radial' | 'radial-tree' | 'smart';
 
-const GAP_X  = 60;
-const GAP_Y  = 60;
-const MARGIN = 40;
-const GROUP_GAP = 80;
 const RING_GAP = 8;
 const ARC_PAD = 4;
 
-type Pos = { x: number; y: number };
-type SubLayout = { positions: Map<string, Pos>; width: number; height: number };
-
-/** Rendered size of a table card, used for spacing and overlap avoidance. */
-export interface TableSizer {
-  w(table: Table): number;
-  h(table: Table): number;
-}
+export type { TableSizer };
 
 function makeSizer(options?: LayoutOptions): TableSizer {
   const widths = options?.tableWidths;
@@ -180,39 +171,6 @@ function withGroupClustering(
 
 // ─── Grid Layout ────────────────────────────────────────────────────
 
-/** Lay out tables row-major in `cols` columns; each column is as wide as its widest table. */
-function packGrid(sorted: Table[], cols: number, sz: TableSizer): SubLayout {
-  const positions = new Map<string, Pos>();
-  if (sorted.length === 0) return { positions, width: 0, height: 0 };
-
-  const actualCols = Math.min(sorted.length, cols);
-  const rows = Math.ceil(sorted.length / actualCols);
-
-  const colW = new Array<number>(actualCols).fill(0);
-  const rowH = new Array<number>(rows).fill(0);
-  sorted.forEach((table, i) => {
-    const c = i % actualCols;
-    const r = Math.floor(i / actualCols);
-    colW[c] = Math.max(colW[c], sz.w(table));
-    rowH[r] = Math.max(rowH[r], sz.h(table));
-  });
-
-  const colX = new Array<number>(actualCols).fill(0);
-  for (let c = 1; c < actualCols; c++) colX[c] = colX[c - 1] + colW[c - 1] + GAP_X;
-  const rowY = new Array<number>(rows).fill(0);
-  for (let r = 1; r < rows; r++) rowY[r] = rowY[r - 1] + rowH[r - 1] + GAP_Y;
-
-  sorted.forEach((table, i) => {
-    positions.set(table.id, { x: colX[i % actualCols], y: rowY[Math.floor(i / actualCols)] });
-  });
-
-  return {
-    positions,
-    width: colX[actualCols - 1] + colW[actualCols - 1],
-    height: rowY[rows - 1] + rowH[rows - 1],
-  };
-}
-
 function gridLayoutSingle(sorted: Table[], sz: TableSizer): SubLayout {
   return packGrid(sorted, Math.ceil(Math.sqrt(sorted.length)), sz);
 }
@@ -228,181 +186,11 @@ function gridLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
 }
 
 // ─── Hierarchical Layout ────────────────────────────────────────────
-
-/**
- * Assign a level to each table so every referenced table sits above the tables
- * that reference it. Self-references are ignored and FK cycles are broken by
- * dropping DFS back edges (visiting tables by name for determinism), then each
- * table gets the longest-path depth from a root of the remaining DAG.
- */
-function assignLevels(tables: Table[]): Map<string, number> {
-  const tableIds = new Set(tables.map((t) => t.id));
-  const parents = new Map<string, string[]>();
-  for (const t of tables) {
-    const refs = new Set<string>();
-    for (const fk of t.foreignKeys) {
-      if (fk.referencedTableId !== t.id && tableIds.has(fk.referencedTableId)) {
-        refs.add(fk.referencedTableId);
-      }
-    }
-    parents.set(t.id, [...refs].sort());
-  }
-
-  // Cycle removal: drop edges that point back into the current DFS path.
-  const ordered = [...tables].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const state = new Map<string, 1 | 2>(); // 1 = on stack, 2 = done
-  const dagParents = new Map<string, string[]>();
-  for (const root of ordered) {
-    if (state.has(root.id)) continue;
-    const stack: Array<{ id: string; next: number }> = [{ id: root.id, next: 0 }];
-    state.set(root.id, 1);
-    dagParents.set(root.id, []);
-    while (stack.length > 0) {
-      const top = stack[stack.length - 1];
-      const ps = parents.get(top.id)!;
-      if (top.next >= ps.length) {
-        state.set(top.id, 2);
-        stack.pop();
-        continue;
-      }
-      const p = ps[top.next++];
-      const st = state.get(p);
-      if (st === 1) continue; // back edge → part of a cycle, ignore
-      dagParents.get(top.id)!.push(p);
-      if (st === undefined) {
-        state.set(p, 1);
-        dagParents.set(p, []);
-        stack.push({ id: p, next: 0 });
-      }
-    }
-  }
-
-  // Longest path from roots: children are finished after their parents in the DFS
-  // above, but compute iteratively with memoization to stay order-independent.
-  const levels = new Map<string, number>();
-  const levelOf = (start: string): number => {
-    const stack = [start];
-    while (stack.length > 0) {
-      const id = stack[stack.length - 1];
-      if (levels.has(id)) { stack.pop(); continue; }
-      const ps = dagParents.get(id)!;
-      const pending = ps.filter((p) => !levels.has(p));
-      if (pending.length > 0) { stack.push(...pending); continue; }
-      levels.set(id, ps.length === 0 ? 0 : Math.max(...ps.map((p) => levels.get(p)!)) + 1);
-      stack.pop();
-    }
-    return levels.get(start)!;
-  };
-  for (const t of tables) levelOf(t.id);
-  return levels;
-}
-
-function hierarchicalLayoutSingle(tables: Table[], sz: TableSizer): SubLayout {
-  const positions = new Map<string, Pos>();
-  if (tables.length === 0) return { positions, width: 0, height: 0 };
-
-  const byId = new Map(tables.map((t) => [t.id, t]));
-  const levels = assignLevels(tables);
-
-  // Group by level
-  const levelGroups = new Map<number, string[]>();
-  for (const [id, level] of levels) {
-    if (!levelGroups.has(level)) levelGroups.set(level, []);
-    levelGroups.get(level)!.push(id);
-  }
-
-  // Incoming FK count for level-0 sorting
-  const incomingCount = new Map<string, number>();
-  for (const t of tables) incomingCount.set(t.id, 0);
-  for (const t of tables) {
-    for (const fk of t.foreignKeys) {
-      if (incomingCount.has(fk.referencedTableId)) {
-        incomingCount.set(fk.referencedTableId, (incomingCount.get(fk.referencedTableId) ?? 0) + 1);
-      }
-    }
-  }
-
-  const levelNums = [...levelGroups.keys()].sort((a, b) => a - b);
-
-  // Track X index per table for barycenter
-  const xIndex = new Map<string, number>();
-
-  for (const level of levelNums) {
-    const ids = levelGroups.get(level)!;
-
-    if (level === 0) {
-      ids.sort((a, b) => {
-        const aIn = incomingCount.get(a) ?? 0;
-        const bIn = incomingCount.get(b) ?? 0;
-        if (aIn !== bIn) return bIn - aIn;
-        return (byId.get(a)?.name ?? '').localeCompare(byId.get(b)?.name ?? '');
-      });
-    } else {
-      const barycenter = new Map<string, number>();
-      for (const id of ids) {
-        const table = byId.get(id)!;
-        const parentIndices: number[] = [];
-        for (const fk of table.foreignKeys) {
-          if (xIndex.has(fk.referencedTableId)) {
-            parentIndices.push(xIndex.get(fk.referencedTableId)!);
-          }
-        }
-        barycenter.set(
-          id,
-          parentIndices.length > 0
-            ? parentIndices.reduce((s, v) => s + v, 0) / parentIndices.length
-            : Infinity,
-        );
-      }
-      ids.sort((a, b) => {
-        const ba = barycenter.get(a) ?? Infinity;
-        const bb = barycenter.get(b) ?? Infinity;
-        if (ba !== bb) return ba - bb;
-        return (byId.get(a)?.name ?? '').localeCompare(byId.get(b)?.name ?? '');
-      });
-    }
-
-    ids.forEach((id, i) => xIndex.set(id, i));
-  }
-
-  // Max height per level
-  const levelH = new Map<number, number>();
-  for (const [level, ids] of levelGroups) {
-    const max = Math.max(...ids.map((id) => {
-      const t = byId.get(id);
-      return t ? sz.h(t) : HEADER_H;
-    }));
-    levelH.set(level, max);
-  }
-
-  // Cumulative Y per level
-  const levelY = new Map<number, number>();
-  let y = 0;
-  for (const level of levelNums) {
-    levelY.set(level, y);
-    y += (levelH.get(level) ?? HEADER_H) + GAP_Y;
-  }
-
-  const widthOf = (id: string) => sz.w(byId.get(id)!);
-  const rowWidth = (ids: string[]) =>
-    ids.reduce((sum, id) => sum + widthOf(id), 0) + (ids.length - 1) * GAP_X;
-  const totalWidth = Math.max(...[...levelGroups.values()].map(rowWidth));
-
-  for (const [level, ids] of levelGroups) {
-    let x = (totalWidth - rowWidth(ids)) / 2;
-    for (const id of ids) {
-      positions.set(id, { x, y: levelY.get(level) ?? 0 });
-      x += widthOf(id) + GAP_X;
-    }
-  }
-
-  const height = y > 0 ? y - GAP_Y : 0;
-  return { positions, width: totalWidth, height };
-}
+// Sugiyama-style layered layout — see layout-hierarchical.ts
 
 function hierarchicalLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
   if (tables.length === 0) return new Map();
-  const sl = hierarchicalLayoutSingle(tables, sz);
+  const sl = hierarchicalLayout(tables, sz);
   const result = new Map<string, Pos>();
   for (const [id, pos] of sl.positions) {
     result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -1565,7 +1353,7 @@ function layoutByType(
         : gridLayoutFlat(tables, sz);
     case 'hierarchical':
       return grouped
-        ? withGroupClustering(tables, (g) => hierarchicalLayoutSingle(g, sz))
+        ? withGroupClustering(tables, (g) => hierarchicalLayout(g, sz))
         : hierarchicalLayoutFlat(tables, sz);
     case 'radial':
       return grouped

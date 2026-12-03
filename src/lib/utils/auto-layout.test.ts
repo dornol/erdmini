@@ -852,7 +852,9 @@ describe('hierarchical — self references and cycles', () => {
     const tables = [tbl('a', ['b']), tbl('b', ['a']), tbl('c', ['a'])];
     for (let i = 0; i < 20; i++) tables.push(tbl(`z${i}`));
     const r = computeLayout(tables, 'hierarchical');
-    expect(distinctYs(r)).toBeLessThanOrEqual(3);
+    // Orphans (z*) are packed in their own block; count only the cycle's tables
+    const cycle = new Map(['a', 'b', 'c'].map((id) => [id, r.get(id)!]));
+    expect(distinctYs(cycle)).toBeLessThanOrEqual(3);
   });
 
   it('a long cycle is laid out as a chain', () => {
