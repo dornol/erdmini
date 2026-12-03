@@ -15,9 +15,18 @@ const ARC_PAD = 4;
 type Pos = { x: number; y: number };
 type SubLayout = { positions: Map<string, Pos>; width: number; height: number };
 
-function tableHeight(table: Table): number {
-  const commentH = table.comment ? COMMENT_H : 0;
-  return HEADER_H + commentH + table.columns.length * ROW_H + BOTTOM_PAD;
+/** Rendered size of a table card, used for spacing and overlap avoidance. */
+export interface TableSizer {
+  w(table: Table): number;
+  h(table: Table): number;
+}
+
+function makeSizer(options?: LayoutOptions): TableSizer {
+  const widths = options?.tableWidths;
+  return {
+    w: (t) => Math.max(TABLE_W, widths?.get(t.id) ?? TABLE_W),
+    h: (t) => HEADER_H + (t.comment ? COMMENT_H : 0) + t.columns.length * ROW_H + BOTTOM_PAD,
+  };
 }
 
 // ─── Helper functions ───────────────────────────────────────────────
@@ -166,43 +175,46 @@ function withGroupClustering(
 
 // ─── Grid Layout ────────────────────────────────────────────────────
 
-function gridLayoutSingle(sorted: Table[]): SubLayout {
+/** Lay out tables row-major in `cols` columns; each column is as wide as its widest table. */
+function packGrid(sorted: Table[], cols: number, sz: TableSizer): SubLayout {
   const positions = new Map<string, Pos>();
   if (sorted.length === 0) return { positions, width: 0, height: 0 };
 
-  const cols = Math.ceil(Math.sqrt(sorted.length));
-  const rows = Math.ceil(sorted.length / cols);
+  const actualCols = Math.min(sorted.length, cols);
+  const rows = Math.ceil(sorted.length / actualCols);
 
+  const colW = new Array<number>(actualCols).fill(0);
   const rowH = new Array<number>(rows).fill(0);
   sorted.forEach((table, i) => {
-    const row = Math.floor(i / cols);
-    rowH[row] = Math.max(rowH[row], tableHeight(table));
+    const c = i % actualCols;
+    const r = Math.floor(i / actualCols);
+    colW[c] = Math.max(colW[c], sz.w(table));
+    rowH[r] = Math.max(rowH[r], sz.h(table));
   });
 
+  const colX = new Array<number>(actualCols).fill(0);
+  for (let c = 1; c < actualCols; c++) colX[c] = colX[c - 1] + colW[c - 1] + GAP_X;
   const rowY = new Array<number>(rows).fill(0);
-  for (let r = 1; r < rows; r++) {
-    rowY[r] = rowY[r - 1] + rowH[r - 1] + GAP_Y;
-  }
+  for (let r = 1; r < rows; r++) rowY[r] = rowY[r - 1] + rowH[r - 1] + GAP_Y;
 
   sorted.forEach((table, i) => {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    positions.set(table.id, {
-      x: col * (TABLE_W + GAP_X),
-      y: rowY[row],
-    });
+    positions.set(table.id, { x: colX[i % actualCols], y: rowY[Math.floor(i / actualCols)] });
   });
 
-  const actualCols = Math.min(sorted.length, cols);
-  const width = actualCols * TABLE_W + (actualCols - 1) * GAP_X;
-  const height = rowY[rows - 1] + rowH[rows - 1];
-
-  return { positions, width, height };
+  return {
+    positions,
+    width: colX[actualCols - 1] + colW[actualCols - 1],
+    height: rowY[rows - 1] + rowH[rows - 1],
+  };
 }
 
-function gridLayoutFlat(tables: Table[]): Map<string, Pos> {
+function gridLayoutSingle(sorted: Table[], sz: TableSizer): SubLayout {
+  return packGrid(sorted, Math.ceil(Math.sqrt(sorted.length)), sz);
+}
+
+function gridLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
   if (tables.length === 0) return new Map();
-  const sl = gridLayoutSingle(bfsOrder(tables));
+  const sl = gridLayoutSingle(bfsOrder(tables), sz);
   const result = new Map<string, Pos>();
   for (const [id, pos] of sl.positions) {
     result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -212,7 +224,7 @@ function gridLayoutFlat(tables: Table[]): Map<string, Pos> {
 
 // ─── Hierarchical Layout ────────────────────────────────────────────
 
-function hierarchicalLayoutSingle(tables: Table[]): SubLayout {
+function hierarchicalLayoutSingle(tables: Table[], sz: TableSizer): SubLayout {
   const positions = new Map<string, Pos>();
   if (tables.length === 0) return { positions, width: 0, height: 0 };
 
@@ -305,7 +317,7 @@ function hierarchicalLayoutSingle(tables: Table[]): SubLayout {
   for (const [level, ids] of levelGroups) {
     const max = Math.max(...ids.map((id) => {
       const t = byId.get(id);
-      return t ? tableHeight(t) : HEADER_H;
+      return t ? sz.h(t) : HEADER_H;
     }));
     levelH.set(level, max);
   }
@@ -318,27 +330,26 @@ function hierarchicalLayoutSingle(tables: Table[]): SubLayout {
     y += (levelH.get(level) ?? HEADER_H) + GAP_Y;
   }
 
-  const maxCount = Math.max(...[...levelGroups.values()].map((ids) => ids.length));
-  const totalWidth = maxCount * TABLE_W + (maxCount - 1) * GAP_X;
+  const widthOf = (id: string) => sz.w(byId.get(id)!);
+  const rowWidth = (ids: string[]) =>
+    ids.reduce((sum, id) => sum + widthOf(id), 0) + (ids.length - 1) * GAP_X;
+  const totalWidth = Math.max(...[...levelGroups.values()].map(rowWidth));
 
   for (const [level, ids] of levelGroups) {
-    const rowWidth = ids.length * TABLE_W + (ids.length - 1) * GAP_X;
-    const offsetX = (totalWidth - rowWidth) / 2;
-    ids.forEach((id, i) => {
-      positions.set(id, {
-        x: offsetX + i * (TABLE_W + GAP_X),
-        y: levelY.get(level) ?? 0,
-      });
-    });
+    let x = (totalWidth - rowWidth(ids)) / 2;
+    for (const id of ids) {
+      positions.set(id, { x, y: levelY.get(level) ?? 0 });
+      x += widthOf(id) + GAP_X;
+    }
   }
 
   const height = y > 0 ? y - GAP_Y : 0;
   return { positions, width: totalWidth, height };
 }
 
-function hierarchicalLayoutFlat(tables: Table[]): Map<string, Pos> {
+function hierarchicalLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
   if (tables.length === 0) return new Map();
-  const sl = hierarchicalLayoutSingle(tables);
+  const sl = hierarchicalLayoutSingle(tables, sz);
   const result = new Map<string, Pos>();
   for (const [id, pos] of sl.positions) {
     result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -350,10 +361,11 @@ function hierarchicalLayoutFlat(tables: Table[]): Map<string, Pos> {
 
 interface RNode extends SimulationNodeDatum {
   id: string;
+  w: number;
   h: number;
 }
 
-function radialLayoutSingle(tables: Table[]): SubLayout {
+function radialLayoutSingle(tables: Table[], sz: TableSizer): SubLayout {
   const positions = new Map<string, Pos>();
   if (tables.length === 0) return { positions, width: 0, height: 0 };
 
@@ -363,7 +375,8 @@ function radialLayoutSingle(tables: Table[]): SubLayout {
   const initR = Math.max(120, (n * (TABLE_W + GAP_X)) / (2 * Math.PI) * 0.45);
   const nodes: RNode[] = tables.map((t, i) => ({
     id: t.id,
-    h: tableHeight(t),
+    w: sz.w(t),
+    h: sz.h(t),
     x: cx + Math.cos((2 * Math.PI * i) / n) * initR,
     y: cy + Math.sin((2 * Math.PI * i) / n) * initR,
   }));
@@ -381,7 +394,7 @@ function radialLayoutSingle(tables: Table[]): SubLayout {
     .force('charge', forceManyBody<RNode>().strength(-350))
     .force('x', forceX(cx).strength(0.08))
     .force('y', forceY(cy).strength(0.08))
-    .force('collision', forceCollide<RNode>((d) => Math.hypot(TABLE_W / 2 + 10, d.h / 2 + 10)).strength(1))
+    .force('collision', forceCollide<RNode>((d) => Math.hypot(d.w / 2 + 10, d.h / 2 + 10)).strength(1))
     .stop();
 
   sim.tick(300);
@@ -389,18 +402,18 @@ function radialLayoutSingle(tables: Table[]): SubLayout {
   // Find bounding box
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const nd of nodes) {
-    const nx = (nd.x ?? 0) - TABLE_W / 2;
+    const nx = (nd.x ?? 0) - nd.w / 2;
     const ny = (nd.y ?? 0) - nd.h / 2;
     minX = Math.min(minX, nx);
     minY = Math.min(minY, ny);
-    maxX = Math.max(maxX, nx + TABLE_W);
+    maxX = Math.max(maxX, nx + nd.w);
     maxY = Math.max(maxY, ny + nd.h);
   }
 
   // Normalize to origin (0,0)
   for (const nd of nodes) {
     positions.set(nd.id, {
-      x: Math.round((nd.x ?? 0) - TABLE_W / 2 - minX),
+      x: Math.round((nd.x ?? 0) - nd.w / 2 - minX),
       y: Math.round((nd.y ?? 0) - nd.h / 2 - minY),
     });
   }
@@ -408,9 +421,9 @@ function radialLayoutSingle(tables: Table[]): SubLayout {
   return { positions, width: maxX - minX, height: maxY - minY };
 }
 
-function radialLayoutFlat(tables: Table[]): Map<string, Pos> {
+function radialLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
   if (tables.length === 0) return new Map();
-  const sl = radialLayoutSingle(tables);
+  const sl = radialLayoutSingle(tables, sz);
   const result = new Map<string, Pos>();
   for (const [id, pos] of sl.positions) {
     result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -465,13 +478,16 @@ function layoutRadialTreeComponent(
   rootId: string,
   byId: Map<string, Table>,
   adj: Map<string, Set<string>>,
+  sz: TableSizer,
 ): SubLayout {
   if (compIds.length === 1) {
     const t = byId.get(compIds[0])!;
     const positions = new Map<string, Pos>();
     positions.set(t.id, { x: 0, y: 0 });
-    return { positions, width: TABLE_W, height: tableHeight(t) };
+    return { positions, width: sz.w(t), height: sz.h(t) };
   }
+  const W = (id: string) => sz.w(byId.get(id)!);
+  const H = (id: string) => sz.h(byId.get(id)!);
 
   const compSet = new Set(compIds);
 
@@ -586,11 +602,12 @@ function layoutRadialTreeComponent(
 
   // Place nodes in BFS order. Root at origin; each subsequent node found by box-exit
   // from parent, then bumped outward to avoid any other already-placed node.
-  const centers = new Map<string, { x: number; y: number; h: number }>();
+  const centers = new Map<string, { x: number; y: number; w: number; h: number }>();
   const positions = new Map<string, Pos>();
-  const rootH = tableHeight(byId.get(rootId)!);
-  centers.set(rootId, { x: 0, y: 0, h: rootH });
-  positions.set(rootId, { x: -TABLE_W / 2, y: -rootH / 2 });
+  const rootW = W(rootId);
+  const rootH = H(rootId);
+  centers.set(rootId, { x: 0, y: 0, w: rootW, h: rootH });
+  positions.set(rootId, { x: -rootW / 2, y: -rootH / 2 });
 
   // Process parent-by-parent so we can flatten each sibling group to a common radius
   // (preserves rotational symmetry for star-like subtrees, while different parents
@@ -603,8 +620,7 @@ function layoutRadialTreeComponent(
     // 1) Initial per-sibling r: just box-exit from parent (no cousin checks yet).
     const initialRs = siblings.map((c) => {
       const phi_c = theta.get(c) ?? 0;
-      const h_c = tableHeight(byId.get(c)!);
-      return boxExitT(phi_c, pCenter.x, pCenter.y, TABLE_W, (pCenter.h + h_c) / 2) + RING_GAP;
+      return boxExitT(phi_c, pCenter.x, pCenter.y, (pCenter.w + W(c)) / 2, (pCenter.h + H(c)) / 2) + RING_GAP;
     });
 
     // 2) Intra-sibling arcFit: for each adjacent pair on the group's shared ring r,
@@ -628,10 +644,9 @@ function layoutRadialTreeComponent(
         if (s2 <= EPS_TRIG) continue;
         const sm = Math.abs(Math.sin(phi_mid));
         const cm = Math.abs(Math.cos(phi_mid));
-        const h_a = tableHeight(byId.get(a)!);
-        const h_b = tableHeight(byId.get(b)!);
-        const H_half_sum = (h_a + h_b) / 2;
-        const fromX = sm > EPS_TRIG ? TABLE_W / (2 * s2 * sm) : Infinity;
+        const W_half_sum = (W(a) + W(b)) / 2;
+        const H_half_sum = (H(a) + H(b)) / 2;
+        const fromX = sm > EPS_TRIG ? W_half_sum / (2 * s2 * sm) : Infinity;
         const fromY = cm > EPS_TRIG ? H_half_sum / (2 * s2 * cm) : Infinity;
         const required = Math.min(fromX, fromY) + ARC_PAD;
         if (required > arcFit) arcFit = required;
@@ -647,10 +662,11 @@ function layoutRadialTreeComponent(
       let needMore = rGroup;
       for (const c of siblings) {
         const phi_c = theta.get(c) ?? 0;
-        const h_c = tableHeight(byId.get(c)!);
+        const w_c = W(c);
+        const h_c = H(c);
         for (const [otherId, o] of centers) {
           if (otherId === parentId || siblingSet.has(otherId)) continue;
-          const exit = boxExitT(phi_c, o.x, o.y, TABLE_W, (o.h + h_c) / 2);
+          const exit = boxExitT(phi_c, o.x, o.y, (o.w + w_c) / 2, (o.h + h_c) / 2);
           if (exit > 0 && needMore < exit + RING_GAP) needMore = exit + RING_GAP;
         }
       }
@@ -662,11 +678,12 @@ function layoutRadialTreeComponent(
     for (let i = 0; i < siblings.length; i++) {
       const c = siblings[i];
       const phi_c = theta.get(c) ?? 0;
-      const h_c = tableHeight(byId.get(c)!);
+      const w_c = W(c);
+      const h_c = H(c);
       const cx = rGroup * Math.cos(phi_c);
       const cy = rGroup * Math.sin(phi_c);
-      centers.set(c, { x: cx, y: cy, h: h_c });
-      positions.set(c, { x: cx - TABLE_W / 2, y: cy - h_c / 2 });
+      centers.set(c, { x: cx, y: cy, w: w_c, h: h_c });
+      positions.set(c, { x: cx - w_c / 2, y: cy - h_c / 2 });
     }
   }
 
@@ -676,11 +693,11 @@ function layoutRadialTreeComponent(
   // result doesn't look cramped. Limited iterations so tables don't drift too far.
   const COMPACT_PAD = 100;
   function rectOverlaps(
-    ax: number, ay: number, ah: number,
-    bx: number, by: number, bh: number,
+    ax: number, ay: number, aw: number, ah: number,
+    bx: number, by: number, bw: number, bh: number,
   ): boolean {
     return (
-      Math.abs(ax - bx) < TABLE_W + COMPACT_PAD &&
+      Math.abs(ax - bx) < (aw + bw) / 2 + COMPACT_PAD &&
       Math.abs(ay - by) < (ah + bh) / 2 + COMPACT_PAD
     );
   }
@@ -710,7 +727,7 @@ function layoutRadialTreeComponent(
         let ok = true;
         for (const [oid, o] of centers) {
           if (oid === id) continue;
-          if (rectOverlaps(nx, ny, c.h, o.x, o.y, o.h)) { ok = false; break; }
+          if (rectOverlaps(nx, ny, c.w, c.h, o.x, o.y, o.w, o.h)) { ok = false; break; }
         }
         if (ok) lo = mid;
         else hi = mid;
@@ -718,7 +735,7 @@ function layoutRadialTreeComponent(
       if (lo > EPS_SHIFT) {
         c.x += ux * lo;
         c.y += uy * lo;
-        positions.set(id, { x: c.x - TABLE_W / 2, y: c.y - c.h / 2 });
+        positions.set(id, { x: c.x - c.w / 2, y: c.y - c.h / 2 });
         anyMoved = true;
       }
     }
@@ -729,10 +746,11 @@ function layoutRadialTreeComponent(
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const id of compIds) {
     const p = positions.get(id)!;
-    const h = tableHeight(byId.get(id)!);
+    const w = W(id);
+    const h = H(id);
     if (p.x < minX) minX = p.x;
     if (p.y < minY) minY = p.y;
-    if (p.x + TABLE_W > maxX) maxX = p.x + TABLE_W;
+    if (p.x + w > maxX) maxX = p.x + w;
     if (p.y + h > maxY) maxY = p.y + h;
   }
 
@@ -744,7 +762,7 @@ function layoutRadialTreeComponent(
   return { positions: normalized, width: maxX - minX, height: maxY - minY };
 }
 
-function radialTreeLayoutSingle(tables: Table[]): SubLayout {
+function radialTreeLayoutSingle(tables: Table[], sz: TableSizer): SubLayout {
   if (tables.length === 0) return { positions: new Map(), width: 0, height: 0 };
 
   const byId = new Map(tables.map((t) => [t.id, t]));
@@ -789,15 +807,15 @@ function radialTreeLayoutSingle(tables: Table[]): SubLayout {
         rootId = id;
       }
     }
-    return layoutRadialTreeComponent(compIds, rootId, byId, adj);
+    return layoutRadialTreeComponent(compIds, rootId, byId, adj, sz);
   });
 
   return combineSubLayouts(layouts);
 }
 
-function radialTreeLayoutFlat(tables: Table[]): Map<string, Pos> {
+function radialTreeLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
   if (tables.length === 0) return new Map();
-  const sl = radialTreeLayoutSingle(tables);
+  const sl = radialTreeLayoutSingle(tables, sz);
   const result = new Map<string, Pos>();
   for (const [id, pos] of sl.positions) {
     result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -1151,35 +1169,12 @@ function findOrphans(tables: Table[]): Set<string> {
  * Lay out orphan tables as a compact vertical strip.
  * Returns positions (top-left corner) in a coordinate space starting at (0, 0).
  */
-function orphanStripLayout(orphans: Table[]): { positions: Map<string, Pos>; width: number; height: number } {
-  if (orphans.length === 0) return { positions: new Map(), width: 0, height: 0 };
-
+function orphanStripLayout(orphans: Table[], sz: TableSizer): SubLayout {
   // Sort by name for stable ordering
   const sorted = [...orphans].sort((a, b) => a.name.localeCompare(b.name));
-
-  // Choose column count: keep strip narrow (≤ 3 cols) so it visually reads as "side panel"
+  // Keep strip narrow (≤ 3 cols) so it visually reads as "side panel"
   const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(sorted.length / 2))));
-  const rows = Math.ceil(sorted.length / cols);
-
-  const rowH = new Array<number>(rows).fill(0);
-  sorted.forEach((t, i) => {
-    const r = Math.floor(i / cols);
-    rowH[r] = Math.max(rowH[r], tableHeight(t));
-  });
-
-  const rowY = new Array<number>(rows).fill(0);
-  for (let r = 1; r < rows; r++) rowY[r] = rowY[r - 1] + rowH[r - 1] + GAP_Y;
-
-  const positions = new Map<string, Pos>();
-  sorted.forEach((t, i) => {
-    const c = i % cols;
-    const r = Math.floor(i / cols);
-    positions.set(t.id, { x: c * (TABLE_W + GAP_X), y: rowY[r] });
-  });
-
-  const width = cols * TABLE_W + (cols - 1) * GAP_X;
-  const height = rowY[rows - 1] + rowH[rows - 1];
-  return { positions, width, height };
+  return packGrid(sorted, cols, sz);
 }
 
 /**
@@ -1266,10 +1261,7 @@ function detSeed(i: number, salt: number): number {
  *
  * Deterministic: same input always produces the same layout (seeded init, no Math.random).
  */
-function smartLayoutFlat(
-  tables: Table[],
-  tableWidths?: Map<string, number>,
-): Map<string, Pos> {
+function smartLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
   if (tables.length === 0) return new Map();
   if (tables.length === 1) {
     const t = tables[0];
@@ -1281,7 +1273,7 @@ function smartLayoutFlat(
   const orphans = tables.filter((t) => orphanIds.has(t.id));
 
   if (connected.length === 0) {
-    const sl = orphanStripLayout(orphans);
+    const sl = orphanStripLayout(orphans, sz);
     const result = new Map<string, Pos>();
     for (const [id, pos] of sl.positions) {
       result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
@@ -1302,8 +1294,8 @@ function smartLayoutFlat(
     const target = hubPositions.get(t.id);
     return {
       id: t.id,
-      w: tableWidths?.get(t.id) ?? TABLE_W,
-      h: tableHeight(t),
+      w: sz.w(t),
+      h: sz.h(t),
       isHub: hubIdSet.has(t.id),
       targetX: target?.x ?? 0,
       targetY: target?.y ?? 0,
@@ -1400,7 +1392,7 @@ function smartLayoutFlat(
 
   if (orphans.length > 0) {
     const connectedW = cMaxX - cMinX;
-    const orphanLayout = orphanStripLayout(orphans);
+    const orphanLayout = orphanStripLayout(orphans, sz);
     const orphanX = MARGIN + connectedW + GROUP_GAP * 2;
     for (const [id, pos] of orphanLayout.positions) {
       result.set(id, { x: Math.round(pos.x + orphanX), y: Math.round(pos.y + MARGIN) });
@@ -1416,8 +1408,8 @@ export interface LayoutOptions {
   groupByGroup?: boolean;
   /**
    * Optional per-table actual rendered widths (from canvasState.tableWidths).
-   * Used by Smart Layout for collision detection so tables with long names
-   * don't overlap their neighbors. Falls back to TABLE_W when not provided.
+   * Every layout uses these for spacing so tables with long names don't overlap
+   * their neighbors. Falls back to TABLE_W when not provided.
    */
   tableWidths?: Map<string, number>;
 }
@@ -1428,26 +1420,27 @@ export function computeLayout(
   options?: LayoutOptions,
 ): Map<string, Pos> {
   const grouped = options?.groupByGroup && hasGroups(tables);
+  const sz = makeSizer(options);
 
   switch (type) {
     case 'grid':
       return grouped
-        ? withGroupClustering(tables, (g) => gridLayoutSingle(bfsOrder(g)))
-        : gridLayoutFlat(tables);
+        ? withGroupClustering(tables, (g) => gridLayoutSingle(bfsOrder(g), sz))
+        : gridLayoutFlat(tables, sz);
     case 'hierarchical':
       return grouped
-        ? withGroupClustering(tables, hierarchicalLayoutSingle)
-        : hierarchicalLayoutFlat(tables);
+        ? withGroupClustering(tables, (g) => hierarchicalLayoutSingle(g, sz))
+        : hierarchicalLayoutFlat(tables, sz);
     case 'radial':
       return grouped
-        ? withGroupClustering(tables, radialLayoutSingle)
-        : radialLayoutFlat(tables);
+        ? withGroupClustering(tables, (g) => radialLayoutSingle(g, sz))
+        : radialLayoutFlat(tables, sz);
     case 'radial-tree':
       return grouped
-        ? withGroupClustering(tables, radialTreeLayoutSingle)
-        : radialTreeLayoutFlat(tables);
+        ? withGroupClustering(tables, (g) => radialTreeLayoutSingle(g, sz))
+        : radialTreeLayoutFlat(tables, sz);
     case 'smart':
-      // Smart layout: ignores groupByGroup but uses tableWidths for accurate collision
-      return smartLayoutFlat(tables, options?.tableWidths);
+      // Smart layout ignores groupByGroup
+      return smartLayoutFlat(tables, sz);
   }
 }

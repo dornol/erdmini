@@ -692,3 +692,92 @@ describe('edge cases', () => {
     }
   });
 });
+
+// ─── Shared fixtures for layout-quality tests ───────────────────────
+
+const ALL_TYPES = ['grid', 'hierarchical', 'radial', 'radial-tree', 'smart'] as const;
+
+/** Deterministic random FK schema: table i references up to 2 earlier tables. */
+function randomSchema(n: number, seed = 1): Table[] {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const tables: Table[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = `t${i}`;
+    const colCount = 3 + Math.floor(rnd() * 8);
+    const columns = Array.from({ length: colCount }, (_, c) =>
+      makeColumn({ id: `${id}_c${c}`, name: `c${c}`, type: 'INT', primaryKey: c === 0, nullable: c !== 0 }),
+    );
+    const fkCount = i === 0 ? 0 : Math.floor(rnd() * 3);
+    const foreignKeys = Array.from({ length: fkCount }, (_, k) => {
+      const ref = `t${Math.floor(rnd() * i)}`;
+      return {
+        id: `${id}_fk${k}`,
+        columnIds: [`${id}_c1`],
+        referencedTableId: ref,
+        referencedColumnIds: [`${ref}_c0`],
+        onDelete: 'NO ACTION' as const,
+        onUpdate: 'NO ACTION' as const,
+      };
+    });
+    tables.push(makeTable({ id, name: `table_${i}`, columns, foreignKeys }));
+  }
+  return tables;
+}
+
+type Rect = { id: string; x: number; y: number; w: number; h: number };
+
+function toRects(
+  tables: Table[],
+  positions: Map<string, { x: number; y: number }>,
+  widthOf: (id: string) => number = () => TABLE_W,
+  heightOf: (t: Table) => number = tableHeight,
+): Rect[] {
+  return tables.map((t) => {
+    const p = positions.get(t.id)!;
+    return { id: t.id, x: p.x, y: p.y, w: widthOf(t.id), h: heightOf(t) };
+  });
+}
+
+function overlappingPairs(rects: Rect[]): string[] {
+  const pairs: string[] = [];
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+        pairs.push(`${a.id}×${b.id}`);
+      }
+    }
+  }
+  return pairs;
+}
+
+describe('rendered table widths', () => {
+  const tables = randomSchema(40);
+  // Every third table is rendered wide (long name / long column types)
+  const tableWidths = new Map(tables.map((t, i) => [t.id, i % 3 === 0 ? 380 : TABLE_W]));
+  const widthOf = (id: string) => tableWidths.get(id)!;
+
+  for (const type of ALL_TYPES) {
+    it(`${type}: wide tables do not overlap`, () => {
+      const result = computeLayout(tables, type, { tableWidths });
+      expect(overlappingPairs(toRects(tables, result, widthOf))).toEqual([]);
+    });
+
+    it(`${type} (grouped): wide tables do not overlap`, () => {
+      const grouped = tables.map((t, i) => ({ ...t, group: `g${i % 3}` }));
+      const result = computeLayout(grouped, type, { tableWidths, groupByGroup: true });
+      expect(overlappingPairs(toRects(grouped, result, widthOf))).toEqual([]);
+    });
+  }
+
+  it('grid: a wide table widens only its own column', () => {
+    const ts = simpleTables(4); // 2×2 grid
+    const widths = new Map([[ts[0].id, 400]]);
+    const result = computeLayout(ts, 'grid', { tableWidths: widths });
+    const xs = [...new Set([...result.values()].map((p) => p.x))].sort((a, b) => a - b);
+    expect(xs).toHaveLength(2);
+    expect(xs[1] - xs[0]).toBe(400 + 60); // widest in column 0 + GAP_X
+  });
+});
