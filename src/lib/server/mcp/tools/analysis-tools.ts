@@ -25,23 +25,25 @@ export const registerAnalysisTools: RegisterFn = (server, ctx) => {
 
   server.tool(
     'auto_layout',
-    'Automatically arrange tables on the canvas. Algorithms: smart (FK-aware spread with hub anchoring and edge avoidance — recommended), grid (rows/cols), hierarchical (layered: referenced tables above referencing ones, crossing-minimized), hierarchical-lr (same, referenced tables on the left — FK lines attach to table sides, so this often reads best for ERDs), radial (force-directed), radial-tree (concentric rings from the highest-degree hub — IntelliJ-style). Locked tables are never moved and the arranged tables are kept clear of them. Set groupByGroup=true to cluster by group (ignored by smart); set schema to arrange only one schema namespace.',
+    'Automatically arrange tables on the canvas. Algorithms: auto (tries hierarchical, hierarchical-lr and smart and keeps the one with the fewest line crossings / lines through tables; grid when there are no FKs — recommended), smart (FK-aware spread with hub anchoring and edge avoidance), grid (rows/cols), hierarchical (layered: referenced tables above referencing ones, crossing-minimized), hierarchical-lr (same, referenced tables on the left — FK lines attach to table sides, so this often reads best for ERDs), radial (force-directed), radial-tree (concentric rings from the highest-degree hub — IntelliJ-style). Locked tables and tables not being arranged are never moved; the arranged block is kept clear of them and of free-standing memos, and placed on the side its FKs to them point to. Set tableIds to arrange only those tables (kept near where they were); groupByGroup=true to cluster by group, with FK-connected groups placed next to each other (ignored by smart); schema to arrange only one schema namespace.',
     {
       projectId: z.string().max(256).describe('Project ID'),
-      type: z.enum(['smart', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree']).describe('Layout algorithm'),
+      type: z.enum(['auto', 'smart', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree']).describe('Layout algorithm'),
       groupByGroup: z.boolean().optional().describe('Layout groups separately (default: false)'),
       schema: z.string().max(256).optional().describe('Only arrange tables in this schema namespace (default: all tables)'),
+      tableIds: z.array(z.string().max(256)).min(1).max(1000).optional().describe('Only arrange these tables (default: all unlocked tables in scope)'),
     },
-    async ({ projectId, type, groupByGroup, schema: namespace }) => {
+    async ({ projectId, type, groupByGroup, schema: namespace, tableIds }) => {
       requireAccess(projectId, 'editor');
       const schema = getSchemaOrFail(projectId);
-      const { schema: updated, moved } = applyAutoLayout(schema, type as LayoutType, { groupByGroup, namespace });
+      const { schema: updated, moved, type: chosen } = applyAutoLayout(schema, type as LayoutType, { groupByGroup, namespace, tableIds });
       if (moved === 0) {
         return { content: [{ type: 'text', text: 'No unlocked tables to arrange' }] };
       }
-      mcpAudit('auto_layout', projectId, { type, groupByGroup, schema: namespace });
+      mcpAudit('auto_layout', projectId, { type, groupByGroup, schema: namespace, tableIds: tableIds?.length });
       saveAndNotify(projectId, updated);
-      return { content: [{ type: 'text', text: `Layout applied: ${type} (${moved} tables)` }] };
+      const label = type === 'auto' ? `auto → ${chosen}` : type;
+      return { content: [{ type: 'text', text: `Layout applied: ${label} (${moved} tables)` }] };
     },
   );
 

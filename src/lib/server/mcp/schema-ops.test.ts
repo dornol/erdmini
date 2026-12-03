@@ -1416,6 +1416,45 @@ describe('applyAutoLayout', () => {
   it('returns the schema unchanged when every table is locked', () => {
     const schema = withTables([tbl('a', { locked: true })]);
     const result = applyAutoLayout(schema, 'grid');
-    expect(result).toEqual({ schema, moved: 0 });
+    expect(result).toMatchObject({ schema, moved: 0 });
+    expect(result.schema).toBe(schema);
+  });
+
+  const fk = (id: string, ref: string) => ({
+    id: `${id}_fk`, columnIds: [`${id}_id`], referencedTableId: ref, referencedColumnIds: [`${ref}_id`],
+    onDelete: 'NO ACTION' as const, onUpdate: 'NO ACTION' as const,
+  });
+
+  it('auto reports which layout it chose', () => {
+    const chain = withTables([tbl('a'), tbl('b', { foreignKeys: [fk('b', 'a')] }), tbl('c', { foreignKeys: [fk('c', 'b')] })]);
+    const result = applyAutoLayout(chain, 'auto');
+    expect(result.moved).toBe(3);
+    expect(['hierarchical', 'hierarchical-lr', 'smart']).toContain(result.type);
+    expect(applyAutoLayout(withTables([tbl('x'), tbl('y')]), 'auto').type).toBe('grid');
+  });
+
+  it('tableIds arranges only those tables, near where they were', () => {
+    const schema = withTables([
+      tbl('a', { position: { x: 2000, y: 2000 } }),
+      tbl('b', { position: { x: 2600, y: 2300 } }),
+      tbl('other', { position: { x: 0, y: 0 } }),
+    ]);
+    const { schema: out, moved } = applyAutoLayout(schema, 'grid', { tableIds: ['a', 'b'] });
+    expect(moved).toBe(2);
+    const pos = new Map(out.tables.map((t) => [t.id, t.position]));
+    expect(pos.get('other')).toEqual({ x: 0, y: 0 });
+    expect(Math.min(pos.get('a')!.x, pos.get('b')!.x)).toBe(2000);
+    expect(Math.min(pos.get('a')!.y, pos.get('b')!.y)).toBe(2000);
+  });
+
+  it('keeps arranged tables clear of free-standing memos', () => {
+    const schema: ERDSchema = {
+      ...withTables([tbl('a'), tbl('b'), tbl('c')]),
+      memos: [{ id: 'm', content: '', position: { x: 0, y: 0 }, width: 600, height: 400 }],
+    };
+    const { schema: out } = applyAutoLayout(schema, 'grid');
+    for (const t of out.tables) {
+      expect(t.position.x >= 600 || t.position.y >= 400, `${t.id} overlaps memo`).toBe(true);
+    }
   });
 });

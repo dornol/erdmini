@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { computeLayout, tablesAsObstacles } from './auto-layout';
+import { computeLayout, tablesAsObstacles, memosAsObstacles, recommendLayout, AUTO_CANDIDATES } from './auto-layout';
+import { measureLayout, layoutScore } from './layout-score';
 import { makeColumn, makeTable, resetIdCounter } from './test-helpers';
 import type { Table } from '$lib/types/erd';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
@@ -695,7 +696,7 @@ describe('edge cases', () => {
 
 // ─── Shared fixtures for layout-quality tests ───────────────────────
 
-const ALL_TYPES = ['grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'smart'] as const;
+const ALL_TYPES = ['auto', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'smart'] as const;
 
 /** Deterministic random FK schema: table i references up to 2 earlier tables. */
 function randomSchema(n: number, seed = 1): Table[] {
@@ -968,5 +969,153 @@ describe('smart — connected components', () => {
 
   it('is deterministic', () => {
     expect(computeLayout(tables, 'smart')).toEqual(computeLayout(tables, 'smart'));
+  });
+});
+
+// ─── Placement: memos, fixed tables, origin ─────────────────────────
+
+function fkTo(id: string, ref: string, n = 0) {
+  return {
+    id: `${id}_fk${n}`, columnIds: [`${id}_c1`], referencedTableId: ref, referencedColumnIds: [`${ref}_c0`],
+    onDelete: 'NO ACTION' as const, onUpdate: 'NO ACTION' as const,
+  };
+}
+function tbl(id: string, refs: string[] = [], position = { x: 0, y: 0 }, group?: string): Table {
+  return makeTable({
+    id, name: id, position, group,
+    columns: [
+      makeColumn({ id: `${id}_c0`, name: 'id', type: 'INT', primaryKey: true, nullable: false }),
+      makeColumn({ id: `${id}_c1`, name: 'ref', type: 'INT' }),
+    ],
+    foreignKeys: refs.map((r, i) => fkTo(id, r, i)),
+  });
+}
+const sizer = { w: () => TABLE_W, h: tableHeight };
+const centre = (p: { x: number; y: number }, t: Table) => ({ x: p.x + TABLE_W / 2, y: p.y + tableHeight(t) / 2 });
+
+describe('memosAsObstacles', () => {
+  it('returns free-standing memos only (attached memos are drawn inside their table card)', () => {
+    const memos = [
+      { id: 'a', content: '', position: { x: 10, y: 20 }, width: 180, height: 100 },
+      { id: 'b', content: '', position: { x: 500, y: 0 }, width: 150, height: 80, attachedTableId: 't1' },
+    ];
+    expect(memosAsObstacles(memos)).toEqual([{ x: 10, y: 20, w: 180, h: 100 }]);
+  });
+
+  it('arranged tables stay clear of a memo in the way', () => {
+    const tables = randomSchema(15, 2);
+    const memo = memosAsObstacles([{ id: 'm', content: '', position: { x: 60, y: 60 }, width: 300, height: 200 }]);
+    for (const type of ALL_TYPES) {
+      const rects = toRects(tables, computeLayout(tables, type, { obstacles: memo }));
+      expect(overlappingPairs([{ id: 'memo', ...memo[0] }, ...rects]).filter((p) => p.startsWith('memo'))).toEqual([]);
+    }
+  });
+});
+
+describe('fixed tables', () => {
+  // A locked table far to the left-bottom that the arranged tables reference
+  const anchor = tbl('anchor', [], { x: -3000, y: 2000 });
+  const tables = [tbl('a', ['anchor']), tbl('b', ['a']), tbl('c', ['a']), tbl('d', ['anchor'])];
+
+  it('never overlaps the fixed tables', () => {
+    for (const type of ALL_TYPES) {
+      const rects = toRects(tables, computeLayout(tables, type, { fixed: [anchor] }));
+      const fixedRect = { id: 'anchor', ...tablesAsObstacles([anchor])[0] };
+      expect(overlappingPairs([fixedRect, ...rects]).filter((p) => p.startsWith('anchor'))).toEqual([]);
+    }
+  });
+
+  it('puts the block next to the fixed tables its FKs point to', () => {
+    const dist = (pos: Map<string, { x: number; y: number }>) => {
+      const ac = centre(anchor.position, anchor);
+      return ['a', 'd'].reduce((s, id) => {
+        const c = centre(pos.get(id)!, tables.find((t) => t.id === id)!);
+        return s + Math.hypot(c.x - ac.x, c.y - ac.y);
+      }, 0);
+    };
+    const asObstacle = computeLayout(tables, 'hierarchical', { obstacles: tablesAsObstacles([anchor]) });
+    const linked = computeLayout(tables, 'hierarchical', { fixed: [anchor] });
+    expect(dist(linked)).toBeLessThan(dist(asObstacle) / 3);
+  });
+
+  it('counts FKs from fixed tables into the block too', () => {
+    const child = tbl('child', ['a'], { x: 5000, y: -2000 });
+    const linked = computeLayout(tables.slice(0, 3), 'grid', { fixed: [child] });
+    // the block went beside the referencing table, not left at the origin
+    expect(linked.get('a')!.x).toBeGreaterThan(4000);
+  });
+
+  it('without FKs to them behaves like plain obstacles', () => {
+    const lone = tbl('lone', [], { x: 100, y: 100 });
+    const unlinked = randomSchema(10, 3);
+    expect(computeLayout(unlinked, 'grid', { fixed: [lone] })).toEqual(
+      computeLayout(unlinked, 'grid', { obstacles: tablesAsObstacles([lone]) }),
+    );
+  });
+});
+
+describe('origin (partial layout)', () => {
+  const tables = [tbl('a'), tbl('b', ['a']), tbl('c', ['a'])];
+
+  it('starts the block at the origin when that spot is free', () => {
+    const pos = computeLayout(tables, 'hierarchical', { origin: { x: 1000, y: 500 } });
+    expect(Math.min(...[...pos.values()].map((p) => p.x))).toBe(1000);
+    expect(Math.min(...[...pos.values()].map((p) => p.y))).toBe(500);
+  });
+
+  it('moves to the nearest free spot when the origin is taken', () => {
+    const wall = tbl('wall', [], { x: 1200, y: 400 });
+    const pos = computeLayout(tables, 'hierarchical', { origin: { x: 1000, y: 500 }, fixed: [wall] });
+    const rects = toRects(tables, pos);
+    expect(overlappingPairs([{ id: 'wall', ...tablesAsObstacles([wall])[0] }, ...rects]).filter((p) => p.startsWith('wall'))).toEqual([]);
+    // stayed in the neighbourhood instead of jumping past everything
+    const minX = Math.min(...rects.map((r) => r.x)), minY = Math.min(...rects.map((r) => r.y));
+    expect(Math.hypot(minX - 1000, minY - 500)).toBeLessThan(1000);
+  });
+});
+
+describe('group ordering by cross-group FKs', () => {
+  it('places groups that share FKs in neighbouring cells', () => {
+    // alphabetical order would put a and d diagonally in the 2×2 meta-grid
+    const tables = [
+      tbl('a1', [], undefined, 'a'), tbl('a2', ['a1'], undefined, 'a'),
+      tbl('b1', [], undefined, 'b'),
+      tbl('c1', [], undefined, 'c'),
+      tbl('d1', ['a1'], undefined, 'd'), tbl('d2', ['a2'], undefined, 'd'),
+    ];
+    const pos = computeLayout(tables, 'grid', { groupByGroup: true });
+    expect(pos.get('d1')!.y).toBe(pos.get('a1')!.y); // same meta-row, side by side
+    expect(pos.get('d1')!.x).toBeGreaterThan(pos.get('a1')!.x);
+  });
+
+  it('keeps alphabetical order when groups share no FKs', () => {
+    const tables = [tbl('c1', [], undefined, 'c'), tbl('a1', [], undefined, 'a'), tbl('b1', [], undefined, 'b')];
+    const pos = computeLayout(tables, 'grid', { groupByGroup: true });
+    expect(pos.get('a1')!.x).toBeLessThan(pos.get('b1')!.x);
+    expect(pos.get('a1')!.y).toBeLessThan(pos.get('c1')!.y);
+  });
+});
+
+describe('auto (recommendLayout)', () => {
+  it('uses grid when the tables have no FKs between them', () => {
+    expect(recommendLayout(simpleTables(6)).type).toBe('grid');
+  });
+
+  it('picks the best-scoring candidate', () => {
+    const tables = randomSchema(40, 4);
+    const { type, positions } = recommendLayout(tables);
+    expect(AUTO_CANDIDATES).toContain(type);
+    const score = (p: Map<string, { x: number; y: number }>) => layoutScore(measureLayout(tables, p, sizer));
+    for (const other of AUTO_CANDIDATES) expect(score(positions)).toBeLessThanOrEqual(score(computeLayout(tables, other)));
+  });
+
+  it("computeLayout('auto') returns the recommended positions", () => {
+    const tables = randomSchema(25, 6);
+    expect(computeLayout(tables, 'auto')).toEqual(recommendLayout(tables).positions);
+  });
+
+  it('a chain reads best left to right', () => {
+    const chain = Array.from({ length: 8 }, (_, i) => tbl(`n${i}`, i ? [`n${i - 1}`] : []));
+    expect(recommendLayout(chain).type).toBe('hierarchical-lr');
   });
 });

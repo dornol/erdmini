@@ -2,7 +2,7 @@ import type { Column, ColumnDomain, ColumnType, DbObject, ERDSchema, ForeignKey,
 import { DOMAIN_FIELDS } from '$lib/types/erd';
 import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
 import { generateId } from '$lib/utils/common';
-import { computeLayout, tablesAsObstacles, type LayoutType } from '$lib/utils/auto-layout';
+import { computeLayout, memosAsObstacles, recommendLayout, type BaseLayoutType, type LayoutOptions, type LayoutType } from '$lib/utils/auto-layout';
 import { filterBySchema } from '$lib/utils/canvas-grid';
 
 function now(): string {
@@ -933,16 +933,28 @@ export function renameDbObjectCategory(schema: ERDSchema, oldName: string, newNa
 export function applyAutoLayout(
   schema: ERDSchema,
   type: LayoutType,
-  options: { groupByGroup?: boolean; namespace?: string } = {},
-): { schema: ERDSchema; moved: number } {
+  options: { groupByGroup?: boolean; namespace?: string; tableIds?: string[] } = {},
+): { schema: ERDSchema; moved: number; type: BaseLayoutType } {
   const scope = filterBySchema(schema.tables, options.namespace ?? '(all)');
-  const movable = scope.filter((t) => !t.locked);
-  if (movable.length === 0) return { schema, moved: 0 };
+  const only = options.tableIds ? new Set(options.tableIds) : undefined;
+  const movable = scope.filter((t) => !t.locked && (!only || only.has(t.id)));
+  const resolved: BaseLayoutType = type === 'auto' ? 'grid' : type;
+  if (movable.length === 0) return { schema, moved: 0, type: resolved };
 
-  const positions = computeLayout(movable, type, {
+  // A subset (tableIds) is arranged where it was; everything else stays put
+  const moving = new Set(movable.map((t) => t.id));
+  const layoutOptions: LayoutOptions = {
     groupByGroup: options.groupByGroup,
-    obstacles: tablesAsObstacles(scope.filter((t) => t.locked)),
-  });
+    fixed: scope.filter((t) => !moving.has(t.id)),
+    obstacles: memosAsObstacles(filterBySchema(schema.memos, options.namespace ?? '(all)')),
+    origin: only
+      ? { x: Math.min(...movable.map((t) => t.position.x)), y: Math.min(...movable.map((t) => t.position.y)) }
+      : undefined,
+  };
+  const { type: chosen, positions } =
+    type === 'auto'
+      ? recommendLayout(movable, layoutOptions)
+      : { type, positions: computeLayout(movable, type, layoutOptions) };
   const deltas = new Map<string, { dx: number; dy: number }>();
   const tables = schema.tables.map((t) => {
     const pos = positions.get(t.id);
@@ -955,5 +967,5 @@ export function applyAutoLayout(
     const d = m.attachedTableId ? deltas.get(m.attachedTableId) : undefined;
     return d ? { ...m, position: { x: m.position.x + d.dx, y: m.position.y + d.dy } } : m;
   });
-  return { schema: { ...schema, tables, memos, updatedAt: now() }, moved: positions.size };
+  return { schema: { ...schema, tables, memos, updatedAt: now() }, moved: positions.size, type: chosen };
 }

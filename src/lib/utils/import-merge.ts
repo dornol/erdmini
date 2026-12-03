@@ -1,5 +1,5 @@
-import type { ForeignKey, Table, TableIndex, UniqueKey } from '$lib/types/erd';
-import { computeLayout, tablesAsObstacles, type LayoutOptions } from './auto-layout';
+import type { ForeignKey, Memo, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import { computeLayout, memosAsObstacles, type LayoutOptions } from './auto-layout';
 import { filterBySchema } from './canvas-grid';
 
 export type ImportDuplicateAction = 'overwrite' | 'skip' | null;
@@ -234,27 +234,27 @@ export function mergeImportedTables(
 }
 
 /**
- * Position newly imported tables. Only the new tables are laid out (hierarchical
- * when they carry FKs, grid otherwise); the tables already on the visible canvas
- * keep their positions and act as obstacles, so the new block is placed next to
- * them instead of on top of them.
+ * Position newly imported tables. Only the new tables are laid out, with the
+ * 'auto' recommendation (grid when they have no FKs between them); the tables
+ * already on the visible canvas keep their positions, so the new block goes
+ * next to them (on the side their FKs point to) instead of on top of them,
+ * and clear of free-standing memos.
  */
 export function layoutImportedTables(
   tables: Table[],
   layoutTableIds: string[],
-  options: { activeSchema: string } & Pick<LayoutOptions, 'tableWidths' | 'columnDisplayMode'>,
+  options: { activeSchema: string; memos?: Memo[] } & Pick<LayoutOptions, 'tableWidths' | 'columnDisplayMode'>,
 ): Table[] {
   if (layoutTableIds.length === 0) return tables;
   const layoutIds = new Set(layoutTableIds);
   const targets = tables.filter((t) => layoutIds.has(t.id) && !t.locked);
   if (targets.length === 0) return tables;
 
-  const { activeSchema, ...sizing } = options;
-  const existing = filterBySchema(tables, activeSchema).filter((t) => !layoutIds.has(t.id));
-  const type = targets.some((t) => t.foreignKeys.length > 0) ? 'hierarchical' : 'grid';
-  const positions = computeLayout(targets, type, {
+  const { activeSchema, memos = [], ...sizing } = options;
+  const positions = computeLayout(targets, 'auto', {
     ...sizing,
-    obstacles: tablesAsObstacles(existing, sizing),
+    fixed: filterBySchema(tables, activeSchema).filter((t) => !layoutIds.has(t.id)),
+    obstacles: memosAsObstacles(filterBySchema(memos, activeSchema)),
   });
 
   return tables.map((table) => {

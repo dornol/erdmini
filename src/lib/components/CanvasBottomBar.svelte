@@ -1,6 +1,6 @@
 <script lang="ts">
   import { erdStore, canvasState, type ColumnDisplayMode, type LineType } from '$lib/store/erd.svelte';
-  import { computeLayout, tablesAsObstacles } from '$lib/utils/auto-layout';
+  import { computeLayout, memosAsObstacles, recommendLayout } from '$lib/utils/auto-layout';
   import type { LayoutType, LayoutOptions } from '$lib/utils/auto-layout';
   import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '$lib/constants/layout';
   import { permissionStore } from '$lib/store/permission.svelte';
@@ -51,24 +51,47 @@
   // tables never land on top of them. Rendered
   // widths and the column display mode are forwarded so spacing matches the
   // cards as drawn (long names don't overlap, PK/FK-only mode isn't sparse).
+  // Tables selected on the canvas (visible, unlocked). When 2+ are selected but
+  // not all of them, the layout menu arranges only the selection and keeps it
+  // where it was; selecting everything is the same as a full layout.
+  let movableTables = $derived(
+    filterBySchema(erdStore.schema.tables, canvasState.activeSchema).filter((t) => !t.locked),
+  );
+  let selectedForLayout = $derived(movableTables.filter((t) => erdStore.selectedTableIds.has(t.id)));
+  let partialLayout = $derived(
+    selectedForLayout.length >= 2 && selectedForLayout.length < movableTables.length,
+  );
+
   function applyLayout(type: LayoutType, options?: LayoutOptions) {
     const visible = filterBySchema(erdStore.schema.tables, canvasState.activeSchema);
-    const movable = visible.filter((t) => !t.locked);
+    const movable = partialLayout ? selectedForLayout : movableTables;
     if (movable.length === 0) return;
-    const sizing = {
+    const moving = new Set(movable.map((t) => t.id));
+    const opts: LayoutOptions = {
+      ...options,
       tableWidths: canvasState.tableWidths,
       columnDisplayMode: canvasState.columnDisplayMode,
+      // Everything else stays put; FKs to it pull the arranged block closer
+      fixed: visible.filter((t) => !moving.has(t.id)),
+      obstacles: memosAsObstacles(filterBySchema(erdStore.schema.memos, canvasState.activeSchema)),
+      origin: partialLayout
+        ? { x: Math.min(...movable.map((t) => t.position.x)), y: Math.min(...movable.map((t) => t.position.y)) }
+        : undefined,
     };
-    const positions = computeLayout(movable, type, {
-      ...options,
-      ...sizing,
-      obstacles: tablesAsObstacles(visible.filter((t) => t.locked), sizing),
-    });
-    erdStore.applyLayout(positions);
-    toastStore.success(m.toast_layout_applied());
+    if (type === 'auto') {
+      const { type: chosen, positions } = recommendLayout(movable, opts);
+      erdStore.applyLayout(positions);
+      toastStore.success(m.toast_layout_auto({ layout: layoutLabel(chosen) }));
+      return;
+    }
+    erdStore.applyLayout(computeLayout(movable, type, opts));
+    toastStore.success(
+      partialLayout ? m.toast_layout_applied_selection({ count: movable.length }) : m.toast_layout_applied(),
+    );
   }
 
   const LAYOUT_TYPES: { type: LayoutType; label: () => string }[] = [
+    { type: 'auto', label: () => m.layout_auto() },
     { type: 'smart', label: () => m.layout_smart() },
     { type: 'grid', label: () => m.layout_grid() },
     { type: 'hierarchical', label: () => m.layout_hierarchical() },
@@ -76,6 +99,10 @@
     { type: 'radial', label: () => m.layout_radial() },
     { type: 'radial-tree', label: () => m.layout_radial_tree() },
   ];
+
+  function layoutLabel(type: LayoutType): string {
+    return LAYOUT_TYPES.find((l) => l.type === type)?.label() ?? type;
+  }
 
   function tablesHaveGroups(): boolean {
     return erdStore.schema.tables.some((t) => t.group && t.group.length > 0);
@@ -181,6 +208,9 @@
         tabindex="-1"
         onmouseleave={() => closeDropdown()}
       >
+        {#if partialLayout}
+          <div class="bar-dropdown-section-label">{m.layout_scope_selection({ count: selectedForLayout.length })}</div>
+        {/if}
         {#each LAYOUT_TYPES as { type, label }}
           <button
             class="bar-dropdown-item"

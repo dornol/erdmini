@@ -202,4 +202,26 @@ describe('layoutImportedTables', () => {
     const tables = [table('e', 'existing', ['id'], { x: 1, y: 2 })];
     expect(layoutImportedTables(tables, [], { activeSchema: '(all)' })).toBe(tables);
   });
+
+  it('places new tables next to the existing table they reference', () => {
+    // existing tables spread far apart; the new ones reference only the far-right one
+    const left = table('e_left', 'left', ['id'], { x: 0, y: 0 });
+    const right = table('e_right', 'right', ['id'], { x: 6000, y: 0 });
+    const added = ['n1', 'n2'].map((id) => ({
+      ...table(id, id, ['id', 'right_id']),
+      foreignKeys: [{ id: `${id}_fk`, columnIds: [`${id}_c1`], referencedTableId: 'e_right', referencedColumnIds: ['e_right_c0'], onDelete: 'NO ACTION' as const, onUpdate: 'NO ACTION' as const }],
+    }));
+    const result = layoutImportedTables([left, right, ...added], ['n1', 'n2'], { activeSchema: '(all)' });
+    for (const n of result.filter((t) => t.id.startsWith('n'))) {
+      expect(Math.abs(n.position.x - 6000), `${n.id} is far from e_right`).toBeLessThan(1500);
+      for (const e of [left, right]) expect(overlaps(n, e)).toBe(false);
+    }
+  });
+
+  it('keeps new tables clear of free-standing memos', () => {
+    const added = ['n1', 'n2', 'n3'].map((id) => table(id, id, ['id']));
+    const memos = [{ id: 'm', content: '', position: { x: 0, y: 0 }, width: 700, height: 500 }];
+    const result = layoutImportedTables(added, ['n1', 'n2', 'n3'], { activeSchema: '(all)', memos });
+    for (const n of result) expect(n.position.x >= 700 || n.position.y >= 500, `${n.id} overlaps memo`).toBe(true);
+  });
 });
