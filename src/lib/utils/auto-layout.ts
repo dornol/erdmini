@@ -4,7 +4,7 @@ import type { Table } from '$lib/types/erd';
 import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
 import { getFilteredColumnCount, getFilteredColumns } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
-import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, type Pos, type SubLayout, type TableSizer } from './layout-shared';
+import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
 
 export type LayoutType = 'grid' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'radial-tree' | 'smart';
@@ -674,6 +674,24 @@ function radialTreeLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos>
 // where FK lines have room to breathe (no spider web at hubs) by giving
 // each FK edge a long target distance and using strong charge repulsion.
 
+/**
+ * Smart layout tuning. d3's default alpha decay reaches alphaMin in ~300 ticks;
+ * more ticks only repeat collision passes. Shorter edges and weaker charge than
+ * before keep components compact, and extra edge-clearing passes with a wider
+ * clearance keep FK lines off tables.
+ */
+const SMART = {
+  ticks: 300,
+  edgeLen: TABLE_W * 2,
+  collidePad: 60,
+  charge: -1200,
+  chargeMax: 1200,
+  hubSpacing: TABLE_W * 5,
+  push1: 200,
+  push2: 80,
+  edgeClearPad: 70,
+} as const;
+
 interface SmartNode extends SimulationNodeDatum {
   id: string;
   w: number;
@@ -914,7 +932,7 @@ function pushTablesOffEdges(
   edgePairs: Array<[number, number]>,
   iterations: number,
 ): void {
-  const EDGE_CLEAR_PAD = 50;
+  const EDGE_CLEAR_PAD = SMART.edgeClearPad;
   const MAX_PUSH_PER_PASS = 100;
   const COLLISION_PAD = 30;
 
@@ -1049,7 +1067,7 @@ function computeInDegree(tables: Table[]): Map<string, number> {
  */
 function placeHubsSpaced(hubs: Table[]): Map<string, { x: number; y: number }> {
   const N = hubs.length;
-  const HUB_SPACING = TABLE_W * 9; // ~1980px between hub centers
+  const HUB_SPACING = SMART.hubSpacing; // between hub centres
 
   const result = new Map<string, { x: number; y: number }>();
   if (N === 0) return result;
@@ -1096,12 +1114,14 @@ function detSeed(i: number, salt: number): number {
   return (x - Math.floor(x)) - 0.5;
 }
 
+
 /**
  * FK-aware spread layout — ignores `group` field; relies only on FK graph structure.
  *
  * Pipeline:
  *  - Orphans (no FK in/out)        → side strip on the right
- *  - Hubs (high in-degree)         → fixed positions on a wide ring, pinned via forceX/Y
+ *  - Connected components          → each simulated separately, then shelf-packed
+ *  - Hubs (high in-degree)         → fixed positions on a ring, pinned via forceX/Y
  *  - Rest                          → d3-force; bridges naturally settle between hubs
  *  - Post-process                  → push tables off non-incident edges, then bias leaves outward
  *
@@ -1127,6 +1147,52 @@ function smartLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
     return result;
   }
 
+  // Each connected component is simulated on its own and the results packed:
+  // in one simulation, charge pushes small components out into a sparse ring.
+  const graph = shelfPack(fkComponents(connected).map((comp) => smartComponentLayout(comp, sz)));
+
+  const result = new Map<string, Pos>();
+  for (const [id, pos] of graph.positions) {
+    result.set(id, { x: Math.round(pos.x + MARGIN), y: Math.round(pos.y + MARGIN) });
+  }
+  if (orphans.length > 0) {
+    const orphanLayout = orphanStripLayout(orphans, sz);
+    const orphanX = MARGIN + graph.width + GROUP_GAP * 2;
+    for (const [id, pos] of orphanLayout.positions) {
+      result.set(id, { x: Math.round(pos.x + orphanX), y: Math.round(pos.y + MARGIN) });
+    }
+  }
+  return result;
+}
+
+/** Connected components of the FK graph (undirected), largest first, ties by first name. */
+function fkComponents(tables: Table[]): Table[][] {
+  const adj = buildAdjacency(tables);
+  const byId = new Map(tables.map((t) => [t.id, t]));
+  const seen = new Set<string>();
+  const comps: Table[][] = [];
+  for (const start of [...tables].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
+    if (seen.has(start.id)) continue;
+    const comp: Table[] = [];
+    const queue = [start.id];
+    seen.add(start.id);
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      comp.push(byId.get(id)!);
+      for (const nb of adj.get(id) ?? []) {
+        if (!seen.has(nb)) {
+          seen.add(nb);
+          queue.push(nb);
+        }
+      }
+    }
+    comps.push(comp);
+  }
+  return comps.sort((a, b) => b.length - a.length);
+}
+
+/** Force-directed layout of one connected component, normalized to (0, 0). */
+function smartComponentLayout(connected: Table[], sz: TableSizer): SubLayout {
   const inDeg = computeInDegree(connected);
   const HUB_MIN_INDEG = Math.max(3, Math.ceil(connected.length * 0.05));
   const hubs = connected
@@ -1181,21 +1247,19 @@ function smartLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
     }
   }
 
-  const EDGE_LEN = TABLE_W * 3.2;
-  const COLLIDE_PAD = 90;
   const HUB_PIN_STRENGTH = 0.6;
 
   forceSimulation<AnchoredNode>(nodes)
     .force(
       'link',
       forceLink<AnchoredNode, { source: number; target: number }>(links)
-        .distance(EDGE_LEN)
+        .distance(SMART.edgeLen)
         .strength(0.35),
     )
-    .force('charge', forceManyBody<AnchoredNode>().strength(-2500).distanceMax(1800))
+    .force('charge', forceManyBody<AnchoredNode>().strength(SMART.charge).distanceMax(SMART.chargeMax))
     .force(
       'collide',
-      forceCollide<AnchoredNode>((d) => Math.hypot(d.w / 2, d.h / 2) + COLLIDE_PAD)
+      forceCollide<AnchoredNode>((d) => Math.hypot(d.w / 2, d.h / 2) + SMART.collidePad)
         .strength(1)
         .iterations(4),
     )
@@ -1208,44 +1272,27 @@ function smartLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
       forceY<AnchoredNode>((d) => d.targetY).strength((d) => (d.isHub ? HUB_PIN_STRENGTH : 0)),
     )
     .stop()
-    .tick(1200);
+    .tick(SMART.ticks);
 
   // After d3-force runs, link.source/target hold node refs — resolve once and reuse.
   const edgePairs = resolveEdgePairs(links, nodes, idToIdx);
-  pushTablesOffEdges(nodes, edgePairs, 80);
+  pushTablesOffEdges(nodes, edgePairs, SMART.push1);
   reduceLeafCrossings(nodes, edgePairs, 3);
   // Second pass cleans up any new "table on edge" cases created by leaf moves.
-  pushTablesOffEdges(nodes, edgePairs, 30);
+  pushTablesOffEdges(nodes, edgePairs, SMART.push2);
 
-  const connectedPositions = new Map<string, Pos>();
-  let cMinX = Infinity, cMinY = Infinity, cMaxX = -Infinity, cMaxY = -Infinity;
-  nodes.forEach((nd) => {
-    const x = (nd.x ?? 0) - nd.w / 2;
-    const y = (nd.y ?? 0) - nd.h / 2;
-    connectedPositions.set(nd.id, { x, y });
-    if (x < cMinX) cMinX = x;
-    if (y < cMinY) cMinY = y;
-    if (x + nd.w > cMaxX) cMaxX = x + nd.w;
-    if (y + nd.h > cMaxY) cMaxY = y + nd.h;
-  });
-
-  const result = new Map<string, Pos>();
-  const shiftX = MARGIN - cMinX;
-  const shiftY = MARGIN - cMinY;
-  for (const [id, pos] of connectedPositions) {
-    result.set(id, { x: Math.round(pos.x + shiftX), y: Math.round(pos.y + shiftY) });
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const nd of nodes) {
+    minX = Math.min(minX, (nd.x ?? 0) - nd.w / 2);
+    minY = Math.min(minY, (nd.y ?? 0) - nd.h / 2);
+    maxX = Math.max(maxX, (nd.x ?? 0) + nd.w / 2);
+    maxY = Math.max(maxY, (nd.y ?? 0) + nd.h / 2);
   }
-
-  if (orphans.length > 0) {
-    const connectedW = cMaxX - cMinX;
-    const orphanLayout = orphanStripLayout(orphans, sz);
-    const orphanX = MARGIN + connectedW + GROUP_GAP * 2;
-    for (const [id, pos] of orphanLayout.positions) {
-      result.set(id, { x: Math.round(pos.x + orphanX), y: Math.round(pos.y + MARGIN) });
-    }
+  const positions = new Map<string, Pos>();
+  for (const nd of nodes) {
+    positions.set(nd.id, { x: (nd.x ?? 0) - nd.w / 2 - minX, y: (nd.y ?? 0) - nd.h / 2 - minY });
   }
-
-  return result;
+  return { positions, width: maxX - minX, height: maxY - minY };
 }
 
 // ─── Public API ─────────────────────────────────────────────────────

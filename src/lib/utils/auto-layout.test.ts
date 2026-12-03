@@ -912,3 +912,61 @@ describe('obstacles (locked tables)', () => {
     expect(r).toEqual({ x: 100, y: 100, w: 300, h: HEADER_H + ROW_H + BOTTOM_PAD });
   });
 });
+
+describe('smart — connected components', () => {
+  const fk = (from: string, to: string) => ({
+    id: `fk_${from}_${to}`,
+    columnIds: [`${from}_ref`],
+    referencedTableId: to,
+    referencedColumnIds: [`${to}_id`],
+    onDelete: 'NO ACTION' as const,
+    onUpdate: 'NO ACTION' as const,
+  });
+  const tbl = (id: string, refs: string[] = []) =>
+    makeTable({
+      id,
+      name: id,
+      columns: [
+        makeColumn({ id: `${id}_id`, name: 'id', type: 'INT', primaryKey: true, nullable: false }),
+        makeColumn({ id: `${id}_ref`, name: 'ref', type: 'INT', nullable: true }),
+      ],
+      foreignKeys: refs.map((r) => fk(id, r)),
+    });
+
+  // One 16-table component plus six disconnected pairs
+  const main = [tbl('hub')];
+  for (let i = 0; i < 15; i++) main.push(tbl(`m${i}`, [i < 5 ? 'hub' : `m${i % 5}`]));
+  const pairs = Array.from({ length: 6 }, (_, i) => [tbl(`p${i}a`), tbl(`p${i}b`, [`p${i}a`])]);
+  const tables = [...main, ...pairs.flat()];
+
+  it('keeps each component in its own area', () => {
+    const result = computeLayout(tables, 'smart');
+    const box = (ts: Table[]) => {
+      const rs = toRects(ts, result);
+      return {
+        minX: Math.min(...rs.map((r) => r.x)), maxX: Math.max(...rs.map((r) => r.x + r.w)),
+        minY: Math.min(...rs.map((r) => r.y)), maxY: Math.max(...rs.map((r) => r.y + r.h)),
+      };
+    };
+    const m = box(main);
+    for (const pair of pairs) {
+      const p = box(pair);
+      const apart = p.maxX <= m.minX || m.maxX <= p.minX || p.maxY <= m.minY || m.maxY <= p.minY;
+      expect(apart, `${pair[0].id} inside main component area`).toBe(true);
+    }
+  });
+
+  it('packs small components instead of scattering them around the main one', () => {
+    const result = computeLayout(tables, 'smart');
+    const rects = toRects(tables, result);
+    const W = Math.max(...rects.map((r) => r.x + r.w)) - Math.min(...rects.map((r) => r.x));
+    const H = Math.max(...rects.map((r) => r.y + r.h)) - Math.min(...rects.map((r) => r.y));
+    const filled = rects.reduce((s, r) => s + r.w * r.h, 0) / (W * H);
+    // Previously ~0.6% (pairs scattered on a far ring); now ~7%
+    expect(filled).toBeGreaterThan(0.05);
+  });
+
+  it('is deterministic', () => {
+    expect(computeLayout(tables, 'smart')).toEqual(computeLayout(tables, 'smart'));
+  });
+});
