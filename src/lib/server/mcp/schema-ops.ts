@@ -927,7 +927,8 @@ export function renameDbObjectCategory(schema: ERDSchema, oldName: string, newNa
 /**
  * Auto-arrange tables the same way the canvas bottom bar does: locked tables
  * keep their positions and act as obstacles; with `namespace`, only that schema
- * namespace's tables are arranged (others are untouched).
+ * namespace's tables are arranged (others are untouched). Memos attached to a
+ * moved table move with it, as on the canvas (moveTableOp).
  */
 export function applyAutoLayout(
   schema: ERDSchema,
@@ -942,9 +943,17 @@ export function applyAutoLayout(
     groupByGroup: options.groupByGroup,
     obstacles: tablesAsObstacles(scope.filter((t) => t.locked)),
   });
+  const deltas = new Map<string, { dx: number; dy: number }>();
   const tables = schema.tables.map((t) => {
     const pos = positions.get(t.id);
-    return pos ? { ...t, position: { x: Math.round(pos.x), y: Math.round(pos.y) } } : t;
+    if (!pos) return t;
+    const position = { x: Math.round(pos.x), y: Math.round(pos.y) };
+    deltas.set(t.id, { dx: position.x - t.position.x, dy: position.y - t.position.y });
+    return { ...t, position };
   });
-  return { schema: { ...schema, tables, updatedAt: now() }, moved: positions.size };
+  const memos = schema.memos.map((m) => {
+    const d = m.attachedTableId ? deltas.get(m.attachedTableId) : undefined;
+    return d ? { ...m, position: { x: m.position.x + d.dx, y: m.position.y + d.dy } } : m;
+  });
+  return { schema: { ...schema, tables, memos, updatedAt: now() }, moved: positions.size };
 }

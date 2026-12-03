@@ -1397,6 +1397,22 @@ describe('applyAutoLayout', () => {
     expect(applyAutoLayout(schema, 'hierarchical-lr').moved).toBe(3);
   });
 
+  it('moves attached memos with their table, leaves other memos alone', () => {
+    const memo = (id: string, attachedTableId?: string): Memo => ({
+      id, content: id, position: { x: 500, y: 600 }, width: 200, height: 120, attachedTableId,
+    });
+    const schema: ERDSchema = {
+      ...withTables([tbl('a', { position: { x: 1000, y: 1000 } }), tbl('b'), tbl('lk', { locked: true, position: { x: 3000, y: 3000 } })]),
+      memos: [memo('onA', 'a'), memo('free'), memo('onLocked', 'lk')],
+    };
+    const { schema: out } = applyAutoLayout(schema, 'grid');
+    const a = out.tables.find((t) => t.id === 'a')!.position;
+    const byId = new Map(out.memos.map((m) => [m.id, m.position]));
+    expect(byId.get('onA')).toEqual({ x: 500 + a.x - 1000, y: 600 + a.y - 1000 });
+    expect(byId.get('free')).toEqual({ x: 500, y: 600 });
+    expect(byId.get('onLocked')).toEqual({ x: 500, y: 600 });
+  });
+
   it('returns the schema unchanged when every table is locked', () => {
     const schema = withTables([tbl('a', { locked: true })]);
     const result = applyAutoLayout(schema, 'grid');
