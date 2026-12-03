@@ -1,4 +1,6 @@
 import type { ForeignKey, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import { computeLayout, tablesAsObstacles, type LayoutOptions } from './auto-layout';
+import { filterBySchema } from './canvas-grid';
 
 export type ImportDuplicateAction = 'overwrite' | 'skip' | null;
 
@@ -229,4 +231,36 @@ export function mergeImportedTables(
     ],
     layoutTableIds: importedTables.map((table) => table.id),
   };
+}
+
+/**
+ * Position newly imported tables. Only the new tables are laid out (hierarchical
+ * when they carry FKs, grid otherwise); the tables already on the visible canvas
+ * keep their positions and act as obstacles, so the new block is placed next to
+ * them instead of on top of them.
+ */
+export function layoutImportedTables(
+  tables: Table[],
+  layoutTableIds: string[],
+  options: { activeSchema: string } & Pick<LayoutOptions, 'tableWidths' | 'columnDisplayMode'>,
+): Table[] {
+  if (layoutTableIds.length === 0) return tables;
+  const layoutIds = new Set(layoutTableIds);
+  const targets = tables.filter((t) => layoutIds.has(t.id) && !t.locked);
+  if (targets.length === 0) return tables;
+
+  const { activeSchema, ...sizing } = options;
+  const existing = filterBySchema(tables, activeSchema).filter((t) => !layoutIds.has(t.id));
+  const type = targets.some((t) => t.foreignKeys.length > 0) ? 'hierarchical' : 'grid';
+  const positions = computeLayout(targets, type, {
+    ...sizing,
+    obstacles: tablesAsObstacles(existing, sizing),
+  });
+
+  return tables.map((table) => {
+    const pos = positions.get(table.id);
+    return pos && layoutIds.has(table.id) && !table.locked
+      ? { ...table, position: { x: Math.round(pos.x), y: Math.round(pos.y) } }
+      : table;
+  });
 }

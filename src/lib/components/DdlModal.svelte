@@ -17,8 +17,7 @@
     resolveFileExt,
     type ImportMessageBag,
   } from '$lib/utils/format-registry';
-  import { computeLayout } from '$lib/utils/auto-layout';
-  import { mergeImportedTables } from '$lib/utils/import-merge';
+  import { layoutImportedTables, mergeImportedTables } from '$lib/utils/import-merge';
   import { sanitizeFilename, now } from '$lib/utils/common';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
@@ -218,16 +217,14 @@
           erdStore.setDialect(importDialect);
         }
         erdStore.schema.updatedAt = now();
-        // Auto-layout only newly added tables. Overwritten existing tables keep
-        // their canvas metadata: position, group, color, lock state, and id.
+        // Auto-layout only newly added tables, beside the tables already on the
+        // canvas. Overwritten existing tables keep their canvas metadata:
+        // position, group, color, lock state, and id.
         if (merged.layoutTableIds.length > 0) {
-          const layoutIds = new Set(merged.layoutTableIds);
-          const layoutType = result.tables.some((t) => t.foreignKeys.length > 0) ? 'hierarchical' : 'grid';
-          const positions = computeLayout(erdStore.schema.tables, layoutType);
-          erdStore.schema.tables = erdStore.schema.tables.map((table) => {
-            if (!layoutIds.has(table.id) || table.locked) return table;
-            const pos = positions.get(table.id);
-            return pos ? { ...table, position: { x: Math.round(pos.x), y: Math.round(pos.y) } } : table;
+          erdStore.schema.tables = layoutImportedTables(erdStore.schema.tables, merged.layoutTableIds, {
+            activeSchema: canvasState.activeSchema,
+            tableWidths: canvasState.tableWidths,
+            columnDisplayMode: canvasState.columnDisplayMode,
           });
         }
         importSuccess = buildImportSuccessMessage(currentImportFormat.id, result.tables.length);
