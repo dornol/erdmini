@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { ERDSchema, Table } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import type { RegisterFn } from './types';
 import { lintSchema } from '$lib/utils/schema-lint';
-import { computeLayout, type LayoutType } from '$lib/utils/auto-layout';
+import type { LayoutType } from '$lib/utils/auto-layout';
+import { applyAutoLayout } from '../schema-ops';
 import { listUserProjects } from '../db-helpers';
 
 export const registerAnalysisTools: RegisterFn = (server, ctx) => {
@@ -25,24 +25,23 @@ export const registerAnalysisTools: RegisterFn = (server, ctx) => {
 
   server.tool(
     'auto_layout',
-    'Automatically arrange all tables on the canvas. Algorithms: grid (rows/cols), hierarchical (FK-based tree with barycenter), radial (force-directed), radial-tree (BFS concentric rings from highest-degree hub with angular subdivision — IntelliJ-style). Set groupByGroup=true to cluster by group.',
+    'Automatically arrange tables on the canvas. Algorithms: smart (FK-aware spread with hub anchoring and edge avoidance — recommended), grid (rows/cols), hierarchical (layered: referenced tables above referencing ones, crossing-minimized), hierarchical-lr (same, referenced tables on the left — FK lines attach to table sides, so this often reads best for ERDs), radial (force-directed), radial-tree (concentric rings from the highest-degree hub — IntelliJ-style). Locked tables are never moved and the arranged tables are kept clear of them. Set groupByGroup=true to cluster by group (ignored by smart); set schema to arrange only one schema namespace.',
     {
       projectId: z.string().max(256).describe('Project ID'),
-      type: z.enum(['grid', 'hierarchical', 'radial', 'radial-tree']).describe('Layout algorithm'),
+      type: z.enum(['smart', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree']).describe('Layout algorithm'),
       groupByGroup: z.boolean().optional().describe('Layout groups separately (default: false)'),
+      schema: z.string().max(256).optional().describe('Only arrange tables in this schema namespace (default: all tables)'),
     },
-    async ({ projectId, type, groupByGroup }) => {
+    async ({ projectId, type, groupByGroup, schema: namespace }) => {
       requireAccess(projectId, 'editor');
       const schema = getSchemaOrFail(projectId);
-      const positions = computeLayout(schema.tables, type as LayoutType, { groupByGroup });
-      const tables: Table[] = schema.tables.map(t => {
-        const pos = positions.get(t.id);
-        return pos ? { ...t, position: pos } : t;
-      });
-      const updated: ERDSchema = { ...schema, tables, updatedAt: new Date().toISOString() };
-      mcpAudit('auto_layout', projectId, { type, groupByGroup });
+      const { schema: updated, moved } = applyAutoLayout(schema, type as LayoutType, { groupByGroup, namespace });
+      if (moved === 0) {
+        return { content: [{ type: 'text', text: 'No unlocked tables to arrange' }] };
+      }
+      mcpAudit('auto_layout', projectId, { type, groupByGroup, schema: namespace });
       saveAndNotify(projectId, updated);
-      return { content: [{ type: 'text', text: `Layout applied: ${type} (${tables.length} tables)` }] };
+      return { content: [{ type: 'text', text: `Layout applied: ${type} (${moved} tables)` }] };
     },
   );
 

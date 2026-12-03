@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Table } from '$lib/types/erd';
-import { mergeImportedTables } from './import-merge';
+import { layoutImportedTables, mergeImportedTables } from './import-merge';
 
 function table(id: string, name: string, columnNames: string[], position = { x: 0, y: 0 }): Table {
   return {
@@ -158,5 +158,48 @@ describe('mergeImportedTables', () => {
     expect(result.layoutTableIds).toEqual(['orders']);
     expect(orders.foreignKeys[0].referencedTableId).toBe('old_users');
     expect(orders.foreignKeys[0].referencedColumnIds).toEqual(['old_users_id']);
+  });
+});
+
+describe('layoutImportedTables', () => {
+  const rect = (t: Table) => ({ x: t.position.x, y: t.position.y, w: 220, h: 37 + t.columns.length * 26 + 8 });
+  const overlaps = (a: Table, b: Table) => {
+    const [r, s] = [rect(a), rect(b)];
+    return r.x < s.x + s.w && s.x < r.x + r.w && r.y < s.y + s.h && s.y < r.y + r.h;
+  };
+
+  it('places new tables beside existing ones without overlapping them', () => {
+    const existing = Array.from({ length: 6 }, (_, i) =>
+      table(`e${i}`, `existing_${i}`, ['id', 'a', 'b'], { x: 40 + (i % 3) * 280, y: 40 + Math.floor(i / 3) * 200 }),
+    );
+    const added = Array.from({ length: 5 }, (_, i) => table(`n${i}`, `new_${i}`, ['id', 'x']));
+    const result = layoutImportedTables([...existing, ...added], added.map((t) => t.id), { activeSchema: '(all)' });
+
+    for (const n of result.filter((t) => t.id.startsWith('n'))) {
+      for (const e of result.filter((t) => t.id.startsWith('e'))) {
+        expect(overlaps(n, e), `${n.id} overlaps ${e.id}`).toBe(false);
+      }
+    }
+  });
+
+  it('keeps existing and locked tables where they are', () => {
+    const existing = table('e', 'existing', ['id'], { x: 500, y: 500 });
+    const lockedNew = { ...table('n_locked', 'locked_new', ['id'], { x: 7, y: 9 }), locked: true };
+    const added = table('n', 'new', ['id']);
+    const result = layoutImportedTables([existing, lockedNew, added], ['n_locked', 'n'], { activeSchema: '(all)' });
+    expect(result.find((t) => t.id === 'e')!.position).toEqual({ x: 500, y: 500 });
+    expect(result.find((t) => t.id === 'n_locked')!.position).toEqual({ x: 7, y: 9 });
+  });
+
+  it('ignores tables of other (hidden) schemas as obstacles', () => {
+    const hidden = { ...table('h', 'hidden', ['id'], { x: 40, y: 40 }), schema: 'other' };
+    const added = { ...table('n', 'new', ['id']), schema: 'sales' };
+    const result = layoutImportedTables([hidden, added], ['n'], { activeSchema: 'sales' });
+    expect(result.find((t) => t.id === 'n')!.position).toEqual({ x: 40, y: 40 });
+  });
+
+  it('returns the input unchanged when nothing needs layout', () => {
+    const tables = [table('e', 'existing', ['id'], { x: 1, y: 2 })];
+    expect(layoutImportedTables(tables, [], { activeSchema: '(all)' })).toBe(tables);
   });
 });

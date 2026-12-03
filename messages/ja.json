@@ -30,6 +30,7 @@
   "toolbar_image_export": "画像",
   "layout_grid": "グリッド",
   "layout_hierarchical": "階層",
+  "layout_hierarchical_lr": "階層 (左→右)",
   "layout_radial": "放射状",
   "layout_radial_tree": "放射ツリー",
   "layout_smart": "スマート (ベータ)",

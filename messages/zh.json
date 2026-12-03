@@ -30,6 +30,7 @@
   "toolbar_image_export": "图片",
   "layout_grid": "网格",
   "layout_hierarchical": "层级",
+  "layout_hierarchical_lr": "层级 (左→右)",
   "layout_radial": "放射",
   "layout_radial_tree": "放射树",
   "layout_smart": "智能 (测试版)",

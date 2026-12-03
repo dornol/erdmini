@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { computeLayout } from './auto-layout';
+import { computeLayout, tablesAsObstacles } from './auto-layout';
 import { makeColumn, makeTable, resetIdCounter } from './test-helpers';
 import type { Table } from '$lib/types/erd';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
@@ -690,5 +690,283 @@ describe('edge cases', () => {
       expect(Number.isFinite(pos.x)).toBe(true);
       expect(Number.isFinite(pos.y)).toBe(true);
     }
+  });
+});
+
+// ─── Shared fixtures for layout-quality tests ───────────────────────
+
+const ALL_TYPES = ['grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'smart'] as const;
+
+/** Deterministic random FK schema: table i references up to 2 earlier tables. */
+function randomSchema(n: number, seed = 1): Table[] {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const tables: Table[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = `t${i}`;
+    const colCount = 3 + Math.floor(rnd() * 8);
+    const columns = Array.from({ length: colCount }, (_, c) =>
+      makeColumn({ id: `${id}_c${c}`, name: `c${c}`, type: 'INT', primaryKey: c === 0, nullable: c !== 0 }),
+    );
+    const fkCount = i === 0 ? 0 : Math.floor(rnd() * 3);
+    const foreignKeys = Array.from({ length: fkCount }, (_, k) => {
+      const ref = `t${Math.floor(rnd() * i)}`;
+      return {
+        id: `${id}_fk${k}`,
+        columnIds: [`${id}_c1`],
+        referencedTableId: ref,
+        referencedColumnIds: [`${ref}_c0`],
+        onDelete: 'NO ACTION' as const,
+        onUpdate: 'NO ACTION' as const,
+      };
+    });
+    tables.push(makeTable({ id, name: `table_${i}`, columns, foreignKeys }));
+  }
+  return tables;
+}
+
+type Rect = { id: string; x: number; y: number; w: number; h: number };
+
+function toRects(
+  tables: Table[],
+  positions: Map<string, { x: number; y: number }>,
+  widthOf: (id: string) => number = () => TABLE_W,
+  heightOf: (t: Table) => number = tableHeight,
+): Rect[] {
+  return tables.map((t) => {
+    const p = positions.get(t.id)!;
+    return { id: t.id, x: p.x, y: p.y, w: widthOf(t.id), h: heightOf(t) };
+  });
+}
+
+function overlappingPairs(rects: Rect[]): string[] {
+  const pairs: string[] = [];
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+        pairs.push(`${a.id}×${b.id}`);
+      }
+    }
+  }
+  return pairs;
+}
+
+describe('rendered table widths', () => {
+  const tables = randomSchema(40);
+  // Every third table is rendered wide (long name / long column types)
+  const tableWidths = new Map(tables.map((t, i) => [t.id, i % 3 === 0 ? 380 : TABLE_W]));
+  const widthOf = (id: string) => tableWidths.get(id)!;
+
+  for (const type of ALL_TYPES) {
+    it(`${type}: wide tables do not overlap`, () => {
+      const result = computeLayout(tables, type, { tableWidths });
+      expect(overlappingPairs(toRects(tables, result, widthOf))).toEqual([]);
+    });
+
+    it(`${type} (grouped): wide tables do not overlap`, () => {
+      const grouped = tables.map((t, i) => ({ ...t, group: `g${i % 3}` }));
+      const result = computeLayout(grouped, type, { tableWidths, groupByGroup: true });
+      expect(overlappingPairs(toRects(grouped, result, widthOf))).toEqual([]);
+    });
+  }
+
+  it('grid: a wide table widens only its own column', () => {
+    const ts = simpleTables(4); // 2×2 grid
+    const widths = new Map([[ts[0].id, 400]]);
+    const result = computeLayout(ts, 'grid', { tableWidths: widths });
+    const xs = [...new Set([...result.values()].map((p) => p.x))].sort((a, b) => a - b);
+    expect(xs).toHaveLength(2);
+    expect(xs[1] - xs[0]).toBe(400 + 60); // widest in column 0 + GAP_X
+  });
+});
+
+describe('column display mode', () => {
+  const tables = randomSchema(30, 3);
+  const visibleHeight = (t: Table) => {
+    const fkCols = new Set(t.foreignKeys.flatMap((fk) => fk.columnIds));
+    const n = t.columns.filter((c) => c.primaryKey || fkCols.has(c.id)).length;
+    return HEADER_H + n * ROW_H + BOTTOM_PAD;
+  };
+
+  for (const type of ALL_TYPES) {
+    it(`${type}: pk-fk-only cards do not overlap`, () => {
+      const result = computeLayout(tables, type, { columnDisplayMode: 'pk-fk-only' });
+      expect(overlappingPairs(toRects(tables, result, undefined, visibleHeight))).toEqual([]);
+    });
+  }
+
+  it('grid: pk-fk-only rows are tighter than all-columns rows', () => {
+    const full = computeLayout(tables, 'grid');
+    const compact = computeLayout(tables, 'grid', { columnDisplayMode: 'pk-fk-only' });
+    const maxY = (m: Map<string, { y: number }>) => Math.max(...[...m.values()].map((p) => p.y));
+    expect(maxY(compact)).toBeLessThan(maxY(full));
+  });
+
+  it('names-only uses all columns (cards keep every row)', () => {
+    expect(computeLayout(tables, 'grid', { columnDisplayMode: 'names-only' })).toEqual(
+      computeLayout(tables, 'grid'),
+    );
+  });
+});
+
+describe('hierarchical — self references and cycles', () => {
+  const fk = (from: string, to: string) => ({
+    id: `fk_${from}_${to}`,
+    columnIds: [`${from}_c1`],
+    referencedTableId: to,
+    referencedColumnIds: [`${to}_c0`],
+    onDelete: 'NO ACTION' as const,
+    onUpdate: 'NO ACTION' as const,
+  });
+  const tbl = (id: string, refs: string[] = []) =>
+    makeTable({
+      id,
+      name: id,
+      columns: [
+        makeColumn({ id: `${id}_c0`, name: 'id', type: 'INT', primaryKey: true, nullable: false }),
+        makeColumn({ id: `${id}_c1`, name: 'ref', type: 'INT', nullable: true }),
+      ],
+      foreignKeys: refs.map((r) => fk(id, r)),
+    });
+  const distinctYs = (m: Map<string, { y: number }>) => new Set([...m.values()].map((p) => p.y)).size;
+
+  it('self-referencing table stays on the same level as its siblings', () => {
+    // employee.manager_id → employee, employee.dept_id → dept; project → dept
+    const tables = [tbl('dept'), tbl('employee', ['employee', 'dept']), tbl('project', ['dept'])];
+    for (let i = 0; i < 10; i++) tables.push(tbl(`x${i}`));
+    const r = computeLayout(tables, 'hierarchical');
+    expect(r.get('employee')!.y).toBe(r.get('project')!.y);
+    expect(r.get('dept')!.y).toBeLessThan(r.get('employee')!.y);
+  });
+
+  it('children of a self-referencing table are only one level below it', () => {
+    const tables = [tbl('dept'), tbl('employee', ['employee', 'dept']), tbl('timesheet', ['employee'])];
+    const r = computeLayout(tables, 'hierarchical');
+    expect(distinctYs(r)).toBe(3);
+    expect(r.get('timesheet')!.y).toBeGreaterThan(r.get('employee')!.y);
+  });
+
+  it('a 2-cycle produces two levels, not one per table', () => {
+    const tables = [tbl('a', ['b']), tbl('b', ['a']), tbl('c', ['a'])];
+    for (let i = 0; i < 20; i++) tables.push(tbl(`z${i}`));
+    const r = computeLayout(tables, 'hierarchical');
+    // Orphans (z*) are packed in their own block; count only the cycle's tables
+    const cycle = new Map(['a', 'b', 'c'].map((id) => [id, r.get(id)!]));
+    expect(distinctYs(cycle)).toBeLessThanOrEqual(3);
+  });
+
+  it('a long cycle is laid out as a chain', () => {
+    // a → b → c → d → a
+    const tables = [tbl('a', ['b']), tbl('b', ['c']), tbl('c', ['d']), tbl('d', ['a'])];
+    const r = computeLayout(tables, 'hierarchical');
+    expect(distinctYs(r)).toBe(4);
+  });
+
+  it('is deterministic regardless of input order', () => {
+    const tables = [tbl('a', ['b']), tbl('b', ['c']), tbl('c', ['a']), tbl('d', ['a', 'c'])];
+    const r1 = computeLayout(tables, 'hierarchical');
+    const r2 = computeLayout([...tables].reverse(), 'hierarchical');
+    for (const t of tables) expect(r2.get(t.id)!.y).toBe(r1.get(t.id)!.y);
+  });
+});
+
+describe('obstacles (locked tables)', () => {
+  const tables = randomSchema(20, 5);
+  const locked = makeTable({
+    id: 'locked',
+    name: 'locked',
+    position: { x: 100, y: 100 },
+    columns: [makeColumn({ name: 'id', type: 'INT', primaryKey: true, nullable: false })],
+  });
+  const obstacles = tablesAsObstacles([locked]);
+
+  for (const type of ALL_TYPES) {
+    it(`${type}: arranged tables never overlap a locked table`, () => {
+      const result = computeLayout(tables, type, { obstacles });
+      const rects = toRects(tables, result);
+      const lockedRect = { id: 'locked', ...obstacles[0] };
+      expect(overlappingPairs([lockedRect, ...rects]).filter((p) => p.startsWith('locked'))).toEqual([]);
+    });
+  }
+
+  it('keeps the arrangement itself (pure translation)', () => {
+    const free = computeLayout(tables, 'grid');
+    const moved = computeLayout(tables, 'grid', { obstacles });
+    const [a, b] = [tables[0].id, tables[5].id];
+    expect(moved.get(a)!.x - moved.get(b)!.x).toBe(free.get(a)!.x - free.get(b)!.x);
+    expect(moved.get(a)!.y - moved.get(b)!.y).toBe(free.get(a)!.y - free.get(b)!.y);
+  });
+
+  it('leaves the layout untouched when obstacles are out of the way', () => {
+    const far = [{ x: 100000, y: 100000, w: 220, h: 100 }];
+    expect(computeLayout(tables, 'grid', { obstacles: far })).toEqual(computeLayout(tables, 'grid'));
+  });
+
+  it('obstacle size follows widths and display mode', () => {
+    const [r] = tablesAsObstacles([locked], {
+      tableWidths: new Map([['locked', 300]]),
+      columnDisplayMode: 'pk-fk-only',
+    });
+    expect(r).toEqual({ x: 100, y: 100, w: 300, h: HEADER_H + ROW_H + BOTTOM_PAD });
+  });
+});
+
+describe('smart — connected components', () => {
+  const fk = (from: string, to: string) => ({
+    id: `fk_${from}_${to}`,
+    columnIds: [`${from}_ref`],
+    referencedTableId: to,
+    referencedColumnIds: [`${to}_id`],
+    onDelete: 'NO ACTION' as const,
+    onUpdate: 'NO ACTION' as const,
+  });
+  const tbl = (id: string, refs: string[] = []) =>
+    makeTable({
+      id,
+      name: id,
+      columns: [
+        makeColumn({ id: `${id}_id`, name: 'id', type: 'INT', primaryKey: true, nullable: false }),
+        makeColumn({ id: `${id}_ref`, name: 'ref', type: 'INT', nullable: true }),
+      ],
+      foreignKeys: refs.map((r) => fk(id, r)),
+    });
+
+  // One 16-table component plus six disconnected pairs
+  const main = [tbl('hub')];
+  for (let i = 0; i < 15; i++) main.push(tbl(`m${i}`, [i < 5 ? 'hub' : `m${i % 5}`]));
+  const pairs = Array.from({ length: 6 }, (_, i) => [tbl(`p${i}a`), tbl(`p${i}b`, [`p${i}a`])]);
+  const tables = [...main, ...pairs.flat()];
+
+  it('keeps each component in its own area', () => {
+    const result = computeLayout(tables, 'smart');
+    const box = (ts: Table[]) => {
+      const rs = toRects(ts, result);
+      return {
+        minX: Math.min(...rs.map((r) => r.x)), maxX: Math.max(...rs.map((r) => r.x + r.w)),
+        minY: Math.min(...rs.map((r) => r.y)), maxY: Math.max(...rs.map((r) => r.y + r.h)),
+      };
+    };
+    const m = box(main);
+    for (const pair of pairs) {
+      const p = box(pair);
+      const apart = p.maxX <= m.minX || m.maxX <= p.minX || p.maxY <= m.minY || m.maxY <= p.minY;
+      expect(apart, `${pair[0].id} inside main component area`).toBe(true);
+    }
+  });
+
+  it('packs small components instead of scattering them around the main one', () => {
+    const result = computeLayout(tables, 'smart');
+    const rects = toRects(tables, result);
+    const W = Math.max(...rects.map((r) => r.x + r.w)) - Math.min(...rects.map((r) => r.x));
+    const H = Math.max(...rects.map((r) => r.y + r.h)) - Math.min(...rects.map((r) => r.y));
+    const filled = rects.reduce((s, r) => s + r.w * r.h, 0) / (W * H);
+    // Previously ~0.6% (pairs scattered on a far ring); now ~7%
+    expect(filled).toBeGreaterThan(0.05);
+  });
+
+  it('is deterministic', () => {
+    expect(computeLayout(tables, 'smart')).toEqual(computeLayout(tables, 'smart'));
   });
 });

@@ -37,6 +37,7 @@
   "toolbar_image_export": "Image",
   "layout_grid": "Grid",
   "layout_hierarchical": "Hierarchical",
+  "layout_hierarchical_lr": "Hierarchical (left to right)",
   "layout_radial": "Radial",
   "layout_radial_tree": "Radial Tree",
   "layout_smart": "Smart (beta)",

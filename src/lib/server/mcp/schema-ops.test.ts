@@ -11,6 +11,7 @@ import {
   addIndex, deleteIndex, moveColumn, duplicateTable,
   attachMemo, detachMemo, renameGroup, renameSchema,
   addSchemaNamespace, deleteSchemaNamespace,
+  applyAutoLayout,
 } from './schema-ops';
 
 function emptySchema(): ERDSchema {
@@ -1351,5 +1352,70 @@ describe('MCP mutation integrity regressions', () => {
     expect(result.tables[0].columns[1]).toEqual(before.tables[0].columns[1]);
     expect(patch).toEqual({ domainId: '', primaryKey: true, nullable: true });
     expect(schema).toEqual(before);
+  });
+});
+
+describe('applyAutoLayout', () => {
+  const tbl = (id: string, extra: Partial<Table> = {}): Table => ({
+    id,
+    name: id,
+    columns: [{ id: `${id}_id`, name: 'id', type: 'INT', nullable: false, primaryKey: true, unique: false, autoIncrement: false }],
+    foreignKeys: [],
+    uniqueKeys: [],
+    indexes: [],
+    position: { x: 0, y: 0 },
+    ...extra,
+  });
+  const withTables = (tables: Table[]): ERDSchema => ({ ...emptySchema(), tables });
+
+  it('never moves locked tables and keeps others clear of them', () => {
+    const locked = tbl('locked', { locked: true, position: { x: 40, y: 40 } });
+    const schema = withTables([locked, tbl('a'), tbl('b'), tbl('c')]);
+    const { schema: out, moved } = applyAutoLayout(schema, 'grid');
+    expect(moved).toBe(3);
+    expect(out.tables.find((t) => t.id === 'locked')!.position).toEqual({ x: 40, y: 40 });
+    for (const t of out.tables.filter((t) => t.id !== 'locked')) {
+      const clear = t.position.x >= 40 + 220 || t.position.y >= 40 + 37 + 26 + 8;
+      expect(clear, `${t.id} overlaps locked`).toBe(true);
+    }
+  });
+
+  it('arranges only the requested schema namespace', () => {
+    const schema = withTables([
+      tbl('s1', { schema: 'sales' }),
+      tbl('s2', { schema: 'sales' }),
+      tbl('h1', { schema: 'hr', position: { x: 999, y: 888 } }),
+    ]);
+    const { schema: out, moved } = applyAutoLayout(schema, 'grid', { namespace: 'sales' });
+    expect(moved).toBe(2);
+    expect(out.tables.find((t) => t.id === 'h1')!.position).toEqual({ x: 999, y: 888 });
+  });
+
+  it('supports smart and left-to-right hierarchical layouts', () => {
+    const schema = withTables([tbl('a'), tbl('b'), tbl('c')]);
+    expect(applyAutoLayout(schema, 'smart').moved).toBe(3);
+    expect(applyAutoLayout(schema, 'hierarchical-lr').moved).toBe(3);
+  });
+
+  it('moves attached memos with their table, leaves other memos alone', () => {
+    const memo = (id: string, attachedTableId?: string): Memo => ({
+      id, content: id, position: { x: 500, y: 600 }, width: 200, height: 120, attachedTableId,
+    });
+    const schema: ERDSchema = {
+      ...withTables([tbl('a', { position: { x: 1000, y: 1000 } }), tbl('b'), tbl('lk', { locked: true, position: { x: 3000, y: 3000 } })]),
+      memos: [memo('onA', 'a'), memo('free'), memo('onLocked', 'lk')],
+    };
+    const { schema: out } = applyAutoLayout(schema, 'grid');
+    const a = out.tables.find((t) => t.id === 'a')!.position;
+    const byId = new Map(out.memos.map((m) => [m.id, m.position]));
+    expect(byId.get('onA')).toEqual({ x: 500 + a.x - 1000, y: 600 + a.y - 1000 });
+    expect(byId.get('free')).toEqual({ x: 500, y: 600 });
+    expect(byId.get('onLocked')).toEqual({ x: 500, y: 600 });
+  });
+
+  it('returns the schema unchanged when every table is locked', () => {
+    const schema = withTables([tbl('a', { locked: true })]);
+    const result = applyAutoLayout(schema, 'grid');
+    expect(result).toEqual({ schema, moved: 0 });
   });
 });

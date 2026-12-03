@@ -1,11 +1,12 @@
 <script lang="ts">
   import { erdStore, canvasState, type ColumnDisplayMode, type LineType } from '$lib/store/erd.svelte';
-  import { computeLayout } from '$lib/utils/auto-layout';
+  import { computeLayout, tablesAsObstacles } from '$lib/utils/auto-layout';
   import type { LayoutType, LayoutOptions } from '$lib/utils/auto-layout';
   import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '$lib/constants/layout';
   import { permissionStore } from '$lib/store/permission.svelte';
   import { themeStore, type ThemeId } from '$lib/store/theme.svelte';
   import { now } from '$lib/utils/common';
+  import { filterBySchema } from '$lib/utils/canvas-grid';
   import { toastStore } from '$lib/store/toast.svelte';
   import * as m from '$lib/paraglide/messages';
 
@@ -43,16 +44,25 @@
   let currentViewLabel = $derived(VIEW_MODES.find(v => v.mode === canvasState.columnDisplayMode)?.short() ?? '');
   let currentLineLabel = $derived(LINE_TYPES.find(l => l.type === canvasState.lineType)?.label() ?? '');
 
-  // Auto-arrange. Locked tables are excluded from layout input (their positions
-  // stay put) and erdStore.applyLayout also skips them defensively. tableWidths
-  // is forwarded so Smart Layout's collision uses actual rendered widths
-  // (tables with long names don't overlap their neighbors).
+  // Auto-arrange the tables of the active schema tab only (other schemas are
+  // hidden and must keep their positions). Locked tables are excluded from
+  // layout input (their positions stay put) and erdStore.applyLayout also
+  // skips them defensively; they are passed as obstacles so the arranged
+  // tables never land on top of them. Rendered
+  // widths and the column display mode are forwarded so spacing matches the
+  // cards as drawn (long names don't overlap, PK/FK-only mode isn't sparse).
   function applyLayout(type: LayoutType, options?: LayoutOptions) {
-    const movable = erdStore.schema.tables.filter((t) => !t.locked);
+    const visible = filterBySchema(erdStore.schema.tables, canvasState.activeSchema);
+    const movable = visible.filter((t) => !t.locked);
     if (movable.length === 0) return;
+    const sizing = {
+      tableWidths: canvasState.tableWidths,
+      columnDisplayMode: canvasState.columnDisplayMode,
+    };
     const positions = computeLayout(movable, type, {
       ...options,
-      tableWidths: canvasState.tableWidths,
+      ...sizing,
+      obstacles: tablesAsObstacles(visible.filter((t) => t.locked), sizing),
     });
     erdStore.applyLayout(positions);
     toastStore.success(m.toast_layout_applied());
@@ -62,6 +72,7 @@
     { type: 'smart', label: () => m.layout_smart() },
     { type: 'grid', label: () => m.layout_grid() },
     { type: 'hierarchical', label: () => m.layout_hierarchical() },
+    { type: 'hierarchical-lr', label: () => m.layout_hierarchical_lr() },
     { type: 'radial', label: () => m.layout_radial() },
     { type: 'radial-tree', label: () => m.layout_radial_tree() },
   ];
