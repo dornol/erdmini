@@ -1,6 +1,8 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
 import type { SimulationNodeDatum } from 'd3-force';
 import type { Table } from '$lib/types/erd';
+import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
+import { getFilteredColumnCount } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
 
 export type LayoutType = 'grid' | 'hierarchical' | 'radial' | 'radial-tree' | 'smart';
@@ -23,9 +25,12 @@ export interface TableSizer {
 
 function makeSizer(options?: LayoutOptions): TableSizer {
   const widths = options?.tableWidths;
+  const mode = options?.columnDisplayMode ?? 'all';
   return {
     w: (t) => Math.max(TABLE_W, widths?.get(t.id) ?? TABLE_W),
-    h: (t) => HEADER_H + (t.comment ? COMMENT_H : 0) + t.columns.length * ROW_H + BOTTOM_PAD,
+    // Same formula as the canvas card (Canvas.svelte) so spacing matches what is drawn
+    h: (t) =>
+      HEADER_H + (t.comment ? COMMENT_H : 0) + getFilteredColumnCount(t, mode) * ROW_H + BOTTOM_PAD,
   };
 }
 
@@ -1412,6 +1417,11 @@ export interface LayoutOptions {
    * their neighbors. Falls back to TABLE_W when not provided.
    */
   tableWidths?: Map<string, number>;
+  /**
+   * Column display mode of the canvas. In 'pk-fk-only' cards are shorter, so
+   * layouts size rows from the visible column count. Defaults to 'all'.
+   */
+  columnDisplayMode?: ColumnDisplayMode;
 }
 
 export function computeLayout(

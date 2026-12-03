@@ -781,3 +781,32 @@ describe('rendered table widths', () => {
     expect(xs[1] - xs[0]).toBe(400 + 60); // widest in column 0 + GAP_X
   });
 });
+
+describe('column display mode', () => {
+  const tables = randomSchema(30, 3);
+  const visibleHeight = (t: Table) => {
+    const fkCols = new Set(t.foreignKeys.flatMap((fk) => fk.columnIds));
+    const n = t.columns.filter((c) => c.primaryKey || fkCols.has(c.id)).length;
+    return HEADER_H + n * ROW_H + BOTTOM_PAD;
+  };
+
+  for (const type of ALL_TYPES) {
+    it(`${type}: pk-fk-only cards do not overlap`, () => {
+      const result = computeLayout(tables, type, { columnDisplayMode: 'pk-fk-only' });
+      expect(overlappingPairs(toRects(tables, result, undefined, visibleHeight))).toEqual([]);
+    });
+  }
+
+  it('grid: pk-fk-only rows are tighter than all-columns rows', () => {
+    const full = computeLayout(tables, 'grid');
+    const compact = computeLayout(tables, 'grid', { columnDisplayMode: 'pk-fk-only' });
+    const maxY = (m: Map<string, { y: number }>) => Math.max(...[...m.values()].map((p) => p.y));
+    expect(maxY(compact)).toBeLessThan(maxY(full));
+  });
+
+  it('names-only uses all columns (cards keep every row)', () => {
+    expect(computeLayout(tables, 'grid', { columnDisplayMode: 'names-only' })).toEqual(
+      computeLayout(tables, 'grid'),
+    );
+  });
+});

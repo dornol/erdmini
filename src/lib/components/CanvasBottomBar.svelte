@@ -44,15 +44,16 @@
   let currentLineLabel = $derived(LINE_TYPES.find(l => l.type === canvasState.lineType)?.label() ?? '');
 
   // Auto-arrange. Locked tables are excluded from layout input (their positions
-  // stay put) and erdStore.applyLayout also skips them defensively. tableWidths
-  // is forwarded so Smart Layout's collision uses actual rendered widths
-  // (tables with long names don't overlap their neighbors).
+  // stay put) and erdStore.applyLayout also skips them defensively. Rendered
+  // widths and the column display mode are forwarded so spacing matches the
+  // cards as drawn (long names don't overlap, PK/FK-only mode isn't sparse).
   function applyLayout(type: LayoutType, options?: LayoutOptions) {
     const movable = erdStore.schema.tables.filter((t) => !t.locked);
     if (movable.length === 0) return;
     const positions = computeLayout(movable, type, {
       ...options,
       tableWidths: canvasState.tableWidths,
+      columnDisplayMode: canvasState.columnDisplayMode,
     });
     erdStore.applyLayout(positions);
     toastStore.success(m.toast_layout_applied());
