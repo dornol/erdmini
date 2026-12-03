@@ -6,6 +6,7 @@
   import { permissionStore } from '$lib/store/permission.svelte';
   import { themeStore, type ThemeId } from '$lib/store/theme.svelte';
   import { now } from '$lib/utils/common';
+  import { filterBySchema } from '$lib/utils/canvas-grid';
   import { toastStore } from '$lib/store/toast.svelte';
   import * as m from '$lib/paraglide/messages';
 
@@ -43,12 +44,15 @@
   let currentViewLabel = $derived(VIEW_MODES.find(v => v.mode === canvasState.columnDisplayMode)?.short() ?? '');
   let currentLineLabel = $derived(LINE_TYPES.find(l => l.type === canvasState.lineType)?.label() ?? '');
 
-  // Auto-arrange. Locked tables are excluded from layout input (their positions
-  // stay put) and erdStore.applyLayout also skips them defensively. Rendered
+  // Auto-arrange the tables of the active schema tab only (other schemas are
+  // hidden and must keep their positions). Locked tables are excluded from
+  // layout input (their positions stay put) and erdStore.applyLayout also
+  // skips them defensively. Rendered
   // widths and the column display mode are forwarded so spacing matches the
   // cards as drawn (long names don't overlap, PK/FK-only mode isn't sparse).
   function applyLayout(type: LayoutType, options?: LayoutOptions) {
-    const movable = erdStore.schema.tables.filter((t) => !t.locked);
+    const visible = filterBySchema(erdStore.schema.tables, canvasState.activeSchema);
+    const movable = visible.filter((t) => !t.locked);
     if (movable.length === 0) return;
     const positions = computeLayout(movable, type, {
       ...options,
