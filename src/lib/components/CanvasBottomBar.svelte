@@ -1,6 +1,6 @@
 <script lang="ts">
   import { erdStore, canvasState, type ColumnDisplayMode, type LineType } from '$lib/store/erd.svelte';
-  import { computeLayout } from '$lib/utils/auto-layout';
+  import { computeLayout, tablesAsObstacles } from '$lib/utils/auto-layout';
   import type { LayoutType, LayoutOptions } from '$lib/utils/auto-layout';
   import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '$lib/constants/layout';
   import { permissionStore } from '$lib/store/permission.svelte';
@@ -47,17 +47,22 @@
   // Auto-arrange the tables of the active schema tab only (other schemas are
   // hidden and must keep their positions). Locked tables are excluded from
   // layout input (their positions stay put) and erdStore.applyLayout also
-  // skips them defensively. Rendered
+  // skips them defensively; they are passed as obstacles so the arranged
+  // tables never land on top of them. Rendered
   // widths and the column display mode are forwarded so spacing matches the
   // cards as drawn (long names don't overlap, PK/FK-only mode isn't sparse).
   function applyLayout(type: LayoutType, options?: LayoutOptions) {
     const visible = filterBySchema(erdStore.schema.tables, canvasState.activeSchema);
     const movable = visible.filter((t) => !t.locked);
     if (movable.length === 0) return;
-    const positions = computeLayout(movable, type, {
-      ...options,
+    const sizing = {
       tableWidths: canvasState.tableWidths,
       columnDisplayMode: canvasState.columnDisplayMode,
+    };
+    const positions = computeLayout(movable, type, {
+      ...options,
+      ...sizing,
+      obstacles: tablesAsObstacles(visible.filter((t) => t.locked), sizing),
     });
     erdStore.applyLayout(positions);
     toastStore.success(m.toast_layout_applied());

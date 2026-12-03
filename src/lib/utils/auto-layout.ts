@@ -1470,6 +1470,75 @@ export interface LayoutOptions {
    * layouts size rows from the visible column count. Defaults to 'all'.
    */
   columnDisplayMode?: ColumnDisplayMode;
+  /**
+   * Areas the layout must not cover, e.g. locked tables that stay in place or
+   * existing tables when laying out newly imported ones. If the computed layout
+   * would overlap any of them, the whole block is moved next to them.
+   */
+  obstacles?: LayoutRect[];
+}
+
+export type LayoutRect = { x: number; y: number; w: number; h: number };
+
+/** Current on-canvas rectangles of the given tables, sized like the layout sizes them. */
+export function tablesAsObstacles(
+  tables: Table[],
+  options?: Pick<LayoutOptions, 'tableWidths' | 'columnDisplayMode'>,
+): LayoutRect[] {
+  const sz = makeSizer(options);
+  return tables.map((t) => ({ x: t.position.x, y: t.position.y, w: sz.w(t), h: sz.h(t) }));
+}
+
+/**
+ * Keep a finished layout clear of obstacles. When any table would overlap an
+ * obstacle (with GAP_X/GAP_Y breathing room), translate the whole block to the
+ * right of or below the obstacles' bounding box — whichever keeps the combined
+ * area closer to square — so the arrangement itself is preserved.
+ */
+function avoidObstacles(
+  layout: Map<string, Pos>,
+  tables: Table[],
+  sz: TableSizer,
+  obstacles: LayoutRect[],
+): Map<string, Pos> {
+  if (obstacles.length === 0 || layout.size === 0) return layout;
+
+  const rects: LayoutRect[] = [];
+  for (const t of tables) {
+    const p = layout.get(t.id);
+    if (p) rects.push({ x: p.x, y: p.y, w: sz.w(t), h: sz.h(t) });
+  }
+  const hits = rects.some((r) =>
+    obstacles.some(
+      (o) =>
+        r.x < o.x + o.w + GAP_X && o.x < r.x + r.w + GAP_X &&
+        r.y < o.y + o.h + GAP_Y && o.y < r.y + r.h + GAP_Y,
+    ),
+  );
+  if (!hits) return layout;
+
+  const bbox = (rs: LayoutRect[]) => ({
+    minX: Math.min(...rs.map((r) => r.x)),
+    minY: Math.min(...rs.map((r) => r.y)),
+    maxX: Math.max(...rs.map((r) => r.x + r.w)),
+    maxY: Math.max(...rs.map((r) => r.y + r.h)),
+  });
+  const L = bbox(rects);
+  const O = bbox(obstacles);
+  const candidates = [
+    { dx: O.maxX + GROUP_GAP - L.minX, dy: O.minY - L.minY }, // right of obstacles
+    { dx: O.minX - L.minX, dy: O.maxY + GROUP_GAP - L.minY }, // below obstacles
+  ];
+  const score = ({ dx, dy }: { dx: number; dy: number }) =>
+    Math.max(
+      Math.max(O.maxX, L.maxX + dx) - Math.min(O.minX, L.minX + dx),
+      Math.max(O.maxY, L.maxY + dy) - Math.min(O.minY, L.minY + dy),
+    );
+  const best = score(candidates[1]) < score(candidates[0]) ? candidates[1] : candidates[0];
+
+  const moved = new Map<string, Pos>();
+  for (const [id, p] of layout) moved.set(id, { x: Math.round(p.x + best.dx), y: Math.round(p.y + best.dy) });
+  return moved;
 }
 
 export function computeLayout(
@@ -1477,8 +1546,17 @@ export function computeLayout(
   type: LayoutType,
   options?: LayoutOptions,
 ): Map<string, Pos> {
-  const grouped = options?.groupByGroup && hasGroups(tables);
   const sz = makeSizer(options);
+  return avoidObstacles(layoutByType(tables, type, sz, options), tables, sz, options?.obstacles ?? []);
+}
+
+function layoutByType(
+  tables: Table[],
+  type: LayoutType,
+  sz: TableSizer,
+  options?: LayoutOptions,
+): Map<string, Pos> {
+  const grouped = options?.groupByGroup && hasGroups(tables);
 
   switch (type) {
     case 'grid':

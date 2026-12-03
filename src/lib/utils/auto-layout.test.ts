@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { computeLayout } from './auto-layout';
+import { computeLayout, tablesAsObstacles } from './auto-layout';
 import { makeColumn, makeTable, resetIdCounter } from './test-helpers';
 import type { Table } from '$lib/types/erd';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
@@ -867,5 +867,46 @@ describe('hierarchical — self references and cycles', () => {
     const r1 = computeLayout(tables, 'hierarchical');
     const r2 = computeLayout([...tables].reverse(), 'hierarchical');
     for (const t of tables) expect(r2.get(t.id)!.y).toBe(r1.get(t.id)!.y);
+  });
+});
+
+describe('obstacles (locked tables)', () => {
+  const tables = randomSchema(20, 5);
+  const locked = makeTable({
+    id: 'locked',
+    name: 'locked',
+    position: { x: 100, y: 100 },
+    columns: [makeColumn({ name: 'id', type: 'INT', primaryKey: true, nullable: false })],
+  });
+  const obstacles = tablesAsObstacles([locked]);
+
+  for (const type of ALL_TYPES) {
+    it(`${type}: arranged tables never overlap a locked table`, () => {
+      const result = computeLayout(tables, type, { obstacles });
+      const rects = toRects(tables, result);
+      const lockedRect = { id: 'locked', ...obstacles[0] };
+      expect(overlappingPairs([lockedRect, ...rects]).filter((p) => p.startsWith('locked'))).toEqual([]);
+    });
+  }
+
+  it('keeps the arrangement itself (pure translation)', () => {
+    const free = computeLayout(tables, 'grid');
+    const moved = computeLayout(tables, 'grid', { obstacles });
+    const [a, b] = [tables[0].id, tables[5].id];
+    expect(moved.get(a)!.x - moved.get(b)!.x).toBe(free.get(a)!.x - free.get(b)!.x);
+    expect(moved.get(a)!.y - moved.get(b)!.y).toBe(free.get(a)!.y - free.get(b)!.y);
+  });
+
+  it('leaves the layout untouched when obstacles are out of the way', () => {
+    const far = [{ x: 100000, y: 100000, w: 220, h: 100 }];
+    expect(computeLayout(tables, 'grid', { obstacles: far })).toEqual(computeLayout(tables, 'grid'));
+  });
+
+  it('obstacle size follows widths and display mode', () => {
+    const [r] = tablesAsObstacles([locked], {
+      tableWidths: new Map([['locked', 300]]),
+      columnDisplayMode: 'pk-fk-only',
+    });
+    expect(r).toEqual({ x: 100, y: 100, w: 300, h: HEADER_H + ROW_H + BOTTOM_PAD });
   });
 });
