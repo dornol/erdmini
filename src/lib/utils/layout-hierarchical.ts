@@ -13,8 +13,11 @@ import { GAP_X, GAP_Y, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout,
  *  4. Crossing min.     — alternating barycenter sweeps + adjacent transposition,
  *                         keeping the best ordering found
  *  5. Coordinates       — each layer placed as close as possible to its
- *                         neighbors' centers while keeping order and spacing
- *                         (weighted isotonic regression, exact per layer)
+ *                         neighbors while keeping order and spacing (weighted
+ *                         isotonic regression, exact per layer). In LR the target
+ *                         is the FK row, not the card centre: a child's FK column
+ *                         row is lined up with the parent's referenced PK row so
+ *                         the FK line runs straight across.
  * Over-wide layers are wrapped after a first ordering pass: their sink tables are
  * dealt round-robin (in order) into extra rows, so children stay under their parent
  * as a compact block, then ordering runs again.
@@ -44,6 +47,10 @@ interface LNode {
   depth: number; // extent across layers (height in TB)
   up: LNode[]; // neighbors in layer - 1
   down: LNode[]; // neighbors in layer + 1
+  // Per neighbor: this node's centre should sit at neighbor.center + offset to
+  // line up the two ends of the edge (0 when aligning centres).
+  upOff: number[];
+  downOff: number[];
   order: number;
   center: number;
 }
@@ -294,24 +301,43 @@ function buildLayers(
     nodes.set(t.id, add({
       id: t.id, table: t, layer: layerOf.get(t.id)!,
       breadth: dir === 'TB' ? w : h, depth: dir === 'TB' ? h : w,
-      up: [], down: [], order: 0, center: 0,
+      up: [], down: [], upOff: [], downOff: [], order: 0, center: 0,
     }));
   }
 
-  const link = (upper: LNode, lower: LNode) => { upper.down.push(lower); lower.up.push(upper); };
+  // Edge end offsets relative to node centres, along the layer axis. Only LR
+  // places layers side by side, so only there do FK rows (vertical) line up.
+  const portOf = (t: Table, columnId: string | undefined, breadth: number) => {
+    if (dir !== 'LR' || !columnId || !sz.rowCenter) return 0;
+    const y = sz.rowCenter(t, columnId);
+    return y === undefined ? 0 : y - breadth / 2;
+  };
+  // `upperPort`/`lowerPort`: offset of the edge's end on each node from its centre
+  const link = (upper: LNode, lower: LNode, upperPort: number, lowerPort: number) => {
+    upper.down.push(lower);
+    upper.downOff.push(lowerPort - upperPort);
+    lower.up.push(upper);
+    lower.upOff.push(upperPort - lowerPort);
+  };
   for (const t of [...tables].sort(byName)) {
     const child = nodes.get(t.id)!;
     for (const pid of dag.get(t.id)!) {
-      let upper = nodes.get(pid)!;
-      for (let l = upper.layer + 1; l < child.layer; l++) {
+      const parent = nodes.get(pid)!;
+      const fk = t.foreignKeys.find((f) => f.referencedTableId === pid);
+      const parentPort = portOf(parent.table!, fk?.referencedColumnIds[0], parent.breadth);
+      const childPort = portOf(t, fk?.columnIds[0], child.breadth);
+      let upper = parent;
+      let upperPort = parentPort;
+      for (let l = parent.layer + 1; l < child.layer; l++) {
         const dummy = add({
           id: `${pid}→${t.id}#${l}`, layer: l, breadth: DUMMY_BREADTH, depth: 0,
-          up: [], down: [], order: 0, center: 0,
+          up: [], down: [], upOff: [], downOff: [], order: 0, center: 0,
         });
-        link(upper, dummy);
+        link(upper, dummy, upperPort, 0);
         upper = dummy;
+        upperPort = 0;
       }
-      link(upper, child);
+      link(upper, child, upperPort, childPort);
     }
   }
   return layers;
@@ -444,6 +470,16 @@ function placeLayer(layer: LNode[], desired: number[], weights: number[]): void 
   }
 }
 
+/**
+ * Median rather than mean: with several neighbors a node can line up exactly
+ * with one of them (a straight FK line) instead of matching none.
+ */
+function median(values: number[]): number {
+  const v = [...values].sort((a, b) => a - b);
+  const mid = v.length >> 1;
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+
 function assignCoordinates(layers: LNode[][]): void {
   // Start from each layer packed and centered on 0
   for (const layer of layers) {
@@ -453,9 +489,11 @@ function assignCoordinates(layers: LNode[][]): void {
     const desired: number[] = [];
     const weights: number[] = [];
     for (const n of layer) {
-      const nb = use === 'up' ? n.up : use === 'down' ? n.down : [...n.up, ...n.down];
-      desired.push(nb.length > 0 ? nb.reduce((s, m) => s + m.center, 0) / nb.length : n.center);
-      weights.push((n.table ? 1 : DUMMY_WEIGHT) * (nb.length > 0 ? 1 : 0.25));
+      const targets: number[] = [];
+      if (use !== 'down') n.up.forEach((m, i) => targets.push(m.center + n.upOff[i]));
+      if (use !== 'up') n.down.forEach((m, i) => targets.push(m.center + n.downOff[i]));
+      desired.push(targets.length > 0 ? median(targets) : n.center);
+      weights.push((n.table ? 1 : DUMMY_WEIGHT) * (targets.length > 0 ? 1 : 0.25));
     }
     placeLayer(layer, desired, weights);
   };

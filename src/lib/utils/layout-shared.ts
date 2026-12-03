@@ -14,6 +14,12 @@ export type SubLayout = { positions: Map<string, Pos>; width: number; height: nu
 export interface TableSizer {
   w(table: Table): number;
   h(table: Table): number;
+  /**
+   * Vertical offset from the card's top to the centre of a column's row (where
+   * FK lines attach), or undefined if the column isn't drawn. Optional: layouts
+   * that align FK rows fall back to card centres without it.
+   */
+  rowCenter?(table: Table, columnId: string): number | undefined;
 }
 
 /** Lay out tables row-major in `cols` columns; each column is as wide as its widest table. */

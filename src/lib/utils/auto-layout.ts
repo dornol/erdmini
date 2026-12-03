@@ -2,7 +2,7 @@ import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY
 import type { SimulationNodeDatum } from 'd3-force';
 import type { Table } from '$lib/types/erd';
 import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
-import { getFilteredColumnCount } from './column-filter';
+import { getFilteredColumnCount, getFilteredColumns } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
 import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
@@ -22,6 +22,11 @@ function makeSizer(options?: LayoutOptions): TableSizer {
     // Same formula as the canvas card (Canvas.svelte) so spacing matches what is drawn
     h: (t) =>
       HEADER_H + (t.comment ? COMMENT_H : 0) + getFilteredColumnCount(t, mode) * ROW_H + BOTTOM_PAD,
+    // Same attachment point as RelationLines.colY()
+    rowCenter: (t, columnId) => {
+      const idx = getFilteredColumns(t, mode).findIndex((c) => c.id === columnId);
+      return idx < 0 ? undefined : HEADER_H + (t.comment ? COMMENT_H : 0) + idx * ROW_H + ROW_H / 2;
+    },
   };
 }
 

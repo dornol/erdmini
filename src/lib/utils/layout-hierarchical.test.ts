@@ -219,3 +219,41 @@ describe('hierarchicalLayout — robustness', () => {
     expect(positions.size).toBe(300);
   });
 });
+
+describe('hierarchicalLayout — FK row alignment (LR)', () => {
+  const rowCenter = (t: Table, columnId: string) => {
+    const i = t.columns.findIndex((c) => c.id === columnId);
+    return i < 0 ? undefined : HEADER_H + i * ROW_H + ROW_H / 2;
+  };
+  const szRows: TableSizer = { ...sz, rowCenter };
+
+  /** Child whose FK column sits `pad` rows below its PK. */
+  function childAt(id: string, parent: string, pad: number): Table {
+    const t = tbl(id, [parent]);
+    const fkCol = t.columns.pop()!;
+    for (let i = 0; i < pad; i++) {
+      t.columns.push(makeColumn({ id: `${id}_pad${i}`, name: `pad${i}`, type: 'INT', nullable: true }));
+    }
+    t.columns.push(fkCol);
+    return t;
+  }
+
+  it('lines up a lone child’s FK row with the parent’s PK row', () => {
+    const parent = tbl('parent');
+    const child = childAt('child', 'parent', 4);
+    const { positions } = hierarchicalLayout([parent, child], szRows, 'LR');
+    const parentRow = positions.get('parent')!.y + rowCenter(parent, 'parent_pk')!;
+    const childRow = positions.get('child')!.y + rowCenter(child, 'child_parent')!;
+    expect(childRow).toBe(parentRow);
+  });
+
+  it('without row info (or in TB) it aligns centres instead', () => {
+    const parent = tbl('parent');
+    const child = childAt('child', 'parent', 4);
+    const centreY = (p: Map<string, { y: number }>, t: Table) => p.get(t.id)!.y + sz.h(t) / 2;
+    const lr = hierarchicalLayout([parent, child], sz, 'LR').positions;
+    expect(centreY(lr, child)).toBe(centreY(lr, parent));
+    const tb = hierarchicalLayout([parent, child], szRows, 'TB').positions;
+    expect(tb.get('child')!.x).toBe(tb.get('parent')!.x);
+  });
+});
