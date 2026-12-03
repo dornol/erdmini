@@ -810,3 +810,62 @@ describe('column display mode', () => {
     );
   });
 });
+
+describe('hierarchical — self references and cycles', () => {
+  const fk = (from: string, to: string) => ({
+    id: `fk_${from}_${to}`,
+    columnIds: [`${from}_c1`],
+    referencedTableId: to,
+    referencedColumnIds: [`${to}_c0`],
+    onDelete: 'NO ACTION' as const,
+    onUpdate: 'NO ACTION' as const,
+  });
+  const tbl = (id: string, refs: string[] = []) =>
+    makeTable({
+      id,
+      name: id,
+      columns: [
+        makeColumn({ id: `${id}_c0`, name: 'id', type: 'INT', primaryKey: true, nullable: false }),
+        makeColumn({ id: `${id}_c1`, name: 'ref', type: 'INT', nullable: true }),
+      ],
+      foreignKeys: refs.map((r) => fk(id, r)),
+    });
+  const distinctYs = (m: Map<string, { y: number }>) => new Set([...m.values()].map((p) => p.y)).size;
+
+  it('self-referencing table stays on the same level as its siblings', () => {
+    // employee.manager_id → employee, employee.dept_id → dept; project → dept
+    const tables = [tbl('dept'), tbl('employee', ['employee', 'dept']), tbl('project', ['dept'])];
+    for (let i = 0; i < 10; i++) tables.push(tbl(`x${i}`));
+    const r = computeLayout(tables, 'hierarchical');
+    expect(r.get('employee')!.y).toBe(r.get('project')!.y);
+    expect(r.get('dept')!.y).toBeLessThan(r.get('employee')!.y);
+  });
+
+  it('children of a self-referencing table are only one level below it', () => {
+    const tables = [tbl('dept'), tbl('employee', ['employee', 'dept']), tbl('timesheet', ['employee'])];
+    const r = computeLayout(tables, 'hierarchical');
+    expect(distinctYs(r)).toBe(3);
+    expect(r.get('timesheet')!.y).toBeGreaterThan(r.get('employee')!.y);
+  });
+
+  it('a 2-cycle produces two levels, not one per table', () => {
+    const tables = [tbl('a', ['b']), tbl('b', ['a']), tbl('c', ['a'])];
+    for (let i = 0; i < 20; i++) tables.push(tbl(`z${i}`));
+    const r = computeLayout(tables, 'hierarchical');
+    expect(distinctYs(r)).toBeLessThanOrEqual(3);
+  });
+
+  it('a long cycle is laid out as a chain', () => {
+    // a → b → c → d → a
+    const tables = [tbl('a', ['b']), tbl('b', ['c']), tbl('c', ['d']), tbl('d', ['a'])];
+    const r = computeLayout(tables, 'hierarchical');
+    expect(distinctYs(r)).toBe(4);
+  });
+
+  it('is deterministic regardless of input order', () => {
+    const tables = [tbl('a', ['b']), tbl('b', ['c']), tbl('c', ['a']), tbl('d', ['a', 'c'])];
+    const r1 = computeLayout(tables, 'hierarchical');
+    const r2 = computeLayout([...tables].reverse(), 'hierarchical');
+    for (const t of tables) expect(r2.get(t.id)!.y).toBe(r1.get(t.id)!.y);
+  });
+});

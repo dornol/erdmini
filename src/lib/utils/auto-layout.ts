@@ -229,32 +229,80 @@ function gridLayoutFlat(tables: Table[], sz: TableSizer): Map<string, Pos> {
 
 // ─── Hierarchical Layout ────────────────────────────────────────────
 
+/**
+ * Assign a level to each table so every referenced table sits above the tables
+ * that reference it. Self-references are ignored and FK cycles are broken by
+ * dropping DFS back edges (visiting tables by name for determinism), then each
+ * table gets the longest-path depth from a root of the remaining DAG.
+ */
+function assignLevels(tables: Table[]): Map<string, number> {
+  const tableIds = new Set(tables.map((t) => t.id));
+  const parents = new Map<string, string[]>();
+  for (const t of tables) {
+    const refs = new Set<string>();
+    for (const fk of t.foreignKeys) {
+      if (fk.referencedTableId !== t.id && tableIds.has(fk.referencedTableId)) {
+        refs.add(fk.referencedTableId);
+      }
+    }
+    parents.set(t.id, [...refs].sort());
+  }
+
+  // Cycle removal: drop edges that point back into the current DFS path.
+  const ordered = [...tables].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const state = new Map<string, 1 | 2>(); // 1 = on stack, 2 = done
+  const dagParents = new Map<string, string[]>();
+  for (const root of ordered) {
+    if (state.has(root.id)) continue;
+    const stack: Array<{ id: string; next: number }> = [{ id: root.id, next: 0 }];
+    state.set(root.id, 1);
+    dagParents.set(root.id, []);
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const ps = parents.get(top.id)!;
+      if (top.next >= ps.length) {
+        state.set(top.id, 2);
+        stack.pop();
+        continue;
+      }
+      const p = ps[top.next++];
+      const st = state.get(p);
+      if (st === 1) continue; // back edge → part of a cycle, ignore
+      dagParents.get(top.id)!.push(p);
+      if (st === undefined) {
+        state.set(p, 1);
+        dagParents.set(p, []);
+        stack.push({ id: p, next: 0 });
+      }
+    }
+  }
+
+  // Longest path from roots: children are finished after their parents in the DFS
+  // above, but compute iteratively with memoization to stay order-independent.
+  const levels = new Map<string, number>();
+  const levelOf = (start: string): number => {
+    const stack = [start];
+    while (stack.length > 0) {
+      const id = stack[stack.length - 1];
+      if (levels.has(id)) { stack.pop(); continue; }
+      const ps = dagParents.get(id)!;
+      const pending = ps.filter((p) => !levels.has(p));
+      if (pending.length > 0) { stack.push(...pending); continue; }
+      levels.set(id, ps.length === 0 ? 0 : Math.max(...ps.map((p) => levels.get(p)!)) + 1);
+      stack.pop();
+    }
+    return levels.get(start)!;
+  };
+  for (const t of tables) levelOf(t.id);
+  return levels;
+}
+
 function hierarchicalLayoutSingle(tables: Table[], sz: TableSizer): SubLayout {
   const positions = new Map<string, Pos>();
   if (tables.length === 0) return { positions, width: 0, height: 0 };
 
   const byId = new Map(tables.map((t) => [t.id, t]));
-  const tableIds = new Set(tables.map((t) => t.id));
-
-  // Level assignment
-  const levels = new Map<string, number>();
-  for (const t of tables) levels.set(t.id, 0);
-
-  for (let iter = 0; iter < tables.length; iter++) {
-    let changed = false;
-    for (const table of tables) {
-      for (const fk of table.foreignKeys) {
-        if (!tableIds.has(fk.referencedTableId)) continue;
-        const srcLevel = levels.get(table.id) ?? 0;
-        const refLevel = levels.get(fk.referencedTableId) ?? 0;
-        if (srcLevel <= refLevel) {
-          levels.set(table.id, refLevel + 1);
-          changed = true;
-        }
-      }
-    }
-    if (!changed) break;
-  }
+  const levels = assignLevels(tables);
 
   // Group by level
   const levelGroups = new Map<number, string[]>();
