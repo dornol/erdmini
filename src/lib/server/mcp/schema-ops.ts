@@ -2,6 +2,8 @@ import type { Column, ColumnDomain, ColumnType, DbObject, ERDSchema, ForeignKey,
 import { DOMAIN_FIELDS } from '$lib/types/erd';
 import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
 import { generateId } from '$lib/utils/common';
+import { computeLayout, tablesAsObstacles, type LayoutType } from '$lib/utils/auto-layout';
+import { filterBySchema } from '$lib/utils/canvas-grid';
 
 function now(): string {
   return new Date().toISOString();
@@ -920,4 +922,29 @@ export function renameDbObjectCategory(schema: ERDSchema, oldName: string, newNa
     o.category === oldName ? { ...o, category: newName } : o,
   );
   return { ...schema, dbObjects, dbObjectCategories: categories, updatedAt: now() };
+}
+
+/**
+ * Auto-arrange tables the same way the canvas bottom bar does: locked tables
+ * keep their positions and act as obstacles; with `namespace`, only that schema
+ * namespace's tables are arranged (others are untouched).
+ */
+export function applyAutoLayout(
+  schema: ERDSchema,
+  type: LayoutType,
+  options: { groupByGroup?: boolean; namespace?: string } = {},
+): { schema: ERDSchema; moved: number } {
+  const scope = filterBySchema(schema.tables, options.namespace ?? '(all)');
+  const movable = scope.filter((t) => !t.locked);
+  if (movable.length === 0) return { schema, moved: 0 };
+
+  const positions = computeLayout(movable, type, {
+    groupByGroup: options.groupByGroup,
+    obstacles: tablesAsObstacles(scope.filter((t) => t.locked)),
+  });
+  const tables = schema.tables.map((t) => {
+    const pos = positions.get(t.id);
+    return pos ? { ...t, position: { x: Math.round(pos.x), y: Math.round(pos.y) } } : t;
+  });
+  return { schema: { ...schema, tables, updatedAt: now() }, moved: positions.size };
 }

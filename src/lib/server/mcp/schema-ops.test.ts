@@ -11,6 +11,7 @@ import {
   addIndex, deleteIndex, moveColumn, duplicateTable,
   attachMemo, detachMemo, renameGroup, renameSchema,
   addSchemaNamespace, deleteSchemaNamespace,
+  applyAutoLayout,
 } from './schema-ops';
 
 function emptySchema(): ERDSchema {
@@ -1351,5 +1352,54 @@ describe('MCP mutation integrity regressions', () => {
     expect(result.tables[0].columns[1]).toEqual(before.tables[0].columns[1]);
     expect(patch).toEqual({ domainId: '', primaryKey: true, nullable: true });
     expect(schema).toEqual(before);
+  });
+});
+
+describe('applyAutoLayout', () => {
+  const tbl = (id: string, extra: Partial<Table> = {}): Table => ({
+    id,
+    name: id,
+    columns: [{ id: `${id}_id`, name: 'id', type: 'INT', nullable: false, primaryKey: true, unique: false, autoIncrement: false }],
+    foreignKeys: [],
+    uniqueKeys: [],
+    indexes: [],
+    position: { x: 0, y: 0 },
+    ...extra,
+  });
+  const withTables = (tables: Table[]): ERDSchema => ({ ...emptySchema(), tables });
+
+  it('never moves locked tables and keeps others clear of them', () => {
+    const locked = tbl('locked', { locked: true, position: { x: 40, y: 40 } });
+    const schema = withTables([locked, tbl('a'), tbl('b'), tbl('c')]);
+    const { schema: out, moved } = applyAutoLayout(schema, 'grid');
+    expect(moved).toBe(3);
+    expect(out.tables.find((t) => t.id === 'locked')!.position).toEqual({ x: 40, y: 40 });
+    for (const t of out.tables.filter((t) => t.id !== 'locked')) {
+      const clear = t.position.x >= 40 + 220 || t.position.y >= 40 + 37 + 26 + 8;
+      expect(clear, `${t.id} overlaps locked`).toBe(true);
+    }
+  });
+
+  it('arranges only the requested schema namespace', () => {
+    const schema = withTables([
+      tbl('s1', { schema: 'sales' }),
+      tbl('s2', { schema: 'sales' }),
+      tbl('h1', { schema: 'hr', position: { x: 999, y: 888 } }),
+    ]);
+    const { schema: out, moved } = applyAutoLayout(schema, 'grid', { namespace: 'sales' });
+    expect(moved).toBe(2);
+    expect(out.tables.find((t) => t.id === 'h1')!.position).toEqual({ x: 999, y: 888 });
+  });
+
+  it('supports smart layout', () => {
+    const schema = withTables([tbl('a'), tbl('b'), tbl('c')]);
+    const { moved } = applyAutoLayout(schema, 'smart');
+    expect(moved).toBe(3);
+  });
+
+  it('returns the schema unchanged when every table is locked', () => {
+    const schema = withTables([tbl('a', { locked: true })]);
+    const result = applyAutoLayout(schema, 'grid');
+    expect(result).toEqual({ schema, moved: 0 });
   });
 });
