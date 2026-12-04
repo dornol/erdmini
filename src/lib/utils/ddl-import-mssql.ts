@@ -1,4 +1,4 @@
-import type { ReferentialAction } from '$lib/types/erd';
+import type { ColumnLength, ColumnType, ReferentialAction } from '$lib/types/erd';
 import { parseRefAction } from './ddl-import-types';
 
 export interface MSSQLAlterFK {
@@ -28,8 +28,8 @@ export interface MSSQLPreprocessResult {
   datetimeoffsetCols: Map<string, Map<string, number | undefined>>;
   /** Columns originally declared as MONEY or SMALLMONEY */
   moneyCols: Map<string, Set<string>>;
-  /** Types the cleanup rewrites for the parser, restored afterwards (uniqueidentifier) */
-  restoredTypes: Map<string, Map<string, 'UUID'>>;
+  /** Types the cleanup rewrites for the parser, restored afterwards: uniqueidentifier, (max) lengths */
+  restoredTypes: Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>;
 }
 
 /** Unwrap MSSQL default parens: DEFAULT ((0)) → DEFAULT 0, DEFAULT (getdate()) → DEFAULT getdate() */
@@ -249,7 +249,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
   const dt2Precisions = new Map<string, Map<string, number>>();
   const datetimeoffsetCols = new Map<string, Map<string, number | undefined>>();
   const moneyCols = new Map<string, Set<string>>();
-  const restoredTypes = new Map<string, Map<string, 'UUID'>>();
+  const restoredTypes = new Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>();
 
   // Extract datetime2(N), DATETIMEOFFSET, MONEY/SMALLMONEY before cleanup destroys them
   // Scan each CREATE TABLE block
@@ -286,10 +286,14 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
       datetimeoffsetCols.get(tableName)!.set(colName.toLowerCase(), precision);
     }
 
-    // uniqueidentifier: the cleanup turns it into char(36) for the parser
-    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?uniqueidentifier\b/gi)) {
+    // uniqueidentifier and (max) lengths: the cleanup turns them into char(36) / (4000|8000) for the parser
+    const restore = (col: string, value: { type: ColumnType; length?: ColumnLength }) => {
       if (!restoredTypes.has(tableName)) restoredTypes.set(tableName, new Map());
-      restoredTypes.get(tableName)!.set(colMatch[1].toLowerCase(), 'UUID');
+      restoredTypes.get(tableName)!.set(col.toLowerCase(), value);
+    };
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?uniqueidentifier\b/gi)) restore(colMatch[1], { type: 'UUID' });
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(nvarchar|varchar|varbinary)\]?\s*\(\s*max\s*\)/gi)) {
+      restore(colMatch[1], { type: colMatch[2].toUpperCase() as ColumnType, length: 'MAX' });
     }
 
     // money / smallmoney (must not match within identifier — \b ensures word boundary)

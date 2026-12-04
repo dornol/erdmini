@@ -1,6 +1,7 @@
 import { parseDomainDimension, DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from './domain-dimensions';
 import * as XLSX from 'xlsx';
-import type { ColumnDomain, ColumnType } from '$lib/types/erd';
+import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
+import { supportsMaxLength } from './column-length';
 import { normalizeType } from '$lib/utils/ddl-import';
 import { downloadXlsx } from './xlsx-download';
 
@@ -81,7 +82,9 @@ export async function importDomainsFromXlsx(
 
     const rawType = String(row.Type ?? 'VARCHAR').trim();
     const type: ColumnType = normalizeType(rawType);
-    const length = parseDomainDimension(row.Length, DOMAIN_LENGTH_RANGE);
+    const length: ColumnLength | undefined = typeof row.Length === 'string' && /^\s*max\s*$/i.test(row.Length) && supportsMaxLength(type)
+      ? 'MAX'
+      : parseDomainDimension(row.Length, DOMAIN_LENGTH_RANGE);
     const scale = parseDomainDimension(row.Scale, DOMAIN_SCALE_RANGE);
 
     const group = cellText(row.Group, true);

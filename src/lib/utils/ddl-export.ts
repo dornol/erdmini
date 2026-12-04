@@ -1,4 +1,5 @@
 import type { Column, ColumnDomain, Dialect, ERDSchema, Table } from '$lib/types/erd';
+import { isMaxLength, withoutMaxLength } from './column-length';
 
 export interface DDLExportOptions {
   indent: '2spaces' | '4spaces' | 'tab';
@@ -45,6 +46,11 @@ export function kw(keyword: string, upper: boolean): string {
 }
 
 export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tableName?: string): string {
+  // VARCHAR(MAX) & co. exist only in SQL Server; elsewhere use the unbounded type of the same kind
+  if (isMaxLength(col) && dialect !== 'mssql') {
+    if ((dialect === 'mysql' || dialect === 'mariadb') && col.type !== 'VARBINARY') return kw('LONGTEXT', upper);
+    return columnTypeSql(withoutMaxLength(col), dialect, upper, tableName);
+  }
   const len = col.length ? `(${col.length})` : '';
   const decimalLen = col.length
     ? `(${col.length}${col.scale != null ? `,${col.scale}` : ''})`

@@ -23,7 +23,7 @@ import type {
   SchemaExpression,
   CommentBlock,
 } from '@loancrate/prisma-schema-parser';
-import type { Column, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
 import type { ImportResult } from '$lib/utils/ddl-import-types';
 import { generateId } from '$lib/utils/common';
 import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
@@ -285,7 +285,7 @@ export function importPrisma(
 
       // Determine type
       let colType: ColumnType = 'VARCHAR';
-      let length: number | undefined;
+      let length: ColumnLength | undefined;
       let scale: number | undefined;
       let enumValues: string[] | undefined;
 
@@ -305,8 +305,18 @@ export function importPrisma(
           if (override.length) length = override.length;
           if (override.scale !== undefined) scale = override.scale;
         }
+        // SQL Server (MAX) lengths: @db.NVarChar(Max), @db.VarChar(Max), @db.VarBinary(Max)
+        const maxType = ({ VarChar: 'VARCHAR', NVarChar: 'NVARCHAR', VarBinary: 'VARBINARY' } as const)[dbAttr.nativeType as 'VarChar'];
+        const firstArg = dbAttr.args[0];
+        if (maxType && firstArg && firstArg.kind === 'path' && String(firstArg.value).toLowerCase() === 'max') {
+          colType = maxType;
+          length = 'MAX';
+        } else if (dbAttr.nativeType === 'NVarChar' && firstArg?.kind === 'literal') {
+          colType = 'NVARCHAR';
+          length = Number(firstArg.value);
+        }
         // Handle VarChar(N), Char(N), Decimal(P,S) with args
-        if (dbAttr.nativeType === 'VarChar' || dbAttr.nativeType === 'Char') {
+        if ((dbAttr.nativeType === 'VarChar' || dbAttr.nativeType === 'Char') && length !== 'MAX') {
           colType = dbAttr.nativeType === 'VarChar' ? 'VARCHAR' : 'CHAR';
           if (dbAttr.args.length > 0 && dbAttr.args[0].kind === 'literal') {
             length = Number(dbAttr.args[0].value);

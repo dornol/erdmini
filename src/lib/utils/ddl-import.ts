@@ -5,7 +5,7 @@ import {
   rewriteColumnDefs, statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, stripPartitionClauses, unquoteIdent,
 } from './ddl-import-raw';
 import { preprocessPostgres } from './ddl-import-postgres';
-import type { Column, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import { generateId } from '$lib/utils/common';
 import { DEFAULT_MESSAGES, parseRefAction } from './ddl-import-types';
@@ -390,7 +390,7 @@ interface PreprocessedData {
   mssqlDt2Precisions: Map<string, Map<string, number>>;
   mssqlDatetimeoffsetCols: Map<string, Map<string, number | undefined>>;
   mssqlMoneyCols: Map<string, Set<string>>;
-  mssqlRestoredTypes: Map<string, Map<string, ColumnType>>;
+  mssqlRestoredTypes: Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>;
   preprocessedComments: { tableComments: Map<string, string>; colComments: Map<string, Map<string, string>> } | null;
   preprocessedIdentity: Map<string, Set<string>> | null;
 }
@@ -1176,15 +1176,15 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     }
   }
 
-  // Apply MSSQL uniqueidentifier — restore the type the preprocessor rewrote
+  // Apply MSSQL uniqueidentifier / (max) — restore what the preprocessor rewrote for the parser
   for (const [tableName, colMap] of preprocessed.mssqlRestoredTypes) {
     const table = tables.find((t) => t.name === tableName);
     if (!table) continue;
-    for (const [colName, type] of colMap) {
+    for (const [colName, restored] of colMap) {
       const col = table.columns.find((c) => c.name.toLowerCase() === colName);
       if (col) {
-        col.type = type;
-        col.length = undefined;
+        col.type = restored.type;
+        col.length = restored.length;
       }
     }
   }

@@ -1,4 +1,5 @@
-import type { Column, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import { supportsMaxLength } from './column-length';
 import type { ImportResult } from '$lib/utils/ddl-import-types';
 import { generateId } from '$lib/utils/common';
 import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
@@ -25,6 +26,18 @@ const DBML_TYPE_MAP: Record<string, ColumnType> = {
   varchar: 'VARCHAR',
   char: 'CHAR',
   text: 'TEXT',
+  // names the DBML export writes for SQL Server-style types
+  nvarchar: 'NVARCHAR',
+  nchar: 'NCHAR',
+  ntext: 'NTEXT',
+  money: 'MONEY',
+  datetimeoffset: 'DATETIMEOFFSET',
+  year: 'YEAR',
+  interval: 'INTERVAL',
+  varbinary: 'VARBINARY',
+  binary: 'BINARY',
+  blob: 'BLOB',
+  bytea: 'BLOB',
   bool: 'BOOLEAN',
   boolean: 'BOOLEAN',
   date: 'DATE',
@@ -44,19 +57,20 @@ const DBML_TYPE_MAP: Record<string, ColumnType> = {
   bigserial: 'BIGINT',
 };
 
-function normalizeType(raw: string): { type: ColumnType; length?: number; scale?: number } {
-  // Handle type(length) or type(precision,scale)
-  const match = raw.match(/^(\w+)\s*(?:\((\d+)(?:\s*,\s*(\d+))?\))?$/);
+function normalizeType(raw: string): { type: ColumnType; length?: ColumnLength; scale?: number } {
+  // Handle type(length), type(MAX) or type(precision,scale)
+  const match = raw.match(/^(\w+)\s*(?:\((\d+|max)(?:\s*,\s*(\d+))?\))?$/i);
   if (!match) return { type: 'VARCHAR' };
 
   const typeName = match[1].toLowerCase();
-  const length = match[2] ? parseInt(match[2]) : undefined;
+  const mappedType = DBML_TYPE_MAP[typeName] ?? 'VARCHAR';
+  const length: ColumnLength | undefined = !match[2] ? undefined
+    : /^max$/i.test(match[2]) ? (supportsMaxLength(mappedType) ? 'MAX' : undefined)
+    : parseInt(match[2]);
   const scale = match[3] ? parseInt(match[3]) : undefined;
 
-  const mapped = DBML_TYPE_MAP[typeName] ?? 'VARCHAR';
-
   // serial/bigserial imply auto-increment (handled in column parsing)
-  return { type: mapped, length, scale };
+  return { type: mappedType, length, scale };
 }
 
 interface ParsedRef {
@@ -434,7 +448,7 @@ function parseColumnLine(
 
   // Check if this is an enum reference
   let enumValues: string[] | undefined;
-  let typeInfo: { type: ColumnType; length?: number; scale?: number };
+  let typeInfo: { type: ColumnType; length?: ColumnLength; scale?: number };
 
   const enumVals = enums.get(rawType) || enums.get(rawType.toLowerCase());
   if (enumVals) {

@@ -323,7 +323,7 @@ describe('DDL import round-trip — NVARCHAR/NCHAR/NTEXT', () => {
     expect(col.length).toBe(10);
   });
 
-  it('MSSQL: imports NVARCHAR(MAX) as NVARCHAR (preprocessor converts MAX→4000)', async () => {
+  it('MSSQL: imports NVARCHAR(MAX) as NVARCHAR with length MAX', async () => {
     const sql = `
       CREATE TABLE [dbo].[t] (
         [id] INT NOT NULL,
@@ -334,8 +334,7 @@ describe('DDL import round-trip — NVARCHAR/NCHAR/NTEXT', () => {
     `;
     const result = await importDDL(sql, 'mssql');
     const col = result.tables[0].columns.find(c => c.name === 'bio')!;
-    // cleanMSSQLSyntax converts nvarchar(max) → nvarchar(4000)
-    expect(col.type).toBe('NVARCHAR');
+    expect(col).toMatchObject({ type: 'NVARCHAR', length: 'MAX' });
   });
 
   it('MSSQL: imports mixed NVARCHAR, NCHAR, VARCHAR in one table', async () => {

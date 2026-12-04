@@ -175,8 +175,15 @@ describe('importDBML', () => {
     });
 
     it('should fallback to VARCHAR for unknown types', () => {
-      const result = importDBML(`Table t { val money [pk] }`);
+      const result = importDBML(`Table t { val geography [pk] }`);
       expect(result.tables[0].columns[0].type).toBe('VARCHAR');
+    });
+
+    it('should read back the SQL Server-style names the DBML export writes', () => {
+      const result = importDBML(`Table t { a nvarchar(40) [pk]\n b nchar(2)\n c ntext\n d money\n e datetimeoffset(3)\n f varbinary(16) }`);
+      expect(result.tables[0].columns.map((c) => [c.type, c.length])).toEqual([
+        ['NVARCHAR', 40], ['NCHAR', 2], ['NTEXT', undefined], ['MONEY', undefined], ['DATETIMEOFFSET', 3], ['VARBINARY', 16],
+      ]);
     });
   });
 

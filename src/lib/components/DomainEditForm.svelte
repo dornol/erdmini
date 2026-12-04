@@ -4,7 +4,8 @@
   import { dialogStore } from '$lib/store/dialog.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
   import { COLUMN_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
-  import type { ColumnDomain, ColumnType } from '$lib/types/erd';
+  import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
+  import { supportsMaxLength } from '$lib/utils/column-length';
   import { computeImpact } from '$lib/utils/domain-analysis';
   import { getDescendantIds } from '$lib/utils/domain-hierarchy';
   import SearchableSelect from './SearchableSelect.svelte';
@@ -24,7 +25,7 @@
   let formName = $state('');
   let formGroup = $state('');
   let formType = $state<ColumnType>('VARCHAR');
-  let formLength = $state<number | null | undefined>(255);
+  let formLength = $state<ColumnLength | null | undefined>(255);
   let formNullable = $state(false);
   let formPrimaryKey = $state(false);
   let formUnique = $state(false);
@@ -50,7 +51,7 @@
   );
   let hasScale = $derived(formType === 'DECIMAL' || formType === 'NUMERIC');
   let validDimensions = $derived(
-    (!hasLength || formLength == null || parseDomainDimension(formLength, DOMAIN_LENGTH_RANGE) === formLength)
+    (!hasLength || formLength == null || (formLength === 'MAX' && supportsMaxLength(formType)) || parseDomainDimension(formLength, DOMAIN_LENGTH_RANGE) === formLength)
     && (!hasScale || formScale == null || parseDomainDimension(formScale, DOMAIN_SCALE_RANGE) === formScale)
   );
   let hasEnum = $derived(formType === 'ENUM');
@@ -119,7 +120,7 @@
       name: formName.trim(),
       group: formGroup.trim() || undefined,
       type: formType,
-      length: hasLength ? formLength ?? undefined : undefined,
+      length: hasLength && !(formLength === 'MAX' && !supportsMaxLength(formType)) ? formLength ?? undefined : undefined,
       scale: hasScale ? formScale ?? undefined : undefined,
       check: formCheck.trim() || undefined,
       enumValues: hasEnum ? parseEnumValues(formEnumValues) : undefined,
@@ -216,10 +217,26 @@
       />
     </label>
     {#if hasLength}
-      <label class="edit-field edit-field-sm">
+      <div class="edit-field edit-field-sm">
         <span class="edit-label">{m.column_length()}</span>
-        <input class="edit-input edit-num" type="number" bind:value={formLength} min={DOMAIN_LENGTH_RANGE[0]} max={DOMAIN_LENGTH_RANGE[1]} />
-      </label>
+        <div class="length-row">
+          {#if formLength === 'MAX'}
+            <input class="edit-input edit-num" type="text" value="MAX" disabled aria-label={m.column_length()} />
+          {:else}
+            <input class="edit-input edit-num" type="number" bind:value={formLength} min={DOMAIN_LENGTH_RANGE[0]} max={DOMAIN_LENGTH_RANGE[1]} aria-label={m.column_length()} />
+          {/if}
+          {#if supportsMaxLength(formType)}
+            <button
+              type="button"
+              class="max-toggle"
+              class:active={formLength === 'MAX'}
+              aria-pressed={formLength === 'MAX'}
+              title={m.column_length_max_hint()}
+              onclick={() => (formLength = formLength === 'MAX' ? undefined : 'MAX')}
+            >MAX</button>
+          {/if}
+        </div>
+      </div>
     {/if}
     {#if hasScale}
       <label class="edit-field edit-field-sm">
@@ -374,6 +391,29 @@
 
   .edit-num {
     width: 75px;
+  }
+
+  .length-row {
+    display: flex;
+    gap: 4px;
+  }
+
+  .max-toggle {
+    flex-shrink: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    padding: 0 7px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+    background: white;
+    cursor: pointer;
+  }
+
+  .max-toggle.active {
+    border-color: #3b82f6;
+    color: #fff;
+    background: #3b82f6;
   }
 
   .edit-textarea {

@@ -1,4 +1,4 @@
-import type { Column, ColumnDomain, ColumnType, DbObject, ERDSchema, ForeignKey, Memo, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { Column, ColumnDomain, ColumnLength, ColumnType, DbObject, ERDSchema, ForeignKey, Memo, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
 import { DOMAIN_FIELDS } from '$lib/types/erd';
 import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
 import { generateId } from '$lib/utils/common';
@@ -113,7 +113,7 @@ export function addColumn(
   column?: {
     name?: string;
     type?: ColumnType;
-    length?: number;
+    length?: ColumnLength;
     scale?: number;
     nullable?: boolean;
     primaryKey?: boolean;
@@ -377,7 +377,7 @@ export function deleteDomain(schema: ERDSchema, domainId: string): ERDSchema {
 export interface DomainSuggestion {
   suggestedName: string;
   type: ColumnType;
-  length?: number;
+  length?: ColumnLength;
   scale?: number;
   columns: { tableName: string; columnName: string }[];
 }
@@ -387,7 +387,7 @@ export function suggestDomains(schema: ERDSchema): DomainSuggestion[] {
 
   // Group unlinked columns by (type, length, scale, baseName)
   type Key = string;
-  const groups = new Map<Key, { type: ColumnType; length?: number; scale?: number; baseName: string; columns: { tableName: string; columnName: string }[] }>();
+  const groups = new Map<Key, { type: ColumnType; length?: ColumnLength; scale?: number; baseName: string; columns: { tableName: string; columnName: string }[] }>();
 
   for (const table of schema.tables) {
     for (const col of table.columns) {

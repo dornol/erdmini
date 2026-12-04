@@ -25,11 +25,13 @@ function mapColumnType(col: Column): PrismaTypeInfo {
     case 'BIGINT': return { prismaType: 'BigInt' };
     case 'SMALLINT': return { prismaType: 'Int', nativeHint: '@db.SmallInt' };
     case 'VARCHAR':
+      if (col.length === 'MAX') return { prismaType: 'String', nativeHint: '@db.VarChar(Max)' };
       if (col.length && col.length !== 255) return { prismaType: 'String', nativeHint: `@db.VarChar(${col.length})` };
       return { prismaType: 'String' };
     case 'CHAR':
       return { prismaType: 'String', nativeHint: `@db.Char(${col.length || 255})` };
     case 'NVARCHAR':
+      if (col.length === 'MAX') return { prismaType: 'String', nativeHint: '@db.NVarChar(Max)' };
       if (col.length && col.length !== 255) return { prismaType: 'String', nativeHint: `@db.NVarChar(${col.length})` };
       return { prismaType: 'String', nativeHint: '@db.NVarChar(255)' };
     case 'NCHAR':

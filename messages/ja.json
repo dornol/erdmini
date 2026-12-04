@@ -13,6 +13,7 @@
   "action_open_file": "ファイルを開く",
   "column_name": "名前",
   "column_type": "型",
+  "column_length_max_hint": "最大長 (SQL Server の MAX)",
   "column_length": "長さ",
   "column_default": "デフォルト",
   "column_comment": "コメント",

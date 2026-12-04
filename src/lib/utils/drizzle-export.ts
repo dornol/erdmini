@@ -10,6 +10,7 @@
  * and a separate `relations` block for each table.
  */
 import type { Column, ERDSchema, ForeignKey, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import { isMaxLength, withoutMaxLength } from './column-length';
 
 export type DrizzleDialect = 'postgresql' | 'mysql' | 'sqlite';
 
@@ -58,6 +59,11 @@ interface DrizzleFnInfo {
 }
 
 function mapColumnType(col: Column, dialect: DrizzleDialect): DrizzleFnInfo {
+  // VARCHAR(MAX) & co. are SQL Server only: use the unbounded type of the same kind
+  if (isMaxLength(col)) {
+    if (dialect === 'mysql' && col.type !== 'VARBINARY') return { fn: 'longtext' };
+    col = withoutMaxLength(col);
+  }
   const t = col.type;
 
   if (dialect === 'postgresql') {

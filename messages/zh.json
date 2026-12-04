@@ -13,6 +13,7 @@
   "action_open_file": "打开文件",
   "column_name": "名称",
   "column_type": "类型",
+  "column_length_max_hint": "最大长度（SQL Server 的 MAX）",
   "column_length": "长度",
   "column_default": "默认值",
   "column_comment": "备注",

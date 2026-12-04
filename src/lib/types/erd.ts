@@ -19,12 +19,15 @@ export const COLUMN_TYPES: ColumnType[] = [
   'JSON', 'JSONB', 'UUID', 'ENUM',
 ];
 
+/** A column length, or 'MAX' for SQL Server's VARCHAR(MAX) / NVARCHAR(MAX) / VARBINARY(MAX). */
+export type ColumnLength = number | 'MAX';
+
 export interface Column {
   id: string;
   name: string;
   domainId?: string;
   type: ColumnType;
-  length?: number;
+  length?: ColumnLength;
   scale?: number;
   nullable: boolean;
   primaryKey: boolean;
@@ -40,7 +43,7 @@ export interface ColumnDomain {
   id: string;
   name: string;
   type: ColumnType;
-  length?: number;
+  length?: ColumnLength;
   scale?: number;
   nullable: boolean;
   primaryKey: boolean;

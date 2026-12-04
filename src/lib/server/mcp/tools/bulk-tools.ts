@@ -27,7 +27,7 @@ export const registerBulkTools: RegisterFn = (server, ctx) => {
         columns: z.array(z.object({
           name: z.string().max(256).describe('Column name'),
           type: z.enum(COLUMN_TYPES as [string, ...string[]]).optional().describe('Column type'),
-          length: z.number().int().min(0).max(65535).optional().describe('Column length'),
+          length: z.union([z.number().int().min(0).max(65535), z.literal('MAX')]).optional().describe('Column length ("MAX" for SQL Server VARCHAR/NVARCHAR/VARBINARY(MAX))'),
           scale: z.number().int().min(0).max(30).optional().describe('Decimal scale'),
           nullable: z.boolean().optional().describe('Allow NULL'),
           primaryKey: z.boolean().optional().describe('Primary key'),
@@ -86,7 +86,7 @@ export const registerBulkTools: RegisterFn = (server, ctx) => {
       columns: z.array(z.object({
         name: z.string().max(256).optional().describe('Column name'),
         type: z.enum(COLUMN_TYPES as [string, ...string[]]).optional().describe('Column type'),
-        length: z.number().int().min(0).max(65535).optional().describe('Column length'),
+        length: z.union([z.number().int().min(0).max(65535), z.literal('MAX')]).optional().describe('Column length ("MAX" for SQL Server VARCHAR/NVARCHAR/VARBINARY(MAX))'),
         scale: z.number().int().min(0).max(30).optional().describe('Decimal scale'),
         nullable: z.boolean().optional().describe('Allow NULL'),
         primaryKey: z.boolean().optional().describe('Primary key'),
@@ -164,7 +164,7 @@ export const registerBulkTools: RegisterFn = (server, ctx) => {
         columnId: z.string().max(256).describe('Column ID'),
         name: z.string().max(256).optional().describe('New column name'),
         type: z.enum(COLUMN_TYPES as [string, ...string[]]).optional().describe('New column type'),
-        length: z.number().int().min(0).max(65535).optional().describe('New length'),
+        length: z.union([z.number().int().min(0).max(65535), z.literal('MAX')]).optional().describe('New length ("MAX" for SQL Server VARCHAR/NVARCHAR/VARBINARY(MAX))'),
         scale: z.number().int().min(0).max(30).optional().describe('New decimal scale'),
         nullable: z.boolean().optional().describe('Allow NULL'),
         primaryKey: z.boolean().optional().describe('Primary key'),

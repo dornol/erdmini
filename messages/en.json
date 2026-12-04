@@ -13,6 +13,7 @@
   "action_open_file": "Open file",
   "column_name": "Name",
   "column_type": "Type",
+  "column_length_max_hint": "Maximum length (SQL Server MAX)",
   "column_length": "Length",
   "column_default": "Default",
   "column_comment": "Comment",

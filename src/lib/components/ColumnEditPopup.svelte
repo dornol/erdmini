@@ -1,9 +1,10 @@
 <script lang="ts">
   import { DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '$lib/utils/domain-dimensions';
+  import { supportsMaxLength } from '$lib/utils/column-length';
   import { erdStore } from '$lib/store/erd.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
   import { COLUMN_TYPES, DOMAIN_FIELDS, getColumnTypesForDialect } from '$lib/types/erd';
-  import type { Column } from '$lib/types/erd';
+  import type { Column, ColumnType } from '$lib/types/erd';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
   import { confirmColumnDeletion } from './confirm-column-deletion';
@@ -26,6 +27,15 @@
     if (!col || permissionStore.isReadOnly) return;
     const patch: Partial<Column> = { [field]: value };
     if (col.domainId && DOMAIN_FIELDS.includes(field)) patch.domainId = undefined;
+    erdStore.updateColumn(tableId, columnId, patch);
+  }
+
+  function onTypeChange(type: ColumnType) {
+    if (!col || permissionStore.isReadOnly) return;
+    const patch: Partial<Column> = { type };
+    // MAX is only a length for VARCHAR / NVARCHAR / VARBINARY
+    if (col.length === 'MAX' && !supportsMaxLength(type)) patch.length = undefined;
+    if (col.domainId) patch.domainId = undefined;
     erdStore.updateColumn(tableId, columnId, patch);
   }
 
@@ -219,22 +229,37 @@
             <SearchableSelect
               options={columnTypes.map((t) => ({ value: t, label: t }))}
               value={col.type}
-              onchange={(v) => onChange('type', v)}
+              onchange={(v) => onTypeChange(v as ColumnType)}
               size="md"
             />
           </div>
           {#if hasLength}
             <div class="field-row">
               <label for="ce-length" class="field-label">{isDecimal ? 'P' : m.column_length()}</label>
-              <input
-                id="ce-length"
-                class="field-input"
-                type="number"
-                value={col.length ?? ''}
-                oninput={(e) => onDimensionInput('length', e)}
-                min={DOMAIN_LENGTH_RANGE[0]}
-                max={DOMAIN_LENGTH_RANGE[1]}
-              />
+              <div class="length-row">
+                <input
+                  id="ce-length"
+                  class="field-input"
+                  type="number"
+                  value={col.length === 'MAX' ? '' : (col.length ?? '')}
+                  placeholder={col.length === 'MAX' ? 'MAX' : undefined}
+                  disabled={col.length === 'MAX'}
+                  oninput={(e) => onDimensionInput('length', e)}
+                  min={DOMAIN_LENGTH_RANGE[0]}
+                  max={DOMAIN_LENGTH_RANGE[1]}
+                />
+                {#if supportsMaxLength(col.type)}
+                  <button
+                    type="button"
+                    class="max-toggle"
+                    class:active={col.length === 'MAX'}
+                    aria-pressed={col.length === 'MAX'}
+                    title={m.column_length_max_hint()}
+                    disabled={permissionStore.isReadOnly}
+                    onclick={() => onChange('length', col.length === 'MAX' ? undefined : 'MAX')}
+                  >MAX</button>
+                {/if}
+              </div>
             </div>
           {/if}
           {#if isDecimal}
@@ -533,6 +558,40 @@
 
   .field-input:focus {
     border-color: #3b82f6;
+  }
+
+  .length-row {
+    display: flex;
+    gap: 4px;
+  }
+
+  .field-input:disabled::placeholder {
+    color: var(--app-text, #1e293b);
+    font-weight: 600;
+  }
+
+  .max-toggle {
+    flex-shrink: 0;
+    border: 1px solid var(--app-input-border, #e2e8f0);
+    border-radius: 5px;
+    padding: 0 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--app-text-muted, #64748b);
+    background: var(--app-input-bg, white);
+    cursor: pointer;
+  }
+
+  .max-toggle.active {
+    border-color: #3b82f6;
+    color: #fff;
+    background: #3b82f6;
+  }
+
+  .max-toggle:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
 
   .field-check {

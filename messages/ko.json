@@ -13,6 +13,7 @@
   "action_open_file": "파일 열기",
   "column_name": "이름",
   "column_type": "타입",
+  "column_length_max_hint": "최대 길이 (SQL Server의 MAX)",
   "column_length": "길이",
   "column_default": "기본값",
   "column_comment": "코멘트",
