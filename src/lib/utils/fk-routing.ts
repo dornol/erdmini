@@ -84,6 +84,34 @@ function baseBezierParams(
   return { sx1, sx2, cx1, cx2, dirS, dirT };
 }
 
+/**
+ * Which sides an FK line leaves and enters by (same rule as the canvas): tables
+ * stacked over each other (x-overlap > 30% of the narrower) both use their right
+ * side; otherwise the line runs between the facing sides.
+ */
+export function fkLineSides(
+  srcX: number, srcW: number, refX: number, refW: number,
+): { fromRight: boolean; toLeft: boolean } {
+  const overlap = Math.min(srcX + srcW, refX + refW) - Math.max(srcX, refX);
+  if (overlap > Math.min(srcW, refW) * 0.3) return { fromRight: true, toLeft: false };
+  const fromRight = srcX + srcW / 2 <= refX + refW / 2;
+  return { fromRight, toLeft: fromRight };
+}
+
+/** Points along the un-routed FK line (stubs + cubic bezier), for measuring layouts. */
+export function fkLinePoints(
+  x1: number, y1: number, x2: number, y2: number,
+  fromRight: boolean, toLeft: boolean,
+  samples = 8,
+): { x: number; y: number }[] {
+  const { sx1, sx2, cx1, cx2 } = baseBezierParams(x1, y1, x2, y2, fromRight, toLeft);
+  const P0 = { x: sx1, y: y1 }, P1 = { x: cx1, y: y1 }, P2 = { x: cx2, y: y2 }, P3 = { x: sx2, y: y2 };
+  const pts = [{ x: x1, y: y1 }];
+  for (let i = 0; i <= samples; i++) pts.push(sampleCubicBezier(P0, P1, P2, P3, i / samples));
+  pts.push({ x: x2, y: y2 });
+  return pts;
+}
+
 function buildPath(
   x1: number, y1: number, x2: number, y2: number,
   sx1: number, sx2: number, cx1: number, cy1: number, cx2: number, cy2: number,

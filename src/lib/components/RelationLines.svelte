@@ -6,7 +6,7 @@
   import type { ForeignKey, Table } from '$lib/types/erd';
   import { HEADER_H, ROW_H, COMMENT_H } from '$lib/constants/layout';
   import { permissionStore } from '$lib/store/permission.svelte';
-  import { routeFKLines, computeOrthogonalLine, computeRoundedOrthogonalLine, computeSelfRefLoop, type AABB, type FKLineInput } from '$lib/utils/fk-routing';
+  import { routeFKLines, fkLineSides, computeOrthogonalLine, computeRoundedOrthogonalLine, computeSelfRefLoop, type AABB, type FKLineInput } from '$lib/utils/fk-routing';
   import { getFilteredColumns as getFilteredCols } from '$lib/utils/column-filter';
   import { isFkUnique } from '$lib/utils/fk-cardinality';
   import * as m from '$lib/paraglide/messages';
@@ -105,23 +105,7 @@
           const refColIdx = getColIndex(refTable, fk.referencedColumnIds[i]);
           if (srcColIdx < 0 || refColIdx < 0) continue;
 
-          const srcCenterX = table.position.x + srcW / 2;
-          const refCenterX = refTable.position.x + refW / 2;
-
-          const overlapAmount = Math.min(table.position.x + srcW, refTable.position.x + refW)
-            - Math.max(table.position.x, refTable.position.x);
-          const minW = Math.min(srcW, refW);
-          const overlapsX = overlapAmount > minW * 0.3;
-
-          let fromRight: boolean;
-          let toLeft: boolean;
-          if (overlapsX) {
-            fromRight = true;
-            toLeft = false;
-          } else {
-            fromRight = srcCenterX <= refCenterX;
-            toLeft = fromRight;
-          }
+          const { fromRight, toLeft } = fkLineSides(table.position.x, srcW, refTable.position.x, refW);
 
           const x1 = fromRight ? table.position.x + srcW : table.position.x;
           const y1 = colY(table, srcColIdx);

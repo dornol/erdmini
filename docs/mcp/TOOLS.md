@@ -157,7 +157,7 @@ Supported case values are `snake_case`, `camelCase`, `PascalCase`, `Pascal_Snake
 
 | Tool | Description |
 |---|---|
-| `auto_layout` | Apply auto-layout (smart/grid/hierarchical/hierarchical-lr/radial/radial-tree, optional group-by or schema namespace; locked tables stay put) |
+| `auto_layout` | Apply auto-layout (auto/smart/grid/hierarchical/hierarchical-lr/radial/radial-tree/hub; `auto` picks the most readable of hierarchical, hierarchical-lr, smart and hub. Optional `tableIds` to arrange only some tables in place, group-by, or schema namespace. Locked and unarranged tables stay put, free-standing memos are avoided) |
 
 ## Snapshot Tools
 

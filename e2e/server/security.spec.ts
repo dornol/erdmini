@@ -5536,7 +5536,7 @@ const mcpMutationCases: McpMutationCase[] = [
   { tool: 'export_prisma', args: {}, invalid: [{ includeComments: 'true' }] },
   { tool: 'export_dbml', args: {}, invalid: [{ includeIndexes: 'true' }] },
 
-  ...['smart', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree'].map(type => ({ tool: 'auto_layout', variant: type, args: { type, groupByGroup: true }, invalid: [{ type: 'invalid' }, { type, groupByGroup: 'true' }] })),
+  ...['auto', 'smart', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'hub'].map(type => ({ tool: 'auto_layout', variant: type, args: { type, groupByGroup: true }, invalid: [{ type: 'invalid' }, { type, groupByGroup: 'true' }] })),
   { tool: 'get_table_by_name', args: { name: 'UsE', exact: false }, invalid: [{ name: 'missing' }, { name: 'use', exact: true }, { name: 'users', exact: 'true' }] },
   { tool: 'search_columns', args: { name: 'NO', type: 'VARCHAR', domainId: 'label' }, invalid: [{ type: 'invalid' }, { hasNoDomain: 'true' }] },
   { tool: 'find_orphan_tables', args: {}, invalid: [{ projectId: 123 }] },
@@ -5795,7 +5795,8 @@ for (const scenario of mcpMutationCases) {
         const foreign = await resources.admin.get(`/api/storage/schemas/${denied.id}/snapshots/${foreignSnapshotId}`).then(r => r.json()); expect(JSON.parse(foreign.snap)).toEqual(denied.schema);
       }
       if (scenario.tool === 'auto_layout') {
-        expect(result.text).toBe(`Layout applied: ${scenario.args.type} (3 tables)`);
+        if (scenario.args.type === 'auto') expect(result.text).toMatch(/^Layout applied: auto → (grid|hierarchical|hierarchical-lr|smart) \(3 tables\)$/);
+        else expect(result.text).toBe(`Layout applied: ${scenario.args.type} (3 tables)`);
         expect(after.tables.map(({ position, ...t }) => t)).toEqual(before.tables.map(({ position, ...t }) => t));
         // Attached memos move with their table (as on the canvas); others stay put
         const moved = (memo: (typeof before.memos)[number]) => {

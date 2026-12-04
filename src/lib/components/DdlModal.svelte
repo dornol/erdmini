@@ -223,6 +223,7 @@
         if (merged.layoutTableIds.length > 0) {
           erdStore.schema.tables = layoutImportedTables(erdStore.schema.tables, merged.layoutTableIds, {
             activeSchema: canvasState.activeSchema,
+            memos: erdStore.schema.memos,
             tableWidths: canvasState.tableWidths,
             columnDisplayMode: canvasState.columnDisplayMode,
           });

@@ -1,13 +1,19 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
 import type { SimulationNodeDatum } from 'd3-force';
-import type { Table } from '$lib/types/erd';
+import type { Memo, Table } from '$lib/types/erd';
 import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
 import { getFilteredColumnCount, getFilteredColumns } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
-import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
+import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, shelfPack, arrangeSubLayouts, orderGroupsByLinks, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
+import { hubLayout } from './layout-hub';
+import { untangle } from './layout-untangle';
+import { layoutScore, measureLayout, segmentsIntersect, fkPairs } from './layout-score';
 
-export type LayoutType = 'grid' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'radial-tree' | 'smart';
+/** A concrete algorithm. */
+export type BaseLayoutType = 'grid' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'radial-tree' | 'smart' | 'hub';
+/** 'auto' tries the candidates in AUTO_CANDIDATES and keeps the best-scoring one (see recommendLayout). */
+export type LayoutType = BaseLayoutType | 'auto';
 
 const RING_GAP = 8;
 const ARC_PAD = 4;
@@ -119,59 +125,15 @@ function sortedGroupNames(groups: Map<string, Table[]>): string[] {
   });
 }
 
-/** Arrange sub-layouts in a meta-grid with GROUP_GAP spacing, apply MARGIN */
-function arrangeSubLayouts(subLayouts: SubLayout[]): Map<string, Pos> {
-  const result = new Map<string, Pos>();
-  if (subLayouts.length === 1) {
-    for (const [id, pos] of subLayouts[0].positions) {
-      result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
-    }
-    return result;
-  }
-
-  const metaCols = Math.ceil(Math.sqrt(subLayouts.length));
-  const metaRows = Math.ceil(subLayouts.length / metaCols);
-
-  const metaColW = new Array<number>(metaCols).fill(0);
-  const metaRowH = new Array<number>(metaRows).fill(0);
-  subLayouts.forEach((sl, i) => {
-    const mc = i % metaCols;
-    const mr = Math.floor(i / metaCols);
-    metaColW[mc] = Math.max(metaColW[mc], sl.width);
-    metaRowH[mr] = Math.max(metaRowH[mr], sl.height);
-  });
-
-  const metaX = new Array<number>(metaCols).fill(MARGIN);
-  for (let c = 1; c < metaCols; c++) {
-    metaX[c] = metaX[c - 1] + metaColW[c - 1] + GAP_X + GROUP_GAP;
-  }
-  const metaY = new Array<number>(metaRows).fill(MARGIN);
-  for (let r = 1; r < metaRows; r++) {
-    metaY[r] = metaY[r - 1] + metaRowH[r - 1] + GAP_Y + GROUP_GAP;
-  }
-
-  subLayouts.forEach((sl, i) => {
-    const mc = i % metaCols;
-    const mr = Math.floor(i / metaCols);
-    const ox = metaX[mc];
-    const oy = metaY[mr];
-    for (const [id, pos] of sl.positions) {
-      result.set(id, { x: pos.x + ox, y: pos.y + oy });
-    }
-  });
-
-  return result;
-}
-
 /** Generic grouped layout: partition → run layoutFn per group → meta-grid */
 function withGroupClustering(
   tables: Table[],
   layoutFn: (groupTables: Table[]) => SubLayout,
 ): Map<string, Pos> {
   const groups = partitionByGroup(tables);
-  const groupNames = sortedGroupNames(groups);
-  const subLayouts: SubLayout[] = groupNames.map((name) => layoutFn(groups.get(name)!));
-  return arrangeSubLayouts(subLayouts);
+  const names = sortedGroupNames(groups);
+  const subs = new Map(names.map((name) => [name, layoutFn(groups.get(name)!)]));
+  return arrangeSubLayouts(orderGroupsByLinks(tables, names, subs).map((name) => subs.get(name)!));
 }
 
 // ─── Grid Layout ────────────────────────────────────────────────────
@@ -723,20 +685,6 @@ function resolveEdgePairs(
   return pairs;
 }
 
-function segmentsIntersect(
-  ax: number, ay: number, bx: number, by: number,
-  cx: number, cy: number, dx: number, dy: number,
-): boolean {
-  const ccw = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
-    (qx - px) * (ry - py) - (qy - py) * (rx - px);
-  const d1 = ccw(cx, cy, dx, dy, ax, ay);
-  const d2 = ccw(cx, cy, dx, dy, bx, by);
-  const d3 = ccw(ax, ay, bx, by, cx, cy);
-  const d4 = ccw(ax, ay, bx, by, dx, dy);
-  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0))
-      && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
-}
-
 /**
  * Lex-order selection criterion (lower=better):
  *  1. Fewer crossings of the leaf-parent line with other FK edges
@@ -1123,7 +1071,8 @@ function detSeed(i: number, salt: number): number {
  *  - Connected components          → each simulated separately, then shelf-packed
  *  - Hubs (high in-degree)         → fixed positions on a ring, pinned via forceX/Y
  *  - Rest                          → d3-force; bridges naturally settle between hubs
- *  - Post-process                  → push tables off non-incident edges, then bias leaves outward
+ *  - Post-process                  → push tables off non-incident edges, bias leaves outward,
+ *                                    then untangle crossings of the drawn lines (layout-untangle.ts)
  *
  * Deterministic: same input always produces the same layout (seeded init, no Math.random).
  */
@@ -1281,17 +1230,23 @@ function smartComponentLayout(connected: Table[], sz: TableSizer): SubLayout {
   // Second pass cleans up any new "table on edge" cases created by leaf moves.
   pushTablesOffEdges(nodes, edgePairs, SMART.push2);
 
+  // Finally swap / move tables to undo crossings of the lines as drawn.
+  const untangled = untangle(
+    connected,
+    new Map(nodes.map((nd) => [nd.id, { x: (nd.x ?? 0) - nd.w / 2, y: (nd.y ?? 0) - nd.h / 2 }])),
+    sz,
+  );
+
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const nd of nodes) {
-    minX = Math.min(minX, (nd.x ?? 0) - nd.w / 2);
-    minY = Math.min(minY, (nd.y ?? 0) - nd.h / 2);
-    maxX = Math.max(maxX, (nd.x ?? 0) + nd.w / 2);
-    maxY = Math.max(maxY, (nd.y ?? 0) + nd.h / 2);
+    const p = untangled.get(nd.id)!;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + nd.w);
+    maxY = Math.max(maxY, p.y + nd.h);
   }
   const positions = new Map<string, Pos>();
-  for (const nd of nodes) {
-    positions.set(nd.id, { x: (nd.x ?? 0) - nd.w / 2 - minX, y: (nd.y ?? 0) - nd.h / 2 - minY });
-  }
+  for (const [id, p] of untangled) positions.set(id, { x: p.x - minX, y: p.y - minY });
   return { positions, width: maxX - minX, height: maxY - minY };
 }
 
@@ -1311,11 +1266,23 @@ export interface LayoutOptions {
    */
   columnDisplayMode?: ColumnDisplayMode;
   /**
-   * Areas the layout must not cover, e.g. locked tables that stay in place or
-   * existing tables when laying out newly imported ones. If the computed layout
-   * would overlap any of them, the whole block is moved next to them.
+   * Areas the layout must not cover, e.g. unattached memos or existing tables
+   * when laying out newly imported ones. If the computed layout would overlap
+   * any of them, the whole block is moved next to them.
    */
   obstacles?: LayoutRect[];
+  /**
+   * Tables that stay where they are (locked tables, the unselected rest of the
+   * diagram, existing tables on import). They are obstacles like `obstacles`,
+   * and when the arranged tables have FKs to them the block is placed on the
+   * side of them that keeps those FK lines shortest.
+   */
+  fixed?: Table[];
+  /**
+   * Preferred top-left of the arranged block (e.g. where the selected tables
+   * were). If it would overlap obstacles, the nearest free spot is used.
+   */
+  origin?: Pos;
 }
 
 export type LayoutRect = { x: number; y: number; w: number; h: number };
@@ -1330,33 +1297,51 @@ export function tablesAsObstacles(
 }
 
 /**
- * Keep a finished layout clear of obstacles. When any table would overlap an
- * obstacle (with GAP_X/GAP_Y breathing room), translate the whole block to the
- * right of or below the obstacles' bounding box — whichever keeps the combined
- * area closer to square — so the arrangement itself is preserved.
+ * On-canvas rectangles of free-standing memos. Memos attached to a table are
+ * drawn inside that table's card, so they take no canvas space.
  */
-function avoidObstacles(
+export function memosAsObstacles(memos: Memo[]): LayoutRect[] {
+  return memos
+    .filter((m) => !m.attachedTableId)
+    .map((m) => ({ x: m.position.x, y: m.position.y, w: m.width, h: m.height }));
+}
+
+type Shift = { dx: number; dy: number };
+
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/**
+ * Translate a finished layout as a whole so it keeps clear of obstacles
+ * (with GAP_X/GAP_Y breathing room); the arrangement itself is preserved.
+ *  - With `origin` the block starts there and moves to the nearest free spot.
+ *  - With FKs to `fixed` tables it goes beside the obstacles on the side (and
+ *    at the offset) that keeps those FK lines shortest — or stays put if that
+ *    is already free and better.
+ *  - Otherwise, only if it overlaps, it moves right of or below the obstacles,
+ *    whichever keeps the combined area closer to square.
+ */
+function placeBlock(
   layout: Map<string, Pos>,
   tables: Table[],
   sz: TableSizer,
-  obstacles: LayoutRect[],
+  options: LayoutOptions = {},
 ): Map<string, Pos> {
-  if (obstacles.length === 0 || layout.size === 0) return layout;
+  if (layout.size === 0) return layout;
+  const fixed = options.fixed ?? [];
+  const obstacles = [
+    ...(options.obstacles ?? []),
+    ...fixed.map((t) => ({ x: t.position.x, y: t.position.y, w: sz.w(t), h: sz.h(t) })),
+  ];
 
-  const rects: LayoutRect[] = [];
+  const rects: (LayoutRect & { id: string })[] = [];
   for (const t of tables) {
     const p = layout.get(t.id);
-    if (p) rects.push({ x: p.x, y: p.y, w: sz.w(t), h: sz.h(t) });
+    if (p) rects.push({ id: t.id, x: p.x, y: p.y, w: sz.w(t), h: sz.h(t) });
   }
-  const hits = rects.some((r) =>
-    obstacles.some(
-      (o) =>
-        r.x < o.x + o.w + GAP_X && o.x < r.x + r.w + GAP_X &&
-        r.y < o.y + o.h + GAP_Y && o.y < r.y + r.h + GAP_Y,
-    ),
-  );
-  if (!hits) return layout;
-
   const bbox = (rs: LayoutRect[]) => ({
     minX: Math.min(...rs.map((r) => r.x)),
     minY: Math.min(...rs.map((r) => r.y)),
@@ -1364,21 +1349,76 @@ function avoidObstacles(
     maxY: Math.max(...rs.map((r) => r.y + r.h)),
   });
   const L = bbox(rects);
+  const base: Shift = options.origin
+    ? { dx: options.origin.x - L.minX, dy: options.origin.y - L.minY }
+    : { dx: 0, dy: 0 };
+  const apply = ({ dx, dy }: Shift) => {
+    const moved = new Map<string, Pos>();
+    for (const [id, p] of layout) moved.set(id, { x: Math.round(p.x + dx), y: Math.round(p.y + dy) });
+    return moved;
+  };
+  if (obstacles.length === 0) return apply(base);
+
   const O = bbox(obstacles);
-  const candidates = [
-    { dx: O.maxX + GROUP_GAP - L.minX, dy: O.minY - L.minY }, // right of obstacles
-    { dx: O.minX - L.minX, dy: O.maxY + GROUP_GAP - L.minY }, // below obstacles
-  ];
-  const score = ({ dx, dy }: { dx: number; dy: number }) =>
+  const free = ({ dx, dy }: Shift) => {
+    if (L.maxX + dx + GAP_X <= O.minX || O.maxX + GAP_X <= L.minX + dx ||
+        L.maxY + dy + GAP_Y <= O.minY || O.maxY + GAP_Y <= L.minY + dy) return true;
+    return !rects.some((r) =>
+      obstacles.some(
+        (o) =>
+          r.x + dx < o.x + o.w + GAP_X && o.x < r.x + dx + r.w + GAP_X &&
+          r.y + dy < o.y + o.h + GAP_Y && o.y < r.y + dy + r.h + GAP_Y,
+      ),
+    );
+  };
+
+  // FK links between arranged tables and fixed ones, as centre pairs
+  const center = (r: LayoutRect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  const rectById = new Map(rects.map((r) => [r.id, r]));
+  const fixedById = new Map(fixed.map((t) => [t.id, t]));
+  const links: { m: Pos; f: Pos }[] = [];
+  const link = (movingId: string, fixedId: string) => {
+    const r = rectById.get(movingId), f = fixedById.get(fixedId);
+    if (r && f) links.push({ m: center(r), f: center({ x: f.position.x, y: f.position.y, w: sz.w(f), h: sz.h(f) }) });
+  };
+  for (const t of tables) for (const fk of t.foreignKeys) link(t.id, fk.referencedTableId);
+  for (const f of fixed) for (const fk of f.foreignKeys) link(fk.referencedTableId, f.id);
+
+  // Beside the obstacles' bounding box, aligned with the FK partners when there are any
+  const along = (axis: 'x' | 'y', fallback: number) =>
+    links.length ? median(links.map((l) => l.f[axis] - l.m[axis])) : fallback;
+  const right: Shift = { dx: O.maxX + GROUP_GAP - L.minX, dy: along('y', O.minY - L.minY) };
+  const below: Shift = { dx: along('x', O.minX - L.minX), dy: O.maxY + GROUP_GAP - L.minY };
+  const leftOf: Shift = { dx: O.minX - GROUP_GAP - L.maxX, dy: along('y', O.minY - L.minY) };
+  const above: Shift = { dx: along('x', O.minX - L.minX), dy: O.minY - GROUP_GAP - L.maxY };
+
+  if (options.origin) {
+    // Nearest free spot: slide horizontally or vertically past single obstacles
+    const cands: Shift[] = [base];
+    for (const o of obstacles) {
+      cands.push({ dx: o.x + o.w + GAP_X - L.minX, dy: base.dy }, { dx: o.x - GAP_X - L.maxX, dy: base.dy });
+      cands.push({ dx: base.dx, dy: o.y + o.h + GAP_Y - L.minY }, { dx: base.dx, dy: o.y - GAP_Y - L.maxY });
+    }
+    cands.push(right, below, leftOf, above);
+    const dist = (c: Shift) => Math.hypot(c.dx - base.dx, c.dy - base.dy);
+    cands.sort((a, b) => dist(a) - dist(b));
+    return apply(cands.find(free) ?? right);
+  }
+
+  if (links.length > 0) {
+    const cost = ({ dx, dy }: Shift) => links.reduce((s, l) => s + Math.hypot(l.m.x + dx - l.f.x, l.m.y + dy - l.f.y), 0);
+    const cands = [right, below, leftOf, above];
+    if (free(base)) cands.unshift(base);
+    return apply(cands.reduce((a, b) => (cost(b) < cost(a) ? b : a)));
+  }
+
+  if (free(base)) return apply(base);
+  const square = ({ dx, dy }: Shift) =>
     Math.max(
       Math.max(O.maxX, L.maxX + dx) - Math.min(O.minX, L.minX + dx),
       Math.max(O.maxY, L.maxY + dy) - Math.min(O.minY, L.minY + dy),
     );
-  const best = score(candidates[1]) < score(candidates[0]) ? candidates[1] : candidates[0];
-
-  const moved = new Map<string, Pos>();
-  for (const [id, p] of layout) moved.set(id, { x: Math.round(p.x + best.dx), y: Math.round(p.y + best.dy) });
-  return moved;
+  return apply(square(below) < square(right) ? below : right);
 }
 
 export function computeLayout(
@@ -1386,13 +1426,42 @@ export function computeLayout(
   type: LayoutType,
   options?: LayoutOptions,
 ): Map<string, Pos> {
+  if (type === 'auto') return recommendLayout(tables, options).positions;
   const sz = makeSizer(options);
-  return avoidObstacles(layoutByType(tables, type, sz, options), tables, sz, options?.obstacles ?? []);
+  return placeBlock(layoutByType(tables, type, sz, options), tables, sz, options);
+}
+
+/** Layouts 'auto' chooses between when the tables have FKs (without FKs it uses grid). */
+export const AUTO_CANDIDATES: BaseLayoutType[] = ['hierarchical', 'hierarchical-lr', 'smart', 'hub'];
+
+/**
+ * Run every candidate layout and keep the most readable one by layoutScore
+ * (fewest crossings and lines through cards, shortest lines, not lopsided).
+ * Tables without any FK between them get a grid.
+ */
+export function recommendLayout(
+  tables: Table[],
+  options?: LayoutOptions,
+): { type: BaseLayoutType; positions: Map<string, Pos> } {
+  const sz = makeSizer(options);
+  const finish = (type: BaseLayoutType, layout: Map<string, Pos>) => ({
+    type,
+    positions: placeBlock(layout, tables, sz, options),
+  });
+  if (fkPairs(tables).length === 0) return finish('grid', layoutByType(tables, 'grid', sz, options));
+
+  let best: { type: BaseLayoutType; layout: Map<string, Pos>; score: number } | undefined;
+  for (const type of AUTO_CANDIDATES) {
+    const layout = layoutByType(tables, type, sz, options);
+    const score = layoutScore(measureLayout(tables, layout, sz));
+    if (!best || score < best.score) best = { type, layout, score };
+  }
+  return finish(best!.type, best!.layout);
 }
 
 function layoutByType(
   tables: Table[],
-  type: LayoutType,
+  type: BaseLayoutType,
   sz: TableSizer,
   options?: LayoutOptions,
 ): Map<string, Pos> {
@@ -1418,8 +1487,18 @@ function layoutByType(
       return grouped
         ? withGroupClustering(tables, (g) => radialTreeLayoutSingle(g, sz))
         : radialTreeLayoutFlat(tables, sz);
+    case 'hub':
+      return grouped
+        ? withGroupClustering(tables, (g) => hubLayout(g, sz))
+        : offsetBy(hubLayout(tables, sz).positions, MARGIN);
     case 'smart':
       // Smart layout ignores groupByGroup
       return smartLayoutFlat(tables, sz);
   }
+}
+
+function offsetBy(positions: Map<string, Pos>, d: number): Map<string, Pos> {
+  const out = new Map<string, Pos>();
+  for (const [id, p] of positions) out.set(id, { x: Math.round(p.x + d), y: Math.round(p.y + d) });
+  return out;
 }
