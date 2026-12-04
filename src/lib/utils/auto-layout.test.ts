@@ -1084,9 +1084,27 @@ describe('group ordering by cross-group FKs', () => {
       tbl('d1', ['a1'], undefined, 'd'), tbl('d2', ['a2'], undefined, 'd'),
     ];
     const pos = computeLayout(tables, 'grid', { groupByGroup: true });
-    expect(pos.get('d1')!.y).toBe(pos.get('a1')!.y); // same meta-row, side by side
-    expect(pos.get('d1')!.x).toBeGreaterThan(pos.get('a1')!.x);
+    const origin = (g: string) => {
+      const ps = tables.filter((t) => t.group === g).map((t) => pos.get(t.id)!);
+      return { x: Math.min(...ps.map((p) => p.x)), y: Math.min(...ps.map((p) => p.y)) };
+    };
+    const [a, d] = [origin('a'), origin('d')];
+    expect(a.x === d.x || a.y === d.y, 'a and d share a meta-row or meta-column').toBe(true);
   });
+
+  it('puts the most connected group in a central cell', () => {
+    // hub h links to every other group; alphabetically it would take the last (corner) cell
+    const tables = [
+      ...['a', 'b', 'c', 'd'].map((g) => tbl(`${g}1`, ['h1'], undefined, g)),
+      tbl('h1', [], undefined, 'h'),
+    ];
+    const pos = computeLayout(tables, 'grid', { groupByGroup: true });
+    const xs = [...new Set(tables.map((t) => pos.get(t.id)!.x))].sort((p, q) => p - q);
+    // 5 groups → 3 columns × 2 rows of groups; the hub is in the middle column
+    expect(xs).toHaveLength(3);
+    expect(pos.get('h1')!.x).toBe(xs[1]);
+  });
+
 
   it('keeps alphabetical order when groups share no FKs', () => {
     const tables = [tbl('c1', [], undefined, 'c'), tbl('a1', [], undefined, 'a'), tbl('b1', [], undefined, 'b')];

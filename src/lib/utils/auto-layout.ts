@@ -124,58 +124,46 @@ function sortedGroupNames(groups: Map<string, Table[]>): string[] {
 }
 
 /**
- * Order groups for the meta-grid (row-major, ceil(sqrt(n)) columns, as in
- * arrangeSubLayouts) so groups sharing many FKs land in adjacent cells: the
- * most-connected group goes first, then each cell takes the group with the
- * most FKs to its left and upper neighbours. Ties, and schemas without
- * cross-group FKs, keep `base` order.
+ * Order the groups' sub-layouts for the meta-grid so groups sharing FKs sit
+ * close together: starting from `base` order, swap pairs while that shortens
+ * the total distance of cross-group FKs in the arranged result (measured on
+ * the real block sizes via arrangeSubLayouts). Only strict improvements are
+ * taken, so ties — and schemas without cross-group FKs — keep `base` order.
  */
-function orderGroupsByLinks(groups: Map<string, Table[]>, base: string[]): string[] {
+function orderGroupsByLinks(tables: Table[], base: string[], subs: Map<string, SubLayout>): string[] {
   if (base.length <= 2) return base;
   const groupOf = new Map<string, string>();
-  for (const [g, ts] of groups) for (const t of ts) groupOf.set(t.id, g);
-  const w = new Map<string, number>();
-  const key = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
-  for (const [g, ts] of groups) {
-    for (const t of ts) {
-      for (const fk of t.foreignKeys) {
-        const h = groupOf.get(fk.referencedTableId);
-        if (h === undefined || h === g) continue;
-        w.set(key(g, h), (w.get(key(g, h)) ?? 0) + 1);
+  for (const [g, sl] of subs) for (const id of sl.positions.keys()) groupOf.set(id, g);
+  const links: [string, string][] = [];
+  for (const t of tables) {
+    for (const fk of t.foreignKeys) {
+      const a = groupOf.get(t.id), b = groupOf.get(fk.referencedTableId);
+      if (a !== undefined && b !== undefined && a !== b) links.push([t.id, fk.referencedTableId]);
+    }
+  }
+  if (links.length === 0) return base;
+
+  const cost = (order: string[]) => {
+    const pos = arrangeSubLayouts(order.map((g) => subs.get(g)!));
+    return links.reduce((s, [a, b]) => {
+      const p = pos.get(a)!, q = pos.get(b)!;
+      return s + Math.hypot(p.x - q.x, p.y - q.y);
+    }, 0);
+  };
+  const order = [...base];
+  let best = cost(order);
+  for (let improved = true, pass = 0; improved && pass < 20; pass++) {
+    improved = false;
+    for (let i = 0; i < order.length; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        [order[i], order[j]] = [order[j], order[i]];
+        const c = cost(order);
+        if (c < best - 1e-6) { best = c; improved = true; }
+        else [order[i], order[j]] = [order[j], order[i]];
       }
     }
   }
-  if (w.size === 0) return base;
-  const weight = (a: string, b: string) => w.get(key(a, b)) ?? 0;
-  const total = (g: string, among: string[]) => among.reduce((s, h) => s + weight(g, h), 0);
-
-  const cols = Math.ceil(Math.sqrt(base.length));
-  const placed: string[] = [];
-  const left = new Set(base);
-  const pick = (score: (g: string) => number[]) => {
-    let best: string | undefined, bestScore: number[] = [];
-    for (const g of base) {
-      if (!left.has(g)) continue;
-      const sc = score(g);
-      if (best === undefined || lexGreater(sc, bestScore)) { best = g; bestScore = sc; }
-    }
-    left.delete(best!);
-    placed.push(best!);
-  };
-  pick((g) => [total(g, base)]);
-  while (left.size > 0) {
-    const i = placed.length;
-    const nb = [i % cols > 0 ? placed[i - 1] : undefined, i >= cols ? placed[i - cols] : undefined].filter(
-      (g): g is string => g !== undefined,
-    );
-    pick((g) => [total(g, nb), total(g, placed)]);
-  }
-  return placed;
-}
-
-function lexGreater(a: number[], b: number[]): boolean {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
+  return order;
 }
 
 /** Arrange sub-layouts in a meta-grid with GROUP_GAP spacing, apply MARGIN */
@@ -228,9 +216,9 @@ function withGroupClustering(
   layoutFn: (groupTables: Table[]) => SubLayout,
 ): Map<string, Pos> {
   const groups = partitionByGroup(tables);
-  const groupNames = orderGroupsByLinks(groups, sortedGroupNames(groups));
-  const subLayouts: SubLayout[] = groupNames.map((name) => layoutFn(groups.get(name)!));
-  return arrangeSubLayouts(subLayouts);
+  const names = sortedGroupNames(groups);
+  const subs = new Map(names.map((name) => [name, layoutFn(groups.get(name)!)]));
+  return arrangeSubLayouts(orderGroupsByLinks(tables, names, subs).map((name) => subs.get(name)!));
 }
 
 // ─── Grid Layout ────────────────────────────────────────────────────
