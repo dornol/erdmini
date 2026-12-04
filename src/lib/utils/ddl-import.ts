@@ -1,5 +1,9 @@
 import { protectNativeBinaryTypes } from './ddl-native-types';
 import { protectEscapedSqlIdentifiers } from './sql-identifiers';
+import {
+  applyRawConstraints, createTableBodies, extractRawConstraints, maskStrings, matchParen, splitTopLevel,
+  statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, unquoteIdent,
+} from './ddl-import-raw';
 import type { Column, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import { generateId } from '$lib/utils/common';
@@ -29,6 +33,12 @@ function normalizeTypeInternal(raw: string): { type: ColumnType; warning?: { ori
   }
 
   const base = upper.replace(/\s*\([^)]*\)/, '').trim();
+
+  // PostgreSQL arrays (text[], integer[][]) have no ERD equivalent: keep the element type
+  if (/\[\s*\d*\s*\]$/.test(base)) {
+    const element = normalizeTypeInternal(base.replace(/(\[\s*\d*\s*\])+$/, ''));
+    return { type: element.type, warning: { original: raw.trim(), normalized: element.type } };
+  }
 
   if (base === 'SERIAL') return { type: 'INT' };
   if (base === 'BIGSERIAL') return { type: 'BIGINT' };
@@ -228,12 +238,19 @@ function extractDefaultValue(def: any): string | undefined {
   if (val.type === 'single_quote_string') return `'${val.value}'`;
   if (val.type === 'null') return 'NULL';
   if (val.type === 'bool') return val.value ? 'TRUE' : 'FALSE';
+  // bare keyword such as Oracle SYSDATE / CURRENT_USER parsed as a column reference
+  if (val.type === 'column_ref' && !val.table) {
+    const name = val.column?.expr?.value ?? val.column;
+    if (typeof name === 'string') return name;
+  }
+  // PostgreSQL casts: '{}'::jsonb, 'new'::order_status → keep the value
+  if (val.type === 'cast' && val.expr) return extractDefaultValue({ value: val.expr });
   if (val.type === 'function') {
     // e.g. getdate(), CURRENT_TIMESTAMP(), NOW()
     const funcName = val.name?.name?.[0]?.value ?? val.name?.value ?? 'UNKNOWN';
     const args = val.args?.value;
     if (args && args.length > 0) {
-      return `${funcName}(${args.map((a: any) => a.value ?? a).join(', ')})`;
+      return `${funcName}(${args.map((a: any) => extractDefaultValue({ value: a }) ?? a.value ?? a).join(', ')})`;
     }
     return `${funcName}()`;
   }
@@ -319,52 +336,20 @@ async function getParser(dialect: Dialect): Promise<any> {
  */
 function extractCheckConstraints(sql: string): Map<string, Map<string, string>> {
   const result = new Map<string, Map<string, string>>();
-  const headerRe = /create\s+table\s+(?:\[?\w+\]?\.)?[\[`"]?(\w+)[\]`"]?\s*\(/gi;
-  let tMatch: RegExpExecArray | null;
-  while ((tMatch = headerRe.exec(sql)) !== null) {
-    const tableName = tMatch[1];
-    // Use paren depth tracking to find the matching closing ')'
-    let depth = 1, i = tMatch.index + tMatch[0].length;
-    const start = i;
-    while (i < sql.length && depth > 0) {
-      if (sql[i] === '(') depth++;
-      else if (sql[i] === ')') depth--;
-      i++;
-    }
-    if (depth !== 0) continue;
-    const body = sql.slice(start, i - 1);
-    const colDefs: string[] = [];
-    let d2 = 0, s2 = 0;
-    for (let j = 0; j < body.length; j++) {
-      if (body[j] === '(') d2++;
-      else if (body[j] === ')') d2--;
-      else if (body[j] === ',' && d2 === 0) {
-        colDefs.push(body.slice(s2, j));
-        s2 = j + 1;
-      }
-    }
-    colDefs.push(body.slice(s2));
-
-    for (const colDef of colDefs) {
+  for (const ct of createTableBodies(sql)) {
+    for (const colDef of splitTopLevel(ct.body)) {
       const trimmed = colDef.trim();
       if (/^(constraint|primary|foreign|unique|check|index|key)\b/i.test(trimmed)) continue;
-      const colNameMatch = trimmed.match(/^[\[`"]?(\w+)[\]`"]?\s+/);
+      const colNameMatch = trimmed.match(/^(\[[^\]]+\]|"[^"]+"|`[^`]+`|[\w$]+)\s+/);
       if (!colNameMatch) continue;
-      const colName = colNameMatch[1];
-      const checkMatch = trimmed.match(/\bcheck\s*\(/i);
+      const colName = unquoteIdent(colNameMatch[1]);
+      const checkMatch = maskStrings(trimmed).match(/\bcheck\s*\(/i);
       if (!checkMatch) continue;
-      const checkStart = checkMatch.index! + checkMatch[0].length - 1;
-      let d = 1, ci = checkStart + 1;
-      while (ci < trimmed.length && d > 0) {
-        if (trimmed[ci] === '(') d++;
-        else if (trimmed[ci] === ')') d--;
-        ci++;
-      }
-      if (d === 0) {
-        const expr = trimmed.slice(checkStart + 1, ci - 1).trim();
-        if (!result.has(tableName)) result.set(tableName, new Map());
-        result.get(tableName)!.set(colName, expr);
-      }
+      const open = checkMatch.index! + checkMatch[0].length - 1;
+      const close = matchParen(trimmed, open);
+      if (close === -1) continue;
+      if (!result.has(ct.name)) result.set(ct.name, new Map());
+      result.get(ct.name)!.set(colName, stripOuterParens(trimmed.slice(open + 1, close)));
     }
   }
   return result;
@@ -383,19 +368,13 @@ interface ParsedIndex {
 function extractIndexStatements(sql: string): ParsedIndex[] {
   const results: ParsedIndex[] = [];
   const identifier = String.raw`(?:\[(?:[^\]]|\]\])+\]|"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|[\w$]+)`;
-  const pattern = new RegExp(String.raw`create\s+(unique\s+)?(?:nonclustered\s+)?index\s+(?:if\s+not\s+exists\s+)?(?:${identifier}\s*\.\s*)?(${identifier})\s+on\s+(?:${identifier}\s*\.\s*)?(${identifier})\s*\(([^)]+)\)`, 'gi');
-  const unquote = (value: string): string => {
-    const quote = value[0];
-    if (quote === '[') return value.slice(1, -1).replace(/\]\]/g, ']');
-    if (quote === '"' || quote === '\x60') return value.slice(1, -1).split(quote + quote).join(quote);
-    return value;
-  };
+  const pattern = new RegExp(String.raw`create\s+(unique\s+)?(?:nonclustered\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?(?:${identifier}\s*\.\s*)?(${identifier})\s+on\s+(?:only\s+)?(?:${identifier}\s*\.\s*)?(${identifier})\s*(?:using\s+\w+\s*)?\(((?:[^()]|\([^()]*\))+)\)`, 'gi');
   let m: RegExpExecArray | null;
   while ((m = pattern.exec(sql)) !== null) {
     const unique = !!m[1];
-    const name = unquote(m[2]);
-    const tableName = unquote(m[3]);
-    const cols = m[4].split(',').map((s) => s.replace(/[\[\]`"]/g, '').replace(/\s+(ASC|DESC)/gi, '').trim()).filter(Boolean);
+    const name = unquoteIdent(m[2]);
+    const tableName = unquoteIdent(m[3]);
+    const cols = splitTopLevel(m[4]).map((s) => s.trim().replace(/\s+(ASC|DESC)\b[\s\S]*$/i, '').replace(/\s+COLLATE\s+\S+/i, '').replace(/\s*\(\s*\d+\s*\)$/, '').trim()).filter(Boolean).map(unquoteIdent);
     results.push({ tableName, columnNames: cols, name, unique });
   }
   return results;
@@ -410,6 +389,7 @@ interface PreprocessedData {
   mssqlDt2Precisions: Map<string, Map<string, number>>;
   mssqlDatetimeoffsetCols: Map<string, Map<string, number | undefined>>;
   mssqlMoneyCols: Map<string, Set<string>>;
+  mssqlRestoredTypes: Map<string, Map<string, ColumnType>>;
   preprocessedComments: { tableComments: Map<string, string>; colComments: Map<string, Map<string, string>> } | null;
   preprocessedIdentity: Map<string, Set<string>> | null;
 }
@@ -431,6 +411,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
     mssqlDt2Precisions: new Map(),
     mssqlDatetimeoffsetCols: new Map(),
     mssqlMoneyCols: new Map(),
+    mssqlRestoredTypes: new Map(),
     preprocessedComments: null,
     preprocessedIdentity: null,
   };
@@ -446,6 +427,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
     preprocessed.mssqlDt2Precisions = result.dt2Precisions;
     preprocessed.mssqlDatetimeoffsetCols = result.datetimeoffsetCols;
     preprocessed.mssqlMoneyCols = result.moneyCols;
+    preprocessed.mssqlRestoredTypes = result.restoredTypes;
     stmts = [];
     for (const stmtSql of result.statements) {
       const quoted = quoteReservedColumnNames(stripNamedColumnConstraintPrefixes(stmtSql), dialect);
@@ -460,8 +442,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
           const arr = Array.isArray(parsed) ? parsed : [parsed];
           stmts.push(...arr);
         } catch (e) {
-          const tMatch = stmtSql.match(/(?:create|alter)\s+table\s+(\w+)/i);
-          errors.push(`Parse failed (${tMatch?.[1] ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
+          errors.push(`Parse failed (${statementTableName(stmtSql) ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
         }
       }
     }
@@ -482,8 +463,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
         const arr = Array.isArray(parsed) ? parsed : [parsed];
         stmts.push(...arr);
       } catch (e) {
-        const tMatch = trimmed.match(/(?:create|alter)\s+table\s+(?:"\w+"\.)?"?(\w+)"?/i);
-        errors.push(`Parse failed (${tMatch?.[1] ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
+        errors.push(`Parse failed (${statementTableName(trimmed) ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
       }
     }
   } else if (dialect === 'h2') {
@@ -502,9 +482,9 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
         const arr = Array.isArray(parsed) ? parsed : [parsed];
         stmts.push(...arr);
       } catch (e) {
-        const tMatch = trimmed.match(/(?:create|alter)\s+table\s+(?:"\w+"\.)?"?(\w+)"?/i);
-        if (tMatch) {
-          errors.push(`Parse failed (${tMatch[1]}): ${e instanceof Error ? e.message : e}`);
+        const tName = statementTableName(trimmed);
+        if (tName) {
+          errors.push(`Parse failed (${tName}): ${e instanceof Error ? e.message : e}`);
         }
       }
     }
@@ -528,9 +508,9 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
           const arr = Array.isArray(parsed) ? parsed : [parsed];
           stmts.push(...arr);
         } catch (e) {
-          const tMatch = trimmed.match(/(?:create|alter)\s+table\s+(\w+)/i);
-          if (tMatch) {
-            errors.push(`Parse failed (${tMatch[1]}): ${e instanceof Error ? e.message : e}`);
+          const tName = statementTableName(trimmed);
+          if (tName) {
+            errors.push(`Parse failed (${tName}): ${e instanceof Error ? e.message : e}`);
           }
         }
       }
@@ -965,7 +945,7 @@ function applyPreprocessedComments(
 const SQLITE_KNOWN_TYPES = new Set([
   'integer','int','bigint','smallint','tinyint','mediumint','text','real','blob',
   'numeric','decimal','float','double','boolean','date','datetime','timestamp',
-  'varchar','char','nvarchar','nchar','character','mediumtext','longtext',
+  'varchar','char','character','mediumtext','longtext',
   'bit','binary','varbinary','json',
 ]);
 
@@ -978,6 +958,8 @@ function normalizeSqliteTypes(sql: string): string {
       const name = colName.replace(/[\[`"]/g, '').toLowerCase();
       // Skip table-level constraints
       if (/^(constraint|primary|unique|check|foreign|key|index|references)$/i.test(name)) return m;
+      // N-types carry no meaning in SQLite and its grammar rejects them
+      if (/^n(?:var)?char$/i.test(type)) return prefix + colName + ' ' + type.slice(1);
       if (SQLITE_KNOWN_TYPES.has(type.toLowerCase())) return m;
       return prefix + colName + ' TEXT /* ' + type + ' */';
     },
@@ -995,6 +977,13 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
 
   const identifiers = protectEscapedSqlIdentifiers(sql, dialect);
   sql = identifiers.sql;
+  // Read from the raw text before any dialect rewrite below can damage it,
+  // then drop what the parsers choke on but is already captured here
+  const rawConstraints = extractRawConstraints(sql);
+  const checkConstraints = extractCheckConstraints(sql);
+  const parsedIndexes = extractIndexStatements(sql);
+  sql = stripCreateTableChecks(sql);
+  if (dialect !== 'mssql') sql = stripHandledAlters(sql);
 
   // Strip bracket identifiers (MSSQL preprocessor handles this separately)
   if (dialect !== 'mssql') {
@@ -1010,15 +999,16 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   if (dialect === 'sqlite') {
     sql = sql.replace(/\bmain\./gi, '');
     sql = sql.replace(/\breferences\s+(\w+)\b(?!\s*\()/gi, 'references $1(id)');
+    // DB Browser for SQLite writes PRIMARY KEY("id" AUTOINCREMENT); identity is read by extractRawConstraints
+    sql = sql.replace(/(\bprimary\s+key\s*\([^)]*?)\s+autoincrement\b/gi, '$1');
     // SQLite allows any type name — normalize ones the parser doesn't recognize
     sql = normalizeSqliteTypes(sql);
     // Skip sqlite system tables
     sql = sql.replace(/create\s+table\s+(?:main\.)?sqlite_\w+\s*\([^)]*\)\s*;/gi, '');
   }
 
-  // Extract raw SQL patterns before AST parsing
-  const checkConstraints = extractCheckConstraints(sql);
-  const parsedIndexes = extractIndexStatements(sql);
+  // The PostgreSQL parser reads fixed-length `character(n)` as CHARACTER VARYING
+  sql = sql.replace(/\bcharacter(?!\s+varying)(\s*\()/gi, 'char$1');
 
   const nativeBinary = protectNativeBinaryTypes(dialect === 'oracle' || dialect === 'h2' ? sql : '');
   if (dialect === 'oracle' || dialect === 'h2') sql = nativeBinary.sql;
@@ -1074,6 +1064,7 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   applyMssqlAlterFKs(tables, preprocessed.mssqlAlterFKs);
   applyMssqlAlterUQs(tables, preprocessed.mssqlAlterUQs);
   applyIndexStatements(tables, parsedIndexes);
+  applyRawConstraints(tables, rawConstraints, warnings);
 
   // Apply MSSQL datetime2(N) precision to column length
   for (const [tableName, colMap] of preprocessed.mssqlDt2Precisions) {
@@ -1111,6 +1102,19 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
         col.type = 'MONEY';
         col.length = undefined;
         col.scale = undefined;
+      }
+    }
+  }
+
+  // Apply MSSQL uniqueidentifier — restore the type the preprocessor rewrote
+  for (const [tableName, colMap] of preprocessed.mssqlRestoredTypes) {
+    const table = tables.find((t) => t.name === tableName);
+    if (!table) continue;
+    for (const [colName, type] of colMap) {
+      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
+      if (col) {
+        col.type = type;
+        col.length = undefined;
       }
     }
   }
