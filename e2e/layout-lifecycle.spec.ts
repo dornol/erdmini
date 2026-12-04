@@ -43,3 +43,22 @@ test('with some tables selected, auto layout arranges only the selection and kee
   expect(Math.min(pos.get('a')!.x, pos.get('b')!.x)).toBe(900); expect(Math.min(pos.get('a')!.y, pos.get('b')!.y)).toBe(600);
   await expect(page.getByText('Arranged 2 selected tables')).toBeVisible();
 });
+
+test('auto layout in one schema tab keeps that schema in place and off the other schemas', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 }); await page.goto('/'); await page.getByTestId('create-project').click();
+  const t = (name: string, schema: string, x: number, y: number, refs: string[] = []) => ({ id: name, name, schema, position: { x, y },
+    columns: [{ id: `${name}_id`, name: 'id', type: 'INT', nullable: false, primaryKey: true, unique: true, autoIncrement: false }, ...refs.map(r => ({ id: `${name}_${r}`, name: `${r}_id`, type: 'INT', nullable: true, primaryKey: false, unique: false, autoIncrement: false }))],
+    foreignKeys: refs.map(r => ({ id: `${name}_fk_${r}`, columnIds: [`${name}_${r}`], referencedTableId: r, referencedColumnIds: [`${r}_id`], onDelete: 'NO ACTION' as const, onUpdate: 'NO ACTION' as const })), uniqueKeys: [], indexes: [] });
+  const model: ERDSchema = { version: '1', domains: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), memos: [], schemas: ['sales', 'hr'],
+    tables: [t('customers', 'sales', 40, 40), t('orders', 'sales', 340, 40, ['customers', 'employees']), t('invoices', 'sales', 640, 40, ['orders']),
+      t('employees', 'hr', 40, 700, ['departments']), t('departments', 'hr', 340, 700), t('salaries', 'hr', 640, 700, ['employees'])] };
+  await importSchema(page, model); await expect.poll(async () => (await savedSchema(page))?.tables.length).toBe(6);
+  await page.locator('.schema-tab').filter({ hasText: /^hr$/ }).click();
+  await page.locator('.canvas-bottom-bar button[title*="Auto Layout"]').click(); await page.getByRole('menuitem', { name: 'Hierarchical (left to right)', exact: true }).click();
+  await expect.poll(async () => (await savedSchema(page))!.tables.find(t => t.id === 'salaries')!.position).not.toEqual({ x: 640, y: 700 });
+  const after = (await savedSchema(page))!; const box = (p: { x: number; y: number }) => ({ ...p, w: 220, h: 37 + 2 * 26 + 8 });
+  const sales = after.tables.filter(t => t.schema === 'sales'), hr = after.tables.filter(t => t.schema === 'hr');
+  expect(sales.map(t => t.position)).toEqual(model.tables.filter(t => t.schema === 'sales').map(t => t.position));
+  for (const a of hr.map(t => box(t.position))) for (const b of sales.map(t => box(t.position))) expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+  expect(Math.min(...hr.map(t => t.position.y))).toBe(700);
+});

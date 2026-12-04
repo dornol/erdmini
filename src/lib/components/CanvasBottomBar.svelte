@@ -1,6 +1,7 @@
 <script lang="ts">
   import { erdStore, canvasState, type ColumnDisplayMode, type LineType } from '$lib/store/erd.svelte';
-  import { computeLayout, memosAsObstacles, recommendLayout } from '$lib/utils/auto-layout';
+  import { computeLayout, recommendLayout } from '$lib/utils/auto-layout';
+  import { scopedLayoutOptions } from '$lib/utils/layout-scope';
   import type { LayoutType, LayoutOptions } from '$lib/utils/auto-layout';
   import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '$lib/constants/layout';
   import { permissionStore } from '$lib/store/permission.svelte';
@@ -63,20 +64,15 @@
   );
 
   function applyLayout(type: LayoutType, options?: LayoutOptions) {
-    const visible = filterBySchema(erdStore.schema.tables, canvasState.activeSchema);
     const movable = partialLayout ? selectedForLayout : movableTables;
     if (movable.length === 0) return;
-    const moving = new Set(movable.map((t) => t.id));
     const opts: LayoutOptions = {
       ...options,
-      tableWidths: canvasState.tableWidths,
-      columnDisplayMode: canvasState.columnDisplayMode,
-      // Everything else stays put; FKs to it pull the arranged block closer
-      fixed: visible.filter((t) => !moving.has(t.id)),
-      obstacles: memosAsObstacles(filterBySchema(erdStore.schema.memos, canvasState.activeSchema)),
-      origin: partialLayout
-        ? { x: Math.min(...movable.map((t) => t.position.x)), y: Math.min(...movable.map((t) => t.position.y)) }
-        : undefined,
+      ...scopedLayoutOptions(erdStore.schema, canvasState.activeSchema, movable, {
+        partial: partialLayout,
+        tableWidths: canvasState.tableWidths,
+        columnDisplayMode: canvasState.columnDisplayMode,
+      }),
     };
     if (type === 'auto') {
       const { type: chosen, positions } = recommendLayout(movable, opts);

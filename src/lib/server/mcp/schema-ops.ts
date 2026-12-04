@@ -2,7 +2,8 @@ import type { Column, ColumnDomain, ColumnType, DbObject, ERDSchema, ForeignKey,
 import { DOMAIN_FIELDS } from '$lib/types/erd';
 import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
 import { generateId } from '$lib/utils/common';
-import { computeLayout, memosAsObstacles, recommendLayout, type BaseLayoutType, type LayoutOptions, type LayoutType } from '$lib/utils/auto-layout';
+import { computeLayout, recommendLayout, type BaseLayoutType, type LayoutOptions, type LayoutType } from '$lib/utils/auto-layout';
+import { scopedLayoutOptions } from '$lib/utils/layout-scope';
 import { filterBySchema } from '$lib/utils/canvas-grid';
 
 function now(): string {
@@ -941,15 +942,10 @@ export function applyAutoLayout(
   const resolved: BaseLayoutType = type === 'auto' ? 'grid' : type;
   if (movable.length === 0) return { schema, moved: 0, type: resolved };
 
-  // A subset (tableIds) is arranged where it was; everything else stays put
-  const moving = new Set(movable.map((t) => t.id));
+  // A subset (tableIds) or one namespace is arranged where it was; the rest stays put
   const layoutOptions: LayoutOptions = {
     groupByGroup: options.groupByGroup,
-    fixed: scope.filter((t) => !moving.has(t.id)),
-    obstacles: memosAsObstacles(filterBySchema(schema.memos, options.namespace ?? '(all)')),
-    origin: only
-      ? { x: Math.min(...movable.map((t) => t.position.x)), y: Math.min(...movable.map((t) => t.position.y)) }
-      : undefined,
+    ...scopedLayoutOptions(schema, options.namespace ?? '(all)', movable, { partial: !!only }),
   };
   const { type: chosen, positions } =
     type === 'auto'

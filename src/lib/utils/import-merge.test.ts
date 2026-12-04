@@ -191,11 +191,12 @@ describe('layoutImportedTables', () => {
     expect(result.find((t) => t.id === 'n_locked')!.position).toEqual({ x: 7, y: 9 });
   });
 
-  it('ignores tables of other (hidden) schemas as obstacles', () => {
+  it('keeps clear of tables in other (hidden) schemas — all schemas share one canvas', () => {
     const hidden = { ...table('h', 'hidden', ['id'], { x: 40, y: 40 }), schema: 'other' };
     const added = { ...table('n', 'new', ['id']), schema: 'sales' };
     const result = layoutImportedTables([hidden, added], ['n'], { activeSchema: 'sales' });
-    expect(result.find((t) => t.id === 'n')!.position).toEqual({ x: 40, y: 40 });
+    expect(overlaps(result.find((t) => t.id === 'n')!, hidden)).toBe(false);
+    expect(result.find((t) => t.id === 'h')!.position).toEqual({ x: 40, y: 40 });
   });
 
   it('returns the input unchanged when nothing needs layout', () => {

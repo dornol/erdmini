@@ -1447,6 +1447,22 @@ describe('applyAutoLayout', () => {
     expect(Math.min(pos.get('a')!.y, pos.get('b')!.y)).toBe(2000);
   });
 
+  it('a namespace is arranged in place, clear of the other namespaces', () => {
+    const schema = withTables([
+      tbl('s1', { schema: 'sales', position: { x: 40, y: 40 } }),
+      tbl('s2', { schema: 'sales', position: { x: 300, y: 40 } }),
+      tbl('h1', { schema: 'hr', position: { x: 40, y: 800 } }),
+      tbl('h2', { schema: 'hr', position: { x: 300, y: 800 } }),
+    ]);
+    const { schema: out } = applyAutoLayout(schema, 'grid', { namespace: 'hr' });
+    const pos = new Map(out.tables.map((t) => [t.id, t.position]));
+    expect(Math.min(pos.get('h1')!.y, pos.get('h2')!.y)).toBe(800);
+    for (const h of ['h1', 'h2']) for (const s of ['s1', 's2']) {
+      const [a, b] = [pos.get(h)!, pos.get(s)!];
+      expect(a.x < b.x + 220 && b.x < a.x + 220 && a.y < b.y + 71 && b.y < a.y + 71, `${h} overlaps ${s}`).toBe(false);
+    }
+  });
+
   it('keeps arranged tables clear of free-standing memos', () => {
     const schema: ERDSchema = {
       ...withTables([tbl('a'), tbl('b'), tbl('c')]),

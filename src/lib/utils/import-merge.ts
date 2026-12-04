@@ -1,5 +1,5 @@
 import type { ForeignKey, Memo, Table, TableIndex, UniqueKey } from '$lib/types/erd';
-import { computeLayout, memosAsObstacles, type LayoutOptions } from './auto-layout';
+import { computeLayout, memosAsObstacles, tablesAsObstacles, type LayoutOptions } from './auto-layout';
 import { filterBySchema } from './canvas-grid';
 
 export type ImportDuplicateAction = 'overwrite' | 'skip' | null;
@@ -251,10 +251,16 @@ export function layoutImportedTables(
   if (targets.length === 0) return tables;
 
   const { activeSchema, memos = [], ...sizing } = options;
+  // Every schema shares one canvas: tables and memos hidden in other schema
+  // tabs still take space, so they are obstacles too.
+  const visibleIds = new Set(filterBySchema(tables, activeSchema).map((t) => t.id));
   const positions = computeLayout(targets, 'auto', {
     ...sizing,
-    fixed: filterBySchema(tables, activeSchema).filter((t) => !layoutIds.has(t.id)),
-    obstacles: memosAsObstacles(filterBySchema(memos, activeSchema)),
+    fixed: tables.filter((t) => visibleIds.has(t.id) && !layoutIds.has(t.id)),
+    obstacles: [
+      ...memosAsObstacles(memos),
+      ...tablesAsObstacles(tables.filter((t) => !visibleIds.has(t.id) && !layoutIds.has(t.id)), sizing),
+    ],
   });
 
   return tables.map((table) => {
