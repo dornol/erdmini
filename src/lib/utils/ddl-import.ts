@@ -2,8 +2,9 @@ import { protectNativeBinaryTypes } from './ddl-native-types';
 import { protectEscapedSqlIdentifiers } from './sql-identifiers';
 import {
   applyRawConstraints, createTableBodies, extractRawConstraints, maskStrings, matchParen, splitTopLevel,
-  statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, unquoteIdent,
+  rewriteColumnDefs, statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, stripPartitionClauses, unquoteIdent,
 } from './ddl-import-raw';
+import { preprocessPostgres } from './ddl-import-postgres';
 import type { Column, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import { generateId } from '$lib/utils/common';
@@ -568,7 +569,7 @@ function collectAlterConstraints(stmts: any[]): AlterConstraints {
     // COMMENT ON TABLE / COMMENT ON COLUMN (PostgreSQL)
     if (stmt.type === 'comment') {
       const target = stmt.target;
-      const commentVal = stmt.expr?.expr?.value ?? '';
+      const commentVal = String(stmt.expr?.expr?.value ?? '').replace(/''/g, "'");
       if (target?.type === 'table') {
         const tName = target.name?.table ?? '';
         if (tName) tableComments.set(tName, commentVal);
@@ -949,6 +950,56 @@ const SQLITE_KNOWN_TYPES = new Set([
   'bit','binary','varbinary','json',
 ]);
 
+const SQLITE_TYPE_SPELLINGS: [RegExp, string][] = [
+  [/^unsigned\s+big\s+int\b/i, 'BIGINT'],
+  [/^big\s+int\b/i, 'BIGINT'],
+  [/^(?:varying|native)\s+character\b/i, 'VARCHAR'],
+  [/^double\s+precision\b/i, 'DOUBLE'],
+  [/^int2\b/i, 'SMALLINT'],
+  [/^int8\b/i, 'BIGINT'],
+];
+const COLUMN_CONSTRAINT_START = /^(?:primary|not|null|unique|check|default|references|collate|constraint|generated|as)\b/i;
+
+/**
+ * SQLite column types are free-form: give typeless columns a type and spell
+ * multi-word types (UNSIGNED BIG INT, VARYING CHARACTER) as one word the
+ * grammar accepts.
+ */
+function normalizeSqliteColumnTypes(sql: string): string {
+  return rewriteColumnDefs(sql, (def) => {
+    const m = def.match(/^(\s*)("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[\p{L}_][\p{L}\p{N}_$]*)(\s*)([\s\S]*)$/u);
+    if (!m) return def;
+    const [, ws, name, gap, rest] = m;
+    if (/^(constraint|primary|unique|check|foreign)$/i.test(name.replace(/["`[\]]/g, ''))) return def;
+    if (!rest.trim() || COLUMN_CONSTRAINT_START.test(rest)) return `${ws}${name} TEXT${rest ? ' ' + rest : ''}`;
+    for (const [re, type] of SQLITE_TYPE_SPELLINGS) if (re.test(rest)) return ws + name + gap + rest.replace(re, type);
+    return def;
+  });
+}
+
+/**
+ * Computed columns: SQL Server's `col AS (expr) [PERSISTED]` has no declared
+ * type and fails the table, so it becomes a TEXT column; MySQL and PostgreSQL
+ * keep their declared type. The expression has no place in the ERD model, so
+ * each one is reported.
+ */
+function rewriteComputedColumns(sql: string, dialect: Dialect, warnings: string[]): string {
+  return rewriteColumnDefs(sql, (def, table) => {
+    const name = def.match(/^\s*(\[[^\]]+\]|"[^"]+"|`[^`]+`|[\w$]+)/)?.[1];
+    if (!name || /^(constraint|primary|foreign|unique|check|key|index)$/i.test(name)) return def;
+    const masked = maskStrings(def);
+    const gen = masked.match(/\s(?:generated\s+always\s+)?as\s*\(/i);
+    if (!gen || /\bas\s+identity\b/i.test(masked)) return def;
+    warnings.push(`Generated column ${table}.${unquoteIdent(name)} imported without its expression`);
+    if (dialect !== 'mssql' || !/^\s*\S+\s+as\s*\(/i.test(masked)) return def;
+    const open = gen.index! + gen[0].length - 1;
+    const close = matchParen(masked, open);
+    if (close === -1) return def;
+    const after = def.slice(close + 1).replace(/^\s*persisted\b/i, '');
+    return def.slice(0, gen.index!) + ' text' + after;
+  });
+}
+
 function normalizeSqliteTypes(sql: string): string {
   // Replace unknown column types inside CREATE TABLE definitions.
   // Match column defs that start after '(' or ',' at the beginning of a logical column line.
@@ -984,6 +1035,15 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   const parsedIndexes = extractIndexStatements(sql);
   sql = stripCreateTableChecks(sql);
   if (dialect !== 'mssql') sql = stripHandledAlters(sql);
+  let inherits = new Map<string, string[]>();
+  if (dialect === 'postgresql') {
+    const pg = preprocessPostgres(sql);
+    sql = pg.sql;
+    warnings.push(...pg.warnings);
+    inherits = pg.inherits;
+  }
+  if (dialect === 'mysql' || dialect === 'mariadb') sql = stripPartitionClauses(sql);
+  sql = rewriteComputedColumns(sql, dialect, warnings);
 
   // Strip bracket identifiers (MSSQL preprocessor handles this separately)
   if (dialect !== 'mssql') {
@@ -997,14 +1057,15 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
 
   // SQLite: strip "main." default database prefix + fix inline REFERENCES without column list
   if (dialect === 'sqlite') {
+    // Skip sqlite system tables
+    sql = sql.replace(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:main\.)?["`]?sqlite_\w+["`]?\s*\([^)]*\)\s*;/gi, '');
     sql = sql.replace(/\bmain\./gi, '');
+    sql = normalizeSqliteColumnTypes(sql);
     sql = sql.replace(/\breferences\s+(\w+)\b(?!\s*\()/gi, 'references $1(id)');
     // DB Browser for SQLite writes PRIMARY KEY("id" AUTOINCREMENT); identity is read by extractRawConstraints
     sql = sql.replace(/(\bprimary\s+key\s*\([^)]*?)\s+autoincrement\b/gi, '$1');
     // SQLite allows any type name — normalize ones the parser doesn't recognize
     sql = normalizeSqliteTypes(sql);
-    // Skip sqlite system tables
-    sql = sql.replace(/create\s+table\s+(?:main\.)?sqlite_\w+\s*\([^)]*\)\s*;/gi, '');
   }
 
   // The PostgreSQL parser reads fixed-length `character(n)` as CHARACTER VARYING
@@ -1065,6 +1126,15 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   applyMssqlAlterUQs(tables, preprocessed.mssqlAlterUQs);
   applyIndexStatements(tables, parsedIndexes);
   applyRawConstraints(tables, rawConstraints, warnings);
+  // PostgreSQL INHERITS: the child also has the parent's columns (keys are not inherited)
+  for (const [childName, parents] of inherits) {
+    const child = tables.find((t) => t.name === childName);
+    if (!child) continue;
+    const inherited = parents.flatMap((name) => tables.find((t) => t.name === name)?.columns ?? [])
+      .filter((c) => !child.columns.some((own) => own.name === c.name))
+      .map((c) => ({ ...c, id: generateId(), primaryKey: false, unique: false, autoIncrement: false }));
+    child.columns.unshift(...inherited);
+  }
 
   // Apply MSSQL datetime2(N) precision to column length
   for (const [tableName, colMap] of preprocessed.mssqlDt2Precisions) {

@@ -174,6 +174,9 @@ export function extractRawConstraints(sql: string): RawConstraints {
         if (close !== -1) out.indexes.push({ ...t, columns: columnList(def.slice(open + 1, close)), name: key[1] ? unquoteIdent(key[1]) : undefined });
         continue;
       }
+      // inline identity (PostgreSQL, standard SQL): col type GENERATED … AS IDENTITY
+      const ident = def.match(new RegExp(String.raw`^(${ID})\s[\s\S]*?\bgenerated\s+(?:always|by\s+default)(?:\s+on\s+null)?\s+as\s+identity\b`, 'i'));
+      if (ident) out.identities.push({ ...t, column: unquoteIdent(ident[1]) });
       // SQLite: PRIMARY KEY("id" AUTOINCREMENT)
       const pkAuto = def.match(new RegExp(String.raw`^(?:constraint\s+${ID}\s+)?primary\s+key\s*\(\s*(${ID})\s+autoincrement\s*\)`, 'i'));
       if (pkAuto) { out.identities.push({ ...t, column: unquoteIdent(pkAuto[1]) }); continue; }
@@ -221,25 +224,60 @@ export function stripHandledAlters(sql: string): string {
  * `CHECK (x BETWEEN 1 AND 5)`, failing the whole table.
  */
 export function stripCreateTableChecks(sql: string): string {
+  return rewriteColumnDefs(sql, (part) => {
+    if (/^\s*(?:constraint\s+\S+\s+)?check\s*\(/i.test(part)) return null;
+    let p = part;
+    for (let guard = 0; guard < 10; guard++) {
+      const masked = maskStrings(p);
+      const cm = masked.match(new RegExp(String.raw`\s(?:constraint\s+${ID}\s+)?check\s*\(`, 'i'));
+      if (!cm) break;
+      const open = cm.index! + cm[0].length - 1;
+      const close = matchParen(masked, open);
+      if (close === -1) break;
+      p = p.slice(0, cm.index!) + p.slice(close + 1);
+    }
+    return p;
+  });
+}
+
+/**
+ * Rewrite each top-level definition inside every CREATE TABLE body; return
+ * null to drop a definition.
+ */
+export function rewriteColumnDefs(sql: string, fn: (def: string, table: string) => string | null): string {
   let out = '', last = 0;
   for (const ct of createTableBodies(sql)) {
     const bodyStart = ct.end - 1 - ct.body.length;
-    const parts = splitTopLevel(ct.body).map((part) => {
-      if (/^\s*(?:constraint\s+\S+\s+)?check\s*\(/i.test(part)) return null;
-      let p = part;
-      for (let guard = 0; guard < 10; guard++) {
-        const masked = maskStrings(p);
-        const cm = masked.match(new RegExp(String.raw`\s(?:constraint\s+${ID}\s+)?check\s*\(`, 'i'));
-        if (!cm) break;
-        const open = cm.index! + cm[0].length - 1;
-        const close = matchParen(masked, open);
-        if (close === -1) break;
-        p = p.slice(0, cm.index!) + p.slice(close + 1);
-      }
-      return p;
-    }).filter((p): p is string => p !== null);
+    const parts = splitTopLevel(ct.body).map((def) => fn(def, ct.name)).filter((p): p is string => p !== null);
     out += sql.slice(last, bodyStart) + parts.join(',');
     last = ct.end - 1;
+  }
+  return out + sql.slice(last);
+}
+
+/**
+ * Remove a `PARTITION BY …` clause after a CREATE TABLE column list (MySQL
+ * partitioning; the definitions inside can hold parentheses and commas).
+ */
+export function stripPartitionClauses(sql: string): string {
+  if (!/\bpartition\s+by\b/i.test(sql)) return sql;
+  const masked = maskStrings(sql);
+  let out = '', last = 0;
+  for (const ct of createTableBodies(sql)) {
+    let stop = masked.indexOf(';', ct.end);
+    if (stop === -1) stop = sql.length;
+    const tail = masked.slice(ct.end, stop);
+    const at = tail.search(/\bpartition\s+by\b/i);
+    if (at === -1) continue;
+    // the clause runs to the statement end, past nested parentheses
+    let i = ct.end + at, depth = 0;
+    for (; i < sql.length; i++) {
+      if (masked[i] === '(') depth++;
+      else if (masked[i] === ')') depth--;
+      else if (masked[i] === ';' && depth <= 0) break;
+    }
+    out += sql.slice(last, ct.end + at);
+    last = i;
   }
   return out + sql.slice(last);
 }
