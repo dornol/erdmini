@@ -31,10 +31,15 @@ export interface ParsedIndex {
   columnNames: string[];
   name?: string;
   unique: boolean;
+  /** WHERE clause of a partial (filtered) index */
+  where?: string;
+  /** key parts that are expressions, not columns, e.g. lower(email) */
+  expressions?: string[];
 }
 
 export function parseRefAction(raw: string | undefined): ReferentialAction {
-  if (!raw) return 'RESTRICT';
+  // an unspecified action is NO ACTION in the SQL standard and every supported database
+  if (!raw) return 'NO ACTION';
   const u = raw.trim().toUpperCase();
   if (u === 'CASCADE') return 'CASCADE';
   if (u === 'SET NULL') return 'SET NULL';

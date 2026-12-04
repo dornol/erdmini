@@ -14,6 +14,8 @@
   "column_name": "이름",
   "column_type": "타입",
   "column_length_max_hint": "최대 길이 (SQL Server의 MAX)",
+  "column_on_update": "ON UPDATE",
+  "column_on_update_hint": "행이 수정될 때마다 넣을 값 (MySQL/MariaDB 전용)",
   "column_length": "길이",
   "column_default": "기본값",
   "column_comment": "코멘트",

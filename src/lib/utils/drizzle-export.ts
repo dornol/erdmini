@@ -235,6 +235,9 @@ function columnLine(col: Column, dialect: DrizzleDialect, tableMap: Map<string, 
   const defaultCall = buildDefaultCall(col, dialect);
   if (defaultCall) line += defaultCall;
 
+  // MySQL ON UPDATE CURRENT_TIMESTAMP
+  if (dialect === 'mysql' && col.onUpdate && /^current_timestamp\b/i.test(col.onUpdate.trim())) line += '.onUpdateNow()';
+
   return line;
 }
 

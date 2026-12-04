@@ -34,6 +34,8 @@ export interface Column {
   unique: boolean;
   autoIncrement: boolean;
   defaultValue?: string;
+  /** MySQL / MariaDB `ON UPDATE CURRENT_TIMESTAMP`: the value the row gets on every update */
+  onUpdate?: string;
   check?: string;
   enumValues?: string[];
   comment?: string;

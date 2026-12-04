@@ -399,6 +399,7 @@ export function importPrisma(
         unique: isUnique,
         autoIncrement,
         defaultValue,
+        ...(hasUpdatedAt(field) ? { onUpdate: 'CURRENT_TIMESTAMP' } : {}),
         enumValues,
         comment,
       });

@@ -120,6 +120,7 @@ export function addColumn(
     unique?: boolean;
     autoIncrement?: boolean;
     defaultValue?: string;
+    onUpdate?: string;
     comment?: string;
     enumValues?: string[];
     check?: string;
@@ -141,6 +142,7 @@ export function addColumn(
     unique: column?.unique ?? false,
     autoIncrement: column?.autoIncrement ?? false,
     defaultValue: column?.defaultValue,
+    ...(column?.onUpdate ? { onUpdate: column.onUpdate } : {}),
     comment: column?.comment,
     enumValues: column?.enumValues,
     check: column?.check,
@@ -168,7 +170,7 @@ export function updateColumn(
   columnId: string,
   patch: Partial<Omit<Column, 'id'>>,
 ): ERDSchema {
-  const fields = { ...patch, ...(patch.domainId === '' ? { domainId: undefined } : {}) };
+  const fields = { ...patch, ...(patch.domainId === '' ? { domainId: undefined } : {}), ...(patch.onUpdate === '' ? { onUpdate: undefined } : {}) };
   // PK implies NOT NULL without mutating the caller's patch.
   if (fields.primaryKey) fields.nullable = false;
 

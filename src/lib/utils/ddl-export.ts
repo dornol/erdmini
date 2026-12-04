@@ -1,4 +1,4 @@
-import type { Column, ColumnDomain, Dialect, ERDSchema, Table } from '$lib/types/erd';
+import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
 import { isMaxLength, withoutMaxLength } from './column-length';
 
 export interface DDLExportOptions {
@@ -41,6 +41,26 @@ export function q(name: string, style: DDLExportOptions['quoteStyle']): string {
   return `"${name.replace(/"/g, '""')}"`; // double
 }
 
+/**
+ * ` ON DELETE … ON UPDATE …` for a foreign key, in what the dialect accepts:
+ * SQL Server has no RESTRICT (NO ACTION is its equivalent), and Oracle only
+ * knows ON DELETE CASCADE / SET NULL, with no ON UPDATE at all — leaving the
+ * clause out there means NO ACTION.
+ */
+export function referentialActionsSql(fk: Pick<ForeignKey, 'onDelete' | 'onUpdate'>, dialect: Dialect, upper: boolean): string {
+  const action = (a: ReferentialAction) => (dialect === 'mssql' && a === 'RESTRICT' ? 'NO ACTION' : a);
+  if (dialect === 'oracle') {
+    return fk.onDelete === 'CASCADE' || fk.onDelete === 'SET NULL' ? ` ${kw('ON DELETE', upper)} ${kw(fk.onDelete, upper)}` : '';
+  }
+  return ` ${kw('ON DELETE', upper)} ${kw(action(fk.onDelete), upper)} ${kw('ON UPDATE', upper)} ${kw(action(fk.onUpdate), upper)}`;
+}
+
+/** `ON UPDATE …` for a column: only MySQL and MariaDB have it (elsewhere it takes a trigger). */
+export function onUpdateSql(col: Pick<Column, 'onUpdate'>, dialect: Dialect, upper: boolean): string | undefined {
+  if (!col.onUpdate?.trim() || (dialect !== 'mysql' && dialect !== 'mariadb')) return undefined;
+  return `${kw('ON UPDATE', upper)} ${col.onUpdate.trim()}`;
+}
+
 export function kw(keyword: string, upper: boolean): string {
   return upper ? keyword.toUpperCase() : keyword.toLowerCase();
 }
@@ -52,6 +72,8 @@ export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tab
     return columnTypeSql(withoutMaxLength(col), dialect, upper, tableName);
   }
   const len = col.length ? `(${col.length})` : '';
+  // fractional-second precision for MySQL / MariaDB / PostgreSQL (0–6; SQL Server's datetime2(7) is clamped)
+  const fsp = typeof col.length === 'number' ? `(${Math.min(col.length, 6)})` : '';
   const decimalLen = col.length
     ? `(${col.length}${col.scale != null ? `,${col.scale}` : ''})`
     : '';
@@ -71,7 +93,9 @@ export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tab
     if (col.type === 'BIT') return kw('BIT', upper);
     if (col.type === 'TIME') return col.length != null ? `${kw('TIME', upper)}(${col.length})` : kw('TIME', upper);
     if (col.type === 'YEAR') return kw('YEAR', upper);
-    if (col.type === 'DATETIMEOFFSET') return kw('TIMESTAMP', upper);
+    // a DEFAULT / ON UPDATE CURRENT_TIMESTAMP(n) must match the column's precision
+    if (col.type === 'DATETIME' || col.type === 'TIMESTAMP') return `${kw(col.type, upper)}${fsp}`;
+    if (col.type === 'DATETIMEOFFSET') return `${kw('TIMESTAMP', upper)}${fsp}`;
     if (col.type === 'INTERVAL') return `${kw('VARCHAR', upper)}(64)`;
     if (col.type === 'MONEY') return `${kw('DECIMAL', upper)}(19,4)`;
     if (col.type === 'JSONB') return kw('JSON', upper);
@@ -88,8 +112,8 @@ export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tab
     if (col.type === 'NCHAR') return `${kw('CHAR', upper)}${len || '(255)'}`;
     if (col.type === 'NTEXT') return kw('TEXT', upper);
     if (col.type === 'VARCHAR' || col.type === 'CHAR') return `${kw(col.type, upper)}${len || '(255)'}`;
-    if (col.type === 'DATETIME') return kw('TIMESTAMP', upper);
-    if (col.type === 'DATETIMEOFFSET') return `${kw('TIMESTAMP', upper)}${col.length != null ? `(${col.length})` : ''} ${kw('WITH TIME ZONE', upper)}`;
+    if (col.type === 'DATETIME' || col.type === 'TIMESTAMP') return `${kw('TIMESTAMP', upper)}${fsp}`;
+    if (col.type === 'DATETIMEOFFSET') return `${kw('TIMESTAMP', upper)}${fsp} ${kw('WITH TIME ZONE', upper)}`;
     if (col.type === 'YEAR') return kw('SMALLINT', upper);
     if (col.type === 'INTERVAL') return kw('INTERVAL', upper);
     if (col.type === 'MONEY') return kw('MONEY', upper);
@@ -117,9 +141,14 @@ export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tab
     if (col.type === 'SMALLINT' || col.type === 'YEAR') return `${kw('NUMBER', upper)}(5)`;
     if (col.type === 'TINYINT') return `${kw('NUMBER', upper)}(3)`;
     if (col.type === 'BOOLEAN' || col.type === 'BIT') return `${kw('NUMBER', upper)}(1)`;
-    if (col.type === 'VARCHAR' || col.type === 'NVARCHAR') return `${kw('VARCHAR2', upper)}${len || '(255)'}`;
-    if (col.type === 'CHAR' || col.type === 'NCHAR') return `${kw('CHAR', upper)}${len || '(255)'}`;
-    if (col.type === 'TEXT' || col.type === 'NTEXT' || col.type === 'JSON' || col.type === 'JSONB') return kw('CLOB', upper);
+    // past Oracle's limits (VARCHAR2 4000 bytes, NVARCHAR2 2000 / NCHAR 1000 characters) only a LOB holds the value
+    const over = (limit: number) => typeof col.length === 'number' && col.length > limit;
+    if (col.type === 'VARCHAR') return over(4000) ? kw('CLOB', upper) : `${kw('VARCHAR2', upper)}${len || '(255)'}`;
+    if (col.type === 'NVARCHAR') return over(2000) ? kw('NCLOB', upper) : `${kw('NVARCHAR2', upper)}${len || '(255)'}`;
+    if (col.type === 'CHAR') return `${kw('CHAR', upper)}${len || '(255)'}`;
+    if (col.type === 'NCHAR') return over(1000) ? kw('NCLOB', upper) : `${kw('NCHAR', upper)}${len || '(255)'}`;
+    if (col.type === 'NTEXT') return kw('NCLOB', upper);
+    if (col.type === 'TEXT' || col.type === 'JSON' || col.type === 'JSONB') return kw('CLOB', upper);
     if (col.type === 'DATE') return kw('DATE', upper);
     if (col.type === 'TIME') return `${kw('TIMESTAMP', upper)}${col.length != null ? `(${col.length})` : ''}`;
     if (col.type === 'DATETIME' || col.type === 'TIMESTAMP') return kw('TIMESTAMP', upper);
@@ -220,6 +249,8 @@ export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions,
       parts.push(`${kw('DEFAULT', up)} ${col.defaultValue}`);
     }
   }
+  const onUpdate = onUpdateSql(col, dialect, up);
+  if (onUpdate) parts.push(onUpdate);
 
   if (col.check) {
     parts.push(`${kw('CHECK', up)} (${col.check})`);
@@ -362,12 +393,12 @@ export function alterTableFkSql(
     const tq = qualifiedTableName(table, dialect, qs);
     const srcColSql = srcCols.map((c) => q(c!.name, qs)).join(', ');
     const refColSql = refCols.map((c) => q(c!.name, qs)).join(', ');
-    const onUpdateClause = dialect === 'oracle' ? '' : ` ${kw('ON UPDATE', up)} ${kw(fk.onUpdate, up)}`;
+    const actions = referentialActionsSql(fk, dialect, up);
     const sql =
       `${kw('ALTER TABLE', up)} ${tq}\n` +
       `${ind}${kw('ADD CONSTRAINT', up)} ${q(constraintName, qs)}\n` +
-      `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})\n` +
-      `${ind}${kw('ON DELETE', up)} ${kw(fk.onDelete, up)}${onUpdateClause};`;
+      `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})` +
+      (actions ? `\n${ind}${actions.trimStart()};` : ';');
     result.push(sql);
   }
   return result;

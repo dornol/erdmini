@@ -2,14 +2,14 @@ import { protectNativeBinaryTypes } from './ddl-native-types';
 import { protectEscapedSqlIdentifiers } from './sql-identifiers';
 import {
   applyRawConstraints, createTableBodies, extractRawConstraints, maskStrings, matchParen, splitTopLevel,
-  rewriteColumnDefs, statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, stripPartitionClauses, unquoteIdent,
+  collectNationalTypes, rewriteColumnDefs, statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, stripPartitionClauses, unquoteIdent,
 } from './ddl-import-raw';
 import { preprocessPostgres, replaceUnknownColumnTypes } from './ddl-import-postgres';
 import { stripUnsupportedClauses } from './ddl-import-compat';
 import type { Column, ColumnLength, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import { generateId } from '$lib/utils/common';
-import { DEFAULT_MESSAGES, parseRefAction } from './ddl-import-types';
+import { DEFAULT_MESSAGES, parseRefAction, type ParsedIndex } from './ddl-import-types';
 import type { DDLImportMessages, ImportResult } from './ddl-import-types';
 import type { MSSQLAlterFK, MSSQLAlterUQ } from './ddl-import-mssql';
 import { preprocessMSSQL, cleanMSSQLStatement } from './ddl-import-mssql';
@@ -238,7 +238,8 @@ function extractDefaultValue(def: any): string | undefined {
   if (!val) return undefined;
   if (val.type === 'number') return String(val.value);
   if (val.type === 'single_quote_string') return `'${val.value}'`;
-  if (val.type === 'null') return 'NULL';
+  // DEFAULT NULL is what a nullable column has anyway (mysqldump writes it on every one)
+  if (val.type === 'null') return undefined;
   if (val.type === 'bool') return val.value ? 'TRUE' : 'FALSE';
   // bare keyword such as Oracle SYSDATE / CURRENT_USER parsed as a column reference
   if (val.type === 'column_ref' && !val.table) {
@@ -289,8 +290,8 @@ function extractFKFromRefDef(refDef: any, fkColumns: any[]): ParsedFK | null {
   if (!refDef.table?.[0]?.table) return null;
   const refTable = refDef.table[0].table;
   const refCols = refDef.definition ?? [];
-  let onDelete: ReferentialAction = 'RESTRICT';
-  let onUpdate: ReferentialAction = 'RESTRICT';
+  let onDelete: ReferentialAction = 'NO ACTION';
+  let onUpdate: ReferentialAction = 'NO ACTION';
   if (refDef.on_action) {
     for (const act of refDef.on_action) {
       const val = act.value?.value ?? '';
@@ -360,13 +361,6 @@ function extractCheckConstraints(sql: string): Map<string, Map<string, string>> 
   return result;
 }
 
-interface ParsedIndex {
-  tableName: string;
-  columnNames: string[];
-  name?: string;
-  unique: boolean;
-}
-
 /**
  * Extract CREATE [UNIQUE] INDEX statements from raw SQL via regex.
  */
@@ -379,8 +373,19 @@ function extractIndexStatements(sql: string): ParsedIndex[] {
     const unique = !!m[1];
     const name = unquoteIdent(m[2]);
     const tableName = unquoteIdent(m[3]);
-    const cols = splitTopLevel(m[4]).map((s) => s.trim().replace(/\s+(ASC|DESC)\b[\s\S]*$/i, '').replace(/\s+COLLATE\s+\S+/i, '').replace(/\s*\(\s*\d+\s*\)$/, '').trim()).filter(Boolean).map(unquoteIdent);
-    results.push({ tableName, columnNames: cols, name, unique });
+    const parts = splitTopLevel(m[4]).map((s) => s.trim().replace(/\s+(ASC|DESC)\b[\s\S]*$/i, '').replace(/\s+COLLATE\s+\S+/i, '').replace(/\s+\w+_ops\b/i, '').replace(/\s*\(\s*\d+\s*\)$/, '').trim()).filter(Boolean);
+    const isColumn = new RegExp(String.raw`^${identifier}$`);
+    const expressions = parts.filter((p) => !isColumn.test(p));
+    // the rest of the statement: INCLUDE (…), WITH (…), WHERE …
+    const masked = maskStrings(sql.slice(pattern.lastIndex));
+    const end = masked.search(/;|^\s*go\b|\bcreate\s/im);
+    const tail = sql.slice(pattern.lastIndex, pattern.lastIndex + (end === -1 ? masked.length : end));
+    const where = maskStrings(tail).match(/\bwhere\b([\s\S]*?)(?=\bwith\s*\(|\bon\s+\[|$)/i);
+    results.push({
+      tableName, columnNames: parts.filter((p) => isColumn.test(p)).map(unquoteIdent), name, unique,
+      ...(expressions.length ? { expressions } : {}),
+      ...(where ? { where: stripOuterParens(tail.slice(where.index! + 5, where.index! + where[0].length).trim()) } : {}),
+    });
   }
   return results;
 }
@@ -864,8 +869,8 @@ function applyMssqlAlterFKs(tables: Table[], mssqlAlterFKs: MSSQLAlterFK[]): voi
       columnIds,
       referencedTableId: refTable.id,
       referencedColumnIds,
-      onDelete: afk.onDelete ?? 'RESTRICT',
-      onUpdate: afk.onUpdate ?? 'RESTRICT',
+      onDelete: afk.onDelete ?? 'NO ACTION',
+      onUpdate: afk.onUpdate ?? 'NO ACTION',
     });
   }
 }
@@ -896,10 +901,21 @@ function applyMssqlAlterUQs(tables: Table[], mssqlAlterUQs: MSSQLAlterUQ[]): voi
   }
 }
 
-function applyIndexStatements(tables: Table[], parsedIndexes: ParsedIndex[]): void {
-  for (const pidx of parsedIndexes) {
-    const srcTable = tables.find((t) => t.name === pidx.tableName);
+function applyIndexStatements(tables: Table[], parsedIndexes: ParsedIndex[], warnings: string[]): void {
+  for (const parsed of parsedIndexes) {
+    const srcTable = tables.find((t) => t.name === parsed.tableName);
     if (!srcTable) continue;
+    // The ERD index holds columns only: an expression index has no columns to
+    // keep, and a partial one keeps its columns but loses the WHERE clause —
+    // and with it the right to be unique (it would be stricter than the source)
+    if (parsed.expressions) {
+      warnings.push(`Index ${parsed.name} on ${srcTable.name} skipped: expression index (${parsed.expressions.join(', ')})`);
+      continue;
+    }
+    const pidx = parsed.where ? { ...parsed, unique: false } : parsed;
+    if (parsed.where) {
+      warnings.push(`Index ${parsed.name} on ${srcTable.name}: WHERE ${parsed.where} dropped${parsed.unique ? ', imported as a non-unique index' : ''}`);
+    }
     const colIds = pidx.columnNames
       .map((name) => srcTable.columns.find((c) => c.name === name)?.id)
       .filter((id): id is string => !!id);
@@ -1045,6 +1061,7 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   const parsedIndexes = extractIndexStatements(sql);
   sql = stripCreateTableChecks(sql);
   if (dialect !== 'mssql') sql = stripHandledAlters(sql);
+  const nationalTypes = dialect === 'oracle' || dialect === 'h2' ? collectNationalTypes(sql) : new Map<string, Map<string, ColumnType>>();
   let inherits = new Map<string, string[]>();
   if (dialect === 'postgresql') {
     const pg = preprocessPostgres(sql);
@@ -1137,8 +1154,17 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   // Step 5: Apply external constraints
   applyMssqlAlterFKs(tables, preprocessed.mssqlAlterFKs);
   applyMssqlAlterUQs(tables, preprocessed.mssqlAlterUQs);
-  applyIndexStatements(tables, parsedIndexes);
+  applyIndexStatements(tables, parsedIndexes, warnings);
   applyRawConstraints(tables, rawConstraints, warnings);
+  for (const [tableName, cols] of nationalTypes) {
+    const table = tables.find((t) => t.name === tableName);
+    for (const col of table?.columns ?? []) {
+      const type = cols.get(col.name.toLowerCase());
+      if (!type) continue;
+      col.type = type;
+      if (type === 'NTEXT') col.length = undefined;
+    }
+  }
   // PostgreSQL INHERITS: the child also has the parent's columns (keys are not inherited)
   for (const [childName, parents] of inherits) {
     const child = tables.find((t) => t.name === childName);

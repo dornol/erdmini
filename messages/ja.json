@@ -14,6 +14,8 @@
   "column_name": "名前",
   "column_type": "型",
   "column_length_max_hint": "最大長 (SQL Server の MAX)",
+  "column_on_update": "ON UPDATE",
+  "column_on_update_hint": "行が更新されるたびに設定される値（MySQL/MariaDB のみ）",
   "column_length": "長さ",
   "column_default": "デフォルト",
   "column_comment": "コメント",

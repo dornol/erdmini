@@ -40,6 +40,7 @@ function diffColumn(prev: Column, curr: Column): string[] {
   if (prev.unique !== curr.unique) changes.push(`unique: ${prev.unique} → ${curr.unique}`);
   if (prev.autoIncrement !== curr.autoIncrement) changes.push(`autoIncrement: ${prev.autoIncrement} → ${curr.autoIncrement}`);
   if ((prev.defaultValue ?? '') !== (curr.defaultValue ?? '')) changes.push(`default: ${prev.defaultValue ?? '-'} → ${curr.defaultValue ?? '-'}`);
+  if ((prev.onUpdate ?? '') !== (curr.onUpdate ?? '')) changes.push(`onUpdate: ${prev.onUpdate ?? '-'} → ${curr.onUpdate ?? '-'}`);
   if ((prev.comment ?? '') !== (curr.comment ?? '')) changes.push(`comment changed`);
   if ((prev.check ?? '') !== (curr.check ?? '')) changes.push(`check: ${prev.check ?? '-'} → ${curr.check ?? '-'}`);
   if (JSON.stringify(prev.enumValues ?? []) !== JSON.stringify(curr.enumValues ?? [])) changes.push(`enumValues changed`);

@@ -228,6 +228,9 @@ export function exportPrisma(schema: ERDSchema, options?: Partial<PrismaExportOp
       const defStr = defaultValueToPrisma(col);
       if (defStr) attrs.push(defStr);
 
+      // ON UPDATE CURRENT_TIMESTAMP is what Prisma's @updatedAt does
+      if (prismaType === 'DateTime' && col.onUpdate && /^current_timestamp\b/i.test(col.onUpdate.trim())) attrs.push('@updatedAt');
+
       // @map if column name differs from field name (non-camelCase)
       // We keep column names as-is (no camelCase conversion)
 

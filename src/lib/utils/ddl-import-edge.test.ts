@@ -153,7 +153,7 @@ describe('Edge: DEFAULT value extraction', () => {
     expect(col.defaultValue).toBe("'active'");
   });
 
-  it('extracts NULL default', async () => {
+  it('treats DEFAULT NULL as no default', async () => {
     const sql = `
       CREATE TABLE t (
         id INT PRIMARY KEY,
@@ -162,7 +162,7 @@ describe('Edge: DEFAULT value extraction', () => {
     `;
     const result = await importDDL(sql, 'mysql');
     const col = result.tables[0].columns.find(c => c.name === 'notes')!;
-    expect(col.defaultValue).toBe('NULL');
+    expect(col.defaultValue).toBeUndefined();
   });
 });
 
@@ -394,12 +394,12 @@ describe('Edge: CREATE INDEX edge cases', () => {
 });
 
 describe('Edge: parseRefAction edge cases', () => {
-  it('returns RESTRICT for undefined', () => {
-    expect(parseRefAction(undefined)).toBe('RESTRICT');
+  it('returns NO ACTION (the SQL default) for undefined', () => {
+    expect(parseRefAction(undefined)).toBe('NO ACTION');
   });
 
-  it('returns RESTRICT for empty string', () => {
-    expect(parseRefAction('')).toBe('RESTRICT');
+  it('returns NO ACTION for empty string', () => {
+    expect(parseRefAction('')).toBe('NO ACTION');
   });
 
   it('returns CASCADE for CASCADE', () => {

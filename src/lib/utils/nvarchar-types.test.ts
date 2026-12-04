@@ -169,8 +169,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'sqlite', true)).toBe('TEXT');
     });
 
-    it('Oracle → VARCHAR2(255) (fallback)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('VARCHAR2(255)');
+    it('Oracle → NVARCHAR2(255) (fallback)', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NVARCHAR2(255)');
     });
 
     it('H2 → VARCHAR(255) (fallback)', () => {
@@ -193,8 +193,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'postgresql', true)).toBe('VARCHAR(100)');
     });
 
-    it('Oracle → VARCHAR2(100)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('VARCHAR2(100)');
+    it('Oracle → NVARCHAR2(100)', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NVARCHAR2(100)');
     });
 
     it('H2 → VARCHAR(100)', () => {
@@ -225,8 +225,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'sqlite', true)).toBe('TEXT');
     });
 
-    it('Oracle → CHAR(255) (fallback)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('CHAR(255)');
+    it('Oracle → NCHAR(255) (fallback)', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NCHAR(255)');
     });
 
     it('H2 → CHAR(255) (fallback)', () => {
@@ -273,8 +273,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'sqlite', true)).toBe('TEXT');
     });
 
-    it('Oracle → CLOB (fallback)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('CLOB');
+    it('Oracle → NCLOB', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NCLOB');
     });
 
     it('H2 → CLOB (fallback)', () => {

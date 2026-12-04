@@ -32,7 +32,7 @@ describe('MAX length', () => {
       mariadb: ['LONGTEXT', 'LONGTEXT', 'LONGBLOB'],
       postgresql: ['TEXT', 'TEXT', 'BYTEA'],
       sqlite: ['TEXT', 'TEXT', 'BLOB'],
-      oracle: ['CLOB', 'CLOB', 'BLOB'],
+      oracle: ['NCLOB', 'CLOB', 'BLOB'],
       h2: ['CLOB', 'CLOB', 'BLOB'],
     };
     for (const [dialect, [nvarchar, varchar, varbinary]] of Object.entries(expected) as [Dialect, [string, string, string]][]) {

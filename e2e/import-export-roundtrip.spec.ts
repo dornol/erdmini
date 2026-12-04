@@ -15,6 +15,12 @@ function fixture(): ERDSchema {
     ], domains: [], memos: [],
   };
 }
+/** FK actions as the dialect can write them: SQL Server has no RESTRICT, Oracle only ON DELETE CASCADE / SET NULL. */
+function nativeFkActions<T extends { onDelete: string; onUpdate: string }>(dialect: string, fk: T): T {
+  if (dialect === 'MSSQL') return { ...fk, onDelete: fk.onDelete === 'RESTRICT' ? 'NO ACTION' : fk.onDelete, onUpdate: fk.onUpdate === 'RESTRICT' ? 'NO ACTION' : fk.onUpdate };
+  if (dialect === 'Oracle') return { ...fk, onDelete: fk.onDelete === 'CASCADE' || fk.onDelete === 'SET NULL' ? fk.onDelete : 'NO ACTION', onUpdate: 'NO ACTION' };
+  return fk;
+}
 function structure(schema: ERDSchema | undefined) {
   return schema?.tables.map(t => ({
     name: t.name,
@@ -142,6 +148,7 @@ for (const { format, dialect } of [
         if (dialect === 'MSSQL' && column.type === 'VARCHAR') column.type = 'NVARCHAR';
         if (dialect === 'Oracle' && column.type === 'INT') { column.type = 'DECIMAL'; column.length = 10; }
       }
+      table.foreignKeys = table.foreignKeys.map(fk => nativeFkActions(dialect, fk));
     }
     await page.getByTestId('export-menu-toggle').click();
     await page.getByTestId('export-menu').getByRole('menuitem', { name: 'DDL', exact: true }).click();
@@ -226,9 +233,10 @@ for (const dialect of ['MySQL', 'PostgreSQL', 'MariaDB', 'MSSQL', 'SQLite', 'Ora
     await importer.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(importer.locator('.msg-success')).toBeVisible();
     await expect(importer.locator('.msg-errors')).toHaveCount(0);
-    await expect.poll(async () => constraintStructure(await savedSchema(page))).toEqual(constraintStructure(schema));
+    const expected = constraintStructure(schema)!.map(table => ({ ...table, foreignKeys: table.foreignKeys.map(fk => nativeFkActions(dialect, fk)) }));
+    await expect.poll(async () => constraintStructure(await savedSchema(page))).toEqual(expected);
     await page.reload();
-    expect(constraintStructure(await savedSchema(page))).toEqual(constraintStructure(schema));
+    expect(constraintStructure(await savedSchema(page))).toEqual(expected);
   });
 }
 

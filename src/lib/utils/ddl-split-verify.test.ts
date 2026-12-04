@@ -17,13 +17,11 @@ import type { DDLImportMessages as ReExportedMessages, ImportResult as ReExporte
 // ═══════════════════════════════════════════════
 describe('ddl-import-types', () => {
   describe('parseRefAction', () => {
-    it('returns RESTRICT for undefined', () => {
-      expect(parseRefAction(undefined)).toBe('RESTRICT');
+    it('returns NO ACTION (the SQL default) for undefined', () => {
+      expect(parseRefAction(undefined)).toBe('NO ACTION');
     });
-    it('returns RESTRICT for empty string (treated as falsy after trim)', () => {
-      // '' → trim → '' → toUpperCase → '' → no match → falls through to NO ACTION
-      // But wait: '' is truthy in JS? No, '' is falsy. So !raw returns true → RESTRICT
-      expect(parseRefAction('')).toBe('RESTRICT');
+    it('returns NO ACTION for empty string', () => {
+      expect(parseRefAction('')).toBe('NO ACTION');
     });
     it('returns CASCADE', () => {
       expect(parseRefAction('CASCADE')).toBe('CASCADE');

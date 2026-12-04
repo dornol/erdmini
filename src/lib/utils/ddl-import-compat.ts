@@ -50,6 +50,14 @@ export function stripUnsupportedClauses(sql: string, dialect: Dialect, raw: RawC
 
     if (dialect === 'mysql' || dialect === 'mariadb') {
       rest = replaceOutsideStrings(rest, /\s+(?:in)?visible\b/gi, '');
+      // ON UPDATE CURRENT_TIMESTAMP[(fsp)] — kept on the column (not an FK action: those follow REFERENCES)
+      const onUpdate = maskStrings(rest).match(/\s+on\s+update\s+((?:current_timestamp|now|localtimestamp|localtime)(?:\s*\(\s*(\d*)\s*\))?)/i);
+      if (onUpdate) {
+        const fsp = onUpdate[2];
+        const fn = onUpdate[1].replace(/\s*\(.*$/, '').toUpperCase();
+        raw.onUpdates.push({ table, column: unquoteIdent(name[1]), value: (fn === 'NOW' ? 'CURRENT_TIMESTAMP' : fn) + (fsp ? `(${fsp})` : '') });
+        rest = rest.slice(0, onUpdate.index) + rest.slice(onUpdate.index! + onUpdate[0].length);
+      }
     }
     if (dialect === 'mssql') {
       rest = rest.replace(/\s+generated\s+always\s+as\s+row\s+(?:start|end)(?:\s+hidden)?\b/i, '').replace(/\s+hidden\b/i, '');

@@ -116,15 +116,19 @@ export interface RawConstraints {
   /** Table-level checks; applied to the column when exactly one is named. */
   checks: (Target & { expr: string })[];
   defaults: (Target & { column: string; value: string })[];
+  /** MySQL ON UPDATE CURRENT_TIMESTAMP, read from the column definition */
+  onUpdates: (Target & { column: string; value: string })[];
   identities: (Target & { column: string })[];
   indexes: (Target & { columns: string[]; name?: string })[];
+  /** Indexes the ERD cannot hold (FULLTEXT, SPATIAL, expressions), reported as warnings */
+  skippedIndexes: string[];
 }
 
 const ALTER_HEAD = String.raw`\balter\s+table\s+(?:only\s+)?(?:if\s+exists\s+)?(?:only\s+)?${QNAME}\s+(?:with\s+(?:no)?check\s+)?`;
 const CONSTRAINT_NAME = String.raw`(?:constraint\s+${QNAME}\s+)?`;
 
 export function extractRawConstraints(sql: string): RawConstraints {
-  const out: RawConstraints = { primaryKeys: [], uniques: [], checks: [], defaults: [], identities: [], indexes: [] };
+  const out: RawConstraints = { primaryKeys: [], uniques: [], checks: [], defaults: [], onUpdates: [], identities: [], indexes: [], skippedIndexes: [] };
   const target = (schema: string | undefined, table: string): Target => ({ schema: schema ? unquoteIdent(schema) : undefined, table: unquoteIdent(table) });
   let m: RegExpExecArray | null;
 
@@ -171,7 +175,21 @@ export function extractRawConstraints(sql: string): RawConstraints {
       if (key) {
         const open = key[0].length - 1;
         const close = matchParen(def, open);
-        if (close !== -1) out.indexes.push({ ...t, columns: columnList(def.slice(open + 1, close)), name: key[1] ? unquoteIdent(key[1]) : undefined });
+        if (close === -1) continue;
+        const list = def.slice(open + 1, close);
+        const name = key[1] ? unquoteIdent(key[1]) : undefined;
+        // MySQL 8 functional key parts: KEY k ((lower(email)))
+        if (splitTopLevel(list).some((part) => part.trim().startsWith('('))) {
+          out.skippedIndexes.push(`Index ${name ?? '(unnamed)'} on ${ct.name} skipped: expression index (${list.trim()})`);
+        } else {
+          out.indexes.push({ ...t, columns: columnList(list), name });
+        }
+        continue;
+      }
+      const special = def.match(new RegExp(String.raw`^(fulltext|spatial)\b\s*(?:(?:key|index)\b\s*)?(${ID})?`, 'i'));
+      if (special) {
+        const name = special[2] && !special[2].startsWith('(') ? unquoteIdent(special[2]) : '(unnamed)';
+        out.skippedIndexes.push(`${special[1].toUpperCase()} index ${name} on ${ct.name} skipped`);
         continue;
       }
       // inline identity (PostgreSQL, standard SQL): col type GENERATED … AS IDENTITY
@@ -334,13 +352,19 @@ export function applyRawConstraints(tables: Table[], raw: RawConstraints, warnin
   for (const d of raw.defaults) {
     const table = findTable(tables, d);
     const c = table && findColumn(table, d.column);
-    if (c) c.defaultValue = d.value;
+    if (c) c.defaultValue = /^null$/i.test(d.value) ? undefined : d.value;
+  }
+  for (const u of raw.onUpdates) {
+    const table = findTable(tables, u);
+    const c = table && findColumn(table, u.column);
+    if (c) c.onUpdate = u.value;
   }
   for (const id of raw.identities) {
     const table = findTable(tables, id);
     const c = table && findColumn(table, id.column);
     if (c) c.autoIncrement = true;
   }
+  warnings.push(...raw.skippedIndexes);
   for (const ix of raw.indexes) {
     const table = findTable(tables, ix);
     if (!table) continue;
@@ -359,4 +383,25 @@ export function applyRawConstraints(tables: Table[], raw: RawConstraints, warnin
       }
     }
   }
+}
+
+/**
+ * Oracle / H2 national character columns (NVARCHAR2, NCHAR, NCLOB …): the
+ * grammar only takes the plain types, so they are read here and put back on
+ * the columns after parsing. Returns table → column (lower case) → type.
+ */
+export function collectNationalTypes(sql: string): Map<string, Map<string, 'NVARCHAR' | 'NCHAR' | 'NTEXT'>> {
+  const out = new Map<string, Map<string, 'NVARCHAR' | 'NCHAR' | 'NTEXT'>>();
+  const re = /^\s*("(?:[^"]|"")+"|[\w$]+)\s+(nvarchar2|nvarchar|nchar|nclob|ntext|national\s+(?:character|char)(\s+varying)?)(?![\w$])/i;
+  for (const ct of createTableBodies(sql)) {
+    for (const def of splitTopLevel(ct.body)) {
+      const m = def.match(re);
+      if (!m) continue;
+      const t = m[2].toLowerCase();
+      const type = /^(?:nclob|ntext)$/.test(t) ? 'NTEXT' : t.startsWith('nvarchar') || m[3] ? 'NVARCHAR' : 'NCHAR';
+      if (!out.has(ct.name)) out.set(ct.name, new Map());
+      out.get(ct.name)!.set(unquoteIdent(m[1]).toLowerCase(), type);
+    }
+  }
+  return out;
 }

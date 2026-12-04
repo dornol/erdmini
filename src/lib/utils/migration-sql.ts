@@ -1,7 +1,7 @@
 import type { Column, Dialect, Table } from '$lib/types/erd';
 import type { SchemaDiff, TableDiff, ColumnDiff } from '$lib/utils/schema-diff';
 import {
-  q, kw, getIndent, columnTypeSql, qualifiedTableName, createTableSql,
+  q, kw, getIndent, columnTypeSql, referentialActionsSql, onUpdateSql, qualifiedTableName, createTableSql,
   type DDLExportOptions, DEFAULT_DDL_OPTIONS, getDefaultQuoteStyle,
 } from '$lib/utils/ddl-export';
 
@@ -300,12 +300,12 @@ export function generateMigrationSQL(
       const tq = qualifiedTableName(table, dialect, qs);
       const srcColSql = srcCols.map((c) => q(c!.name, qs)).join(', ');
       const refColSql = refCols.map((c) => q(c!.name, qs)).join(', ');
-      const onUpdateClause = dialect === 'oracle' ? '' : ` ${kw('ON UPDATE', up)} ${kw(fk.onUpdate, up)}`;
+      const actions = referentialActionsSql(fk, dialect, up);
       addFkLines.push(
         `${kw('ALTER TABLE', up)} ${tq}\n` +
         `${ind}${kw('ADD CONSTRAINT', up)} ${q(constraintName, qs)}\n` +
-        `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})\n` +
-        `${ind}${kw('ON DELETE', up)} ${kw(fk.onDelete, up)}${onUpdateClause};`,
+        `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})` +
+        (actions ? `\n${ind}${actions.trimStart()};` : ';'),
       );
     }
   }
@@ -325,12 +325,12 @@ export function generateMigrationSQL(
       const tq = qualifiedTableName(table, dialect, qs);
       const srcColSql = srcCols.map((c) => q(c!.name, qs)).join(', ');
       const refColSql = refCols.map((c) => q(c!.name, qs)).join(', ');
-      const onUpdateClause = dialect === 'oracle' ? '' : ` ${kw('ON UPDATE', up)} ${kw(fk.onUpdate, up)}`;
+      const actions = referentialActionsSql(fk, dialect, up);
       addFkLines.push(
         `${kw('ALTER TABLE', up)} ${tq}\n` +
         `${ind}${kw('ADD CONSTRAINT', up)} ${q(constraintName, qs)}\n` +
-        `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})\n` +
-        `${ind}${kw('ON DELETE', up)} ${kw(fk.onDelete, up)}${onUpdateClause};`,
+        `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})` +
+        (actions ? `\n${ind}${actions.trimStart()};` : ';'),
       );
     }
   }
@@ -367,6 +367,8 @@ function columnDefInline(col: Column, dialect: Dialect, opts: DDLExportOptions, 
       parts.push(`${kw('DEFAULT', up)} ${col.defaultValue}`);
     }
   }
+  const onUpdate = onUpdateSql(col, dialect, up);
+  if (onUpdate) parts.push(onUpdate);
 
   return parts.join(' ');
 }
@@ -412,8 +414,10 @@ function alterColumnSql(
   const typeChanged = prev.type !== curr.type || (prev.length ?? '') !== (curr.length ?? '') || (prev.scale ?? null) !== (curr.scale ?? null);
   const nullableChanged = prev.nullable !== curr.nullable;
   const defaultChanged = (prev.defaultValue ?? '') !== (curr.defaultValue ?? '');
+  // ON UPDATE exists only in MySQL / MariaDB, where MODIFY COLUMN rewrites it
+  const onUpdateChanged = (dialect === 'mysql' || dialect === 'mariadb') && (prev.onUpdate ?? '') !== (curr.onUpdate ?? '');
 
-  if (!typeChanged && !nullableChanged && !defaultChanged) return results;
+  if (!typeChanged && !nullableChanged && !defaultChanged && !onUpdateChanged) return results;
 
   if (dialect === 'mysql' || dialect === 'mariadb') {
     // MODIFY COLUMN with full column definition

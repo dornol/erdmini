@@ -38,7 +38,7 @@ describe('importDDL — Oracle', () => {
     expect(cols.find(c => c.name === 'a')!.type).toBe('VARCHAR');
     expect(cols.find(c => c.name === 'b')!.type).toBe('TEXT');
     expect(cols.find(c => c.name === 'c')!.type).toBe('DECIMAL');
-    expect(cols.find(c => c.name === 'd')!.type).toBe('TEXT');
+    expect(cols.find(c => c.name === 'd')!.type).toBe('NTEXT');
   });
 
   it('maps DOUBLE PRECISION→DOUBLE, FLOAT→FLOAT', async () => {

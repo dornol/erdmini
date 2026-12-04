@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Dialect } from '$lib/types/erd';
+import type { Dialect, ERDSchema, ReferentialAction } from '$lib/types/erd';
+import { columnTypeSql, exportDDL } from './ddl-export';
+import { exportPrisma } from './prisma-export';
+import { importPrisma } from './prisma-import';
+import { exportDrizzle } from './drizzle-export';
+import { diffSchemas } from './schema-diff';
+import { generateMigrationSQL } from './migration-sql';
 import { importDDL } from './ddl-import';
 
 type Result = Awaited<ReturnType<typeof importDDL>>;
@@ -85,7 +91,7 @@ describe('column types the grammars do not know', () => {
     const r = await ok(`CREATE TABLE "T" ("ID" NUMBER, "TL" TIMESTAMP (6) WITH LOCAL TIME ZONE, "I" INTERVAL DAY (2) TO SECOND (6),
   "Y" INTERVAL YEAR (2) TO MONTH, "NC" NCHAR(3), "LO" LONG, "LR" LONG RAW, "X" XMLTYPE, "RI" ROWID, "G" "MDSYS"."SDO_GEOMETRY");`, 'oracle');
     expect(table(r, 'T').columns.slice(1).map((c) => [c.name, c.type, c.length])).toEqual([
-      ['TL', 'TIMESTAMP', 6], ['I', 'INTERVAL', undefined], ['Y', 'INTERVAL', undefined], ['NC', 'CHAR', 3],
+      ['TL', 'TIMESTAMP', 6], ['I', 'INTERVAL', undefined], ['Y', 'INTERVAL', undefined], ['NC', 'NCHAR', 3],
       ['LO', 'TEXT', undefined], ['LR', 'BLOB', undefined], ['X', 'TEXT', undefined], ['RI', 'TEXT', undefined], ['G', 'TEXT', undefined],
     ]);
     expect(r.warnings).toEqual(expect.arrayContaining(['Type: XMLTYPE → TEXT (T.X)', 'Type: ROWID → TEXT (T.RI)', 'Type: MDSYS.SDO_GEOMETRY → TEXT (T.G)']));
@@ -100,7 +106,7 @@ describe('column types the grammars do not know', () => {
     const r = await ok(`CREATE TABLE "T"("ID" INT, "NV" NVARCHAR(10), "NC" NCHAR(3), "NCV" NATIONAL CHARACTER VARYING(5), "BV" BINARY VARYING(4),
   "I" INTERVAL DAY TO SECOND, "A" INTEGER ARRAY[10], "VI" VARCHAR_IGNORECASE(20), "G" GEOMETRY);`, 'h2');
     expect(table(r, 'T').columns.slice(1).map((c) => [c.name, c.type, c.length])).toEqual([
-      ['NV', 'VARCHAR', 10], ['NC', 'CHAR', 3], ['NCV', 'VARCHAR', 5], ['BV', 'VARBINARY', 4],
+      ['NV', 'NVARCHAR', 10], ['NC', 'NCHAR', 3], ['NCV', 'NVARCHAR', 5], ['BV', 'VARBINARY', 4],
       ['I', 'INTERVAL', undefined], ['A', 'INT', undefined], ['VI', 'VARCHAR', 20], ['G', 'TEXT', undefined],
     ]);
     expect(r.warnings).toContain('Type: GEOMETRY → TEXT (T.G)');
@@ -141,5 +147,155 @@ describe('comments', () => {
     const r = await ok("CREATE TABLE t (id int PRIMARY KEY COMMENT 'parent''s id') COMMENT='it''s';", 'mysql');
     expect(table(r, 't').comment).toBe("it's");
     expect(col(r, 't', 'id').comment).toBe("parent's id");
+  });
+});
+
+describe('national character types (Oracle, H2)', () => {
+  it('Oracle keeps NVARCHAR2 / NCHAR / NCLOB and exports them back', async () => {
+    const r = await ok('CREATE TABLE "T" ("ID" NUMBER, "A" NVARCHAR2(50), "B" NCHAR(2), "C" NCLOB, "D" VARCHAR2(20 CHAR), "NCHAR_LIKE" VARCHAR2(5));', 'oracle');
+    expect(table(r, 'T').columns.slice(1).map((c) => [c.name, c.type, c.length])).toEqual([
+      ['A', 'NVARCHAR', 50], ['B', 'NCHAR', 2], ['C', 'NTEXT', undefined], ['D', 'VARCHAR', 20], ['NCHAR_LIKE', 'VARCHAR', 5],
+    ]);
+    const ddl = exportDDL({ version: '1', tables: r.tables, domains: [], memos: [], createdAt: '', updatedAt: '' }, 'oracle');
+    expect(ddl).toMatch(/"A" NVARCHAR2\(50\)/);
+    expect(ddl).toMatch(/"B" NCHAR\(2\)/);
+    expect(ddl).toMatch(/"C" NCLOB/);
+  });
+
+  it('Oracle export falls back to a LOB past the length limits', () => {
+    const c = (type: 'VARCHAR' | 'NVARCHAR' | 'NCHAR', length: number) => columnTypeSql({ id: 'x', name: 'x', type, length, nullable: true, primaryKey: false, unique: false, autoIncrement: false }, 'oracle', true);
+    expect([c('NVARCHAR', 2000), c('NVARCHAR', 4000), c('VARCHAR', 4000), c('VARCHAR', 8000), c('NCHAR', 1000), c('NCHAR', 2000)])
+      .toEqual(['NVARCHAR2(2000)', 'NCLOB', 'VARCHAR2(4000)', 'CLOB', 'NCHAR(1000)', 'NCLOB']);
+  });
+});
+
+describe('foreign key actions', () => {
+  const schemaWith = (onDelete: ReferentialAction, onUpdate: ReferentialAction): ERDSchema => {
+    const c = (id: string, pk = false) => ({ id, name: id, type: 'INT' as const, nullable: !pk, primaryKey: pk, unique: false, autoIncrement: false });
+    return { version: '1', domains: [], memos: [], createdAt: '', updatedAt: '', tables: [
+      { id: 'p', name: 'p', columns: [c('id', true)], foreignKeys: [], uniqueKeys: [], indexes: [], position: { x: 0, y: 0 } },
+      { id: 'c', name: 'c', columns: [c('cid', true), c('pid')], foreignKeys: [{ id: 'f', columnIds: ['pid'], referencedTableId: 'p', referencedColumnIds: ['id'], onDelete, onUpdate }], uniqueKeys: [], indexes: [], position: { x: 0, y: 0 } },
+    ] };
+  };
+
+  it('an unspecified action imports as NO ACTION, the SQL default', async () => {
+    const r = await ok('CREATE TABLE p (id int primary key); CREATE TABLE c (id int primary key, pid int REFERENCES p(id), CONSTRAINT x FOREIGN KEY (id) REFERENCES p(id) ON DELETE CASCADE);', 'postgresql');
+    expect(table(r, 'c').foreignKeys.map((f) => [f.onDelete, f.onUpdate]).sort()).toEqual([['CASCADE', 'NO ACTION'], ['NO ACTION', 'NO ACTION']]);
+  });
+
+  it('SQL Server gets NO ACTION for RESTRICT, which it does not have', () => {
+    const ddl = exportDDL(schemaWith('RESTRICT', 'CASCADE'), 'mssql');
+    expect(ddl).toContain('ON DELETE NO ACTION ON UPDATE CASCADE;');
+    expect(ddl).not.toContain('RESTRICT');
+  });
+
+  it('Oracle only gets ON DELETE CASCADE / SET NULL', () => {
+    expect(exportDDL(schemaWith('RESTRICT', 'RESTRICT'), 'oracle')).not.toMatch(/ON (DELETE|UPDATE)/);
+    expect(exportDDL(schemaWith('NO ACTION', 'CASCADE'), 'oracle')).not.toMatch(/ON (DELETE|UPDATE)/);
+    const cascade = exportDDL(schemaWith('CASCADE', 'CASCADE'), 'oracle');
+    expect(cascade).toContain('ON DELETE CASCADE;');
+    expect(cascade).not.toContain('ON UPDATE');
+  });
+
+  it('other dialects keep RESTRICT', () => {
+    for (const d of ['postgresql', 'mysql', 'mariadb', 'sqlite', 'h2'] as Dialect[]) {
+      expect(exportDDL(schemaWith('RESTRICT', 'RESTRICT'), d), d).toContain('ON DELETE RESTRICT ON UPDATE RESTRICT;');
+    }
+  });
+});
+
+describe('indexes the ERD cannot hold', () => {
+  it('PostgreSQL: expression indexes are skipped, partial ones lose WHERE and uniqueness — both with a warning', async () => {
+    const r = await ok(`CREATE TABLE t (id int primary key, email text, deleted_at timestamp, name text);
+CREATE UNIQUE INDEX ux_email ON public.t USING btree (lower(email)) WHERE (deleted_at IS NULL);
+CREATE UNIQUE INDEX ux_name ON t (name) WHERE deleted_at IS NULL;
+CREATE INDEX ix_name ON t USING btree (name text_pattern_ops);`, 'postgresql');
+    expect(table(r, 't').indexes.map((i) => [i.name, i.unique])).toEqual([['ux_name', false], ['ix_name', false]]);
+    expect(col(r, 't', 'name').unique).toBe(false);
+    expect(r.warnings).toEqual([
+      'Index ux_email on t skipped: expression index (lower(email))',
+      'Index ux_name on t: WHERE deleted_at IS NULL dropped, imported as a non-unique index',
+    ]);
+  });
+
+  it('SQL Server: filtered unique indexes are not imported as unique', async () => {
+    const r = await ok(`CREATE TABLE [dbo].[T]([Id] [int] NOT NULL, [A] [nvarchar](20) NULL)
+GO
+CREATE UNIQUE NONCLUSTERED INDEX [IX_T_A] ON [dbo].[T] ([A] ASC) INCLUDE ([Id]) WHERE ([A] IS NOT NULL) WITH (STATISTICS_NORECOMPUTE = OFF) ON [PRIMARY]
+GO`, 'mssql');
+    expect(table(r, 'T').indexes.map((i) => [i.name, i.unique])).toEqual([['IX_T_A', false]]);
+    expect(col(r, 'T', 'A').unique).toBe(false);
+    expect(r.warnings).toEqual(['Index IX_T_A on T: WHERE [A] IS NOT NULL dropped, imported as a non-unique index']);
+  });
+
+  it('MySQL: FULLTEXT, SPATIAL and functional keys are reported', async () => {
+    const r = await ok('CREATE TABLE t (id int PRIMARY KEY, a int, d text, KEY k_a (a), KEY k_f ((a+1)), FULLTEXT KEY ft (d), FULLTEXT (d));', 'mysql');
+    expect(table(r, 't').indexes.map((i) => i.name)).toEqual(['k_a']);
+    expect(r.warnings).toEqual([
+      'Index k_f on t skipped: expression index ((a+1))',
+      'FULLTEXT index ft on t skipped',
+      'FULLTEXT index (unnamed) on t skipped',
+    ]);
+  });
+});
+
+describe('DEFAULT NULL', () => {
+  it('is no default at all, inline or added by ALTER', async () => {
+    const my = await ok('CREATE TABLE t (id int PRIMARY KEY, nick varchar(50) DEFAULT NULL);', 'mysql');
+    expect(col(my, 't', 'nick').defaultValue).toBeUndefined();
+    const ms = await ok('CREATE TABLE [dbo].[T]([Id] [int] NOT NULL, [N] [int] NULL)\nGO\nALTER TABLE [dbo].[T] ADD CONSTRAINT [DF_N] DEFAULT (NULL) FOR [N]\nGO', 'mssql');
+    expect(col(ms, 'T', 'N').defaultValue).toBeUndefined();
+  });
+});
+
+describe('ON UPDATE CURRENT_TIMESTAMP', () => {
+  const sql = "CREATE TABLE `t` (`id` int NOT NULL, `p` int, `u` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, `m` datetime(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3), `n` datetime ON UPDATE now(), PRIMARY KEY (`id`), CONSTRAINT fk FOREIGN KEY (`p`) REFERENCES `t` (`id`) ON UPDATE CASCADE);";
+
+  it('is read from MySQL and kept apart from FK ON UPDATE actions', async () => {
+    const r = await ok(sql, 'mysql');
+    expect(table(r, 't').columns.map((c) => [c.name, c.defaultValue, c.onUpdate])).toEqual([
+      ['id', undefined, undefined], ['p', undefined, undefined],
+      ['u', 'CURRENT_TIMESTAMP', 'CURRENT_TIMESTAMP'], ['m', 'CURRENT_TIMESTAMP(3)', 'CURRENT_TIMESTAMP(3)'], ['n', undefined, 'CURRENT_TIMESTAMP'],
+    ]);
+    expect(table(r, 't').foreignKeys[0].onUpdate).toBe('CASCADE');
+  });
+
+  it('round-trips through MySQL DDL, Prisma and Drizzle; other dialects leave it out', async () => {
+    const r = await ok(sql, 'mysql');
+    const schema: ERDSchema = { version: '1', domains: [], memos: [], createdAt: '', updatedAt: '', tables: r.tables };
+    const ddl = exportDDL(schema, 'mysql');
+    expect(ddl).toMatch(/`u` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP/);
+    expect(ddl).toMatch(/`m` DATETIME\(3\) DEFAULT CURRENT_TIMESTAMP\(3\) ON UPDATE CURRENT_TIMESTAMP\(3\)/);
+    const again = await ok(ddl, 'mysql');
+    expect(again.tables[0].columns.map((c) => c.onUpdate)).toEqual(r.tables[0].columns.map((c) => c.onUpdate));
+    for (const d of ['postgresql', 'mssql', 'oracle', 'sqlite', 'h2'] as Dialect[]) {
+      expect(exportDDL(schema, d), d).not.toMatch(/ON UPDATE CURRENT_TIMESTAMP/i);
+    }
+    const prisma = exportPrisma(schema);
+    expect(prisma).toMatch(/u\s+DateTime[^\n]*@updatedAt/);
+    expect(importPrisma(prisma).tables[0].columns.find((c) => c.name === 'u')!.onUpdate).toBe('CURRENT_TIMESTAMP');
+    expect(exportDrizzle(schema, { dialect: 'mysql' })).toMatch(/u: timestamp\([^\n]*\.onUpdateNow\(\)/);
+  });
+
+  it('a changed ON UPDATE produces a MySQL MODIFY COLUMN', () => {
+    const base = { id: 'u', name: 'u', type: 'TIMESTAMP' as const, nullable: true, primaryKey: false, unique: false, autoIncrement: false };
+    const tableOf = (onUpdate?: string) => ({ id: 't', name: 't', columns: [{ ...base, ...(onUpdate ? { onUpdate } : {}) }], foreignKeys: [], uniqueKeys: [], indexes: [], position: { x: 0, y: 0 } });
+    const prev: ERDSchema = { version: '1', domains: [], memos: [], createdAt: '', updatedAt: '', tables: [tableOf()] };
+    const curr: ERDSchema = { ...prev, tables: [tableOf('CURRENT_TIMESTAMP')] };
+    const sqlOut = generateMigrationSQL(diffSchemas(prev, curr), 'mysql');
+    expect(sqlOut).toContain('MODIFY COLUMN `u` TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;');
+    expect(generateMigrationSQL(diffSchemas(prev, curr), 'postgresql')).not.toContain('ON UPDATE');
+  });
+});
+
+describe('date-time precision on export', () => {
+  const c = (type: 'DATETIME' | 'TIMESTAMP' | 'DATETIMEOFFSET', length?: number) => ({ id: 'x', name: 'x', type, length, nullable: true, primaryKey: false, unique: false, autoIncrement: false });
+  it('MySQL / MariaDB / PostgreSQL keep DATETIME(n) / TIMESTAMP(n), clamped to 6', () => {
+    expect(columnTypeSql(c('DATETIME', 3), 'mysql', true)).toBe('DATETIME(3)');
+    expect(columnTypeSql(c('TIMESTAMP', 6), 'mariadb', true)).toBe('TIMESTAMP(6)');
+    expect(columnTypeSql(c('DATETIME', 7), 'mysql', true)).toBe('DATETIME(6)');
+    expect(columnTypeSql(c('DATETIME'), 'mysql', true)).toBe('DATETIME');
+    expect(columnTypeSql(c('TIMESTAMP', 3), 'postgresql', true)).toBe('TIMESTAMP(3)');
+    expect(columnTypeSql(c('DATETIMEOFFSET', 7), 'postgresql', true)).toBe('TIMESTAMP(6) WITH TIME ZONE');
   });
 });

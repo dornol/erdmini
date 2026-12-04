@@ -365,6 +365,21 @@
           </div>
         {/if}
 
+        <!-- ON UPDATE (MySQL / MariaDB date-time columns) -->
+        {#if col.onUpdate || ((erdStore.schema.dialect === 'mysql' || erdStore.schema.dialect === 'mariadb') && (col.type === 'DATETIME' || col.type === 'TIMESTAMP'))}
+          <div class="field-row">
+            <label for="ce-on-update" class="field-label" title={m.column_on_update_hint()}>{m.column_on_update()}</label>
+            <input
+              id="ce-on-update"
+              class="field-input field-check"
+              value={col.onUpdate ?? ''}
+              oninput={(e) => onChange('onUpdate', (e.target as HTMLInputElement).value || undefined)}
+              placeholder="CURRENT_TIMESTAMP"
+              title={m.column_on_update_hint()}
+            />
+          </div>
+        {/if}
+
         <!-- CHECK constraint -->
         <div class="field-row">
           <label for="ce-check" class="field-label">{m.column_check()}</label>
