@@ -696,7 +696,7 @@ describe('edge cases', () => {
 
 // ─── Shared fixtures for layout-quality tests ───────────────────────
 
-const ALL_TYPES = ['auto', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'smart'] as const;
+const ALL_TYPES = ['auto', 'grid', 'hierarchical', 'hierarchical-lr', 'radial', 'radial-tree', 'smart', 'hub'] as const;
 
 /** Deterministic random FK schema: table i references up to 2 earlier tables. */
 function randomSchema(n: number, seed = 1): Table[] {
@@ -1135,5 +1135,69 @@ describe('auto (recommendLayout)', () => {
   it('a chain reads best left to right', () => {
     const chain = Array.from({ length: 8 }, (_, i) => tbl(`n${i}`, i ? [`n${i - 1}`] : []));
     expect(recommendLayout(chain).type).toBe('hierarchical-lr');
+  });
+});
+
+describe('hub layout', () => {
+  const beside = (pos: Map<string, { x: number; y: number }>, a: string, hub: string) => {
+    const [p, h] = [pos.get(a)!, pos.get(hub)!];
+    return p.x + TABLE_W <= h.x || p.x >= h.x + TABLE_W;
+  };
+
+  it('puts branches in columns beside their hub, on both sides', () => {
+    const tables = [tbl('hub'), ...Array.from({ length: 6 }, (_, i) => tbl(`b${i}`, ['hub']))];
+    const pos = computeLayout(tables, 'hub');
+    for (let i = 0; i < 6; i++) expect(beside(pos, `b${i}`, 'hub'), `b${i} beside hub`).toBe(true);
+    const sides = new Set(Array.from({ length: 6 }, (_, i) => Math.sign(pos.get(`b${i}`)!.x - pos.get('hub')!.x)));
+    expect(sides).toEqual(new Set([-1, 1]));
+  });
+
+  it('nests a long column so no line crosses a card', () => {
+    const tables = [tbl('hub'), ...Array.from({ length: 24 }, (_, i) => tbl(`b${i}`, ['hub']))];
+    const pos = computeLayout(tables, 'hub');
+    const m = measureLayout(tables, pos, sizer);
+    expect(m.through).toBe(0);
+    expect(m.crossings).toBe(0);
+    expect(overlappingPairs(tables.map((t) => ({ id: t.id, ...pos.get(t.id)!, w: TABLE_W, h: tableHeight(t) })))).toEqual([]);
+  });
+
+  it('puts a deeper branch one column further out, beside its parent', () => {
+    const tables = [tbl('hub'), tbl('a', ['hub']), tbl('b', ['hub']), tbl('c', ['hub']), tbl('a_child', ['a'])];
+    const pos = computeLayout(tables, 'hub');
+    const dir = Math.sign(pos.get('a')!.x - pos.get('hub')!.x);
+    expect(Math.sign(pos.get('a_child')!.x - pos.get('a')!.x)).toBe(dir);
+  });
+
+  it('gives a table linked to two hubs to the more specific one', () => {
+    // accounts is referenced by everything; task_comments belongs with tasks
+    const tables = [
+      tbl('accounts'), ...['s1', 's2', 's3', 's4', 's5'].map((id) => tbl(id, ['accounts'])),
+      tbl('tasks', ['accounts']), ...['t1', 't2', 't3'].map((id) => tbl(id, ['tasks'])),
+      tbl('task_comments', ['tasks', 'accounts']),
+    ];
+    const pos = computeLayout(tables, 'hub');
+    const d = (a: string, b: string) => Math.hypot(pos.get(a)!.x - pos.get(b)!.x, pos.get(a)!.y - pos.get(b)!.y);
+    expect(d('task_comments', 'tasks')).toBeLessThan(d('task_comments', 'accounts'));
+    expect(beside(pos, 'task_comments', 'tasks')).toBe(true);
+  });
+
+  it("turns a branch toward the other cluster it links to", () => {
+    const tables = [
+      tbl('A'), ...['a1', 'a2', 'a3', 'a4'].map((id) => tbl(id, ['A'])),
+      tbl('B'), ...['b1', 'b2', 'b3', 'b4'].map((id) => tbl(id, ['B'])),
+      tbl('bridge', ['A', 'B']),
+    ];
+    const pos = computeLayout(tables, 'hub');
+    const [a, b, br] = [pos.get('A')!.x, pos.get('B')!.x, pos.get('bridge')!.x];
+    expect(Math.min(a, b)).toBeLessThan(br);
+    expect(br).toBeLessThan(Math.max(a, b));
+  });
+
+  it('is deterministic and beats force layout on a star', () => {
+    const tables = [tbl('hub'), ...Array.from({ length: 20 }, (_, i) => tbl(`b${i}`, ['hub']))];
+    expect(computeLayout(tables, 'hub')).toEqual(computeLayout(tables, 'hub'));
+    const score = (type: 'hub' | 'smart') => layoutScore(measureLayout(tables, computeLayout(tables, type), sizer));
+    expect(score('hub')).toBeLessThan(score('smart'));
+    expect(recommendLayout(tables).type).toBe('hub');
   });
 });

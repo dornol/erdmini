@@ -47,7 +47,7 @@ for (const action of ['Align Left', 'Align Right', 'Align Top', 'Align Bottom', 
   });
 }
 
-for (const action of ['Auto (recommended)', 'Smart (beta)', 'Grid', 'Hierarchical', 'Hierarchical (left to right)', 'Radial', 'Radial Tree', 'Align Left', 'Align Right', 'Align Top', 'Align Bottom', 'Distribute H', 'Distribute V']) {
+for (const action of ['Auto (recommended)', 'Hubs & branches', 'Smart (beta)', 'Grid', 'Hierarchical', 'Hierarchical (left to right)', 'Radial', 'Radial Tree', 'Align Left', 'Align Right', 'Align Top', 'Align Bottom', 'Distribute H', 'Distribute V']) {
   test(`locked table stays fixed during ${action} while movable tables retain metadata and reload`, async ({ page }) => {
     await page.getByTestId('table-card').filter({ has: page.locator('.table-name', { hasText: /^alpha$/ }) }).click(); await page.getByTestId('table-editor').locator('.lock-btn').click();
     await expect.poll(async () => (await savedSchema(page))?.tables[0].locked).toBe(true); const before = (await savedSchema(page))!;

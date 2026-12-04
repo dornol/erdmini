@@ -40,6 +40,7 @@
   "layout_hierarchical_lr": "Hierarchical (left to right)",
   "layout_radial": "Radial",
   "layout_radial_tree": "Radial Tree",
+  "layout_hub": "Hubs & branches",
   "layout_smart": "Smart (beta)",
   "layout_by_group": "By Group",
   "layout_auto": "Auto (recommended)",

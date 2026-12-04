@@ -33,6 +33,7 @@
   "layout_hierarchical_lr": "階層 (左→右)",
   "layout_radial": "放射状",
   "layout_radial_tree": "放射ツリー",
+  "layout_hub": "ハブ型",
   "layout_smart": "スマート (ベータ)",
   "layout_by_group": "グループ別配置",
   "layout_auto": "自動おすすめ",

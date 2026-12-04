@@ -88,6 +88,7 @@
 
   const LAYOUT_TYPES: { type: LayoutType; label: () => string }[] = [
     { type: 'auto', label: () => m.layout_auto() },
+    { type: 'hub', label: () => m.layout_hub() },
     { type: 'smart', label: () => m.layout_smart() },
     { type: 'grid', label: () => m.layout_grid() },
     { type: 'hierarchical', label: () => m.layout_hierarchical() },

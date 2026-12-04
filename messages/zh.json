@@ -33,6 +33,7 @@
   "layout_hierarchical_lr": "层级 (左→右)",
   "layout_radial": "放射",
   "layout_radial_tree": "放射树",
+  "layout_hub": "中心型",
   "layout_smart": "智能 (测试版)",
   "layout_by_group": "按组排列",
   "layout_auto": "自动推荐",

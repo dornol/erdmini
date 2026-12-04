@@ -81,3 +81,95 @@ export function shelfPack(blocks: SubLayout[], gap = GROUP_GAP): SubLayout {
   }
   return { positions, width, height: y + rowH };
 }
+
+/**
+ * Order the groups' sub-layouts for the meta-grid so groups sharing FKs sit
+ * close together: starting from `base` order, swap pairs while that shortens
+ * the total distance of cross-group FKs in the arranged result (measured on
+ * the real block sizes via `arrange`, by default arrangeSubLayouts). Only strict improvements are
+ * taken, so ties — and schemas without cross-group FKs — keep `base` order.
+ */
+export function orderGroupsByLinks(
+  tables: Table[],
+  base: string[],
+  subs: Map<string, SubLayout>,
+  arrange: (blocks: SubLayout[]) => Map<string, Pos> = arrangeSubLayouts,
+): string[] {
+  if (base.length <= 2) return base;
+  const groupOf = new Map<string, string>();
+  for (const [g, sl] of subs) for (const id of sl.positions.keys()) groupOf.set(id, g);
+  const links: [string, string][] = [];
+  for (const t of tables) {
+    for (const fk of t.foreignKeys) {
+      const a = groupOf.get(t.id), b = groupOf.get(fk.referencedTableId);
+      if (a !== undefined && b !== undefined && a !== b) links.push([t.id, fk.referencedTableId]);
+    }
+  }
+  if (links.length === 0) return base;
+
+  const cost = (order: string[]) => {
+    const pos = arrange(order.map((g) => subs.get(g)!));
+    return links.reduce((s, [a, b]) => {
+      const p = pos.get(a)!, q = pos.get(b)!;
+      return s + Math.hypot(p.x - q.x, p.y - q.y);
+    }, 0);
+  };
+  const order = [...base];
+  let best = cost(order);
+  for (let improved = true, pass = 0; improved && pass < 20; pass++) {
+    improved = false;
+    for (let i = 0; i < order.length; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        [order[i], order[j]] = [order[j], order[i]];
+        const c = cost(order);
+        if (c < best - 1e-6) { best = c; improved = true; }
+        else [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+  }
+  return order;
+}
+
+/** Arrange sub-layouts in a meta-grid with GROUP_GAP spacing, apply MARGIN */
+export function arrangeSubLayouts(subLayouts: SubLayout[]): Map<string, Pos> {
+  const result = new Map<string, Pos>();
+  if (subLayouts.length === 1) {
+    for (const [id, pos] of subLayouts[0].positions) {
+      result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
+    }
+    return result;
+  }
+
+  const metaCols = Math.ceil(Math.sqrt(subLayouts.length));
+  const metaRows = Math.ceil(subLayouts.length / metaCols);
+
+  const metaColW = new Array<number>(metaCols).fill(0);
+  const metaRowH = new Array<number>(metaRows).fill(0);
+  subLayouts.forEach((sl, i) => {
+    const mc = i % metaCols;
+    const mr = Math.floor(i / metaCols);
+    metaColW[mc] = Math.max(metaColW[mc], sl.width);
+    metaRowH[mr] = Math.max(metaRowH[mr], sl.height);
+  });
+
+  const metaX = new Array<number>(metaCols).fill(MARGIN);
+  for (let c = 1; c < metaCols; c++) {
+    metaX[c] = metaX[c - 1] + metaColW[c - 1] + GAP_X + GROUP_GAP;
+  }
+  const metaY = new Array<number>(metaRows).fill(MARGIN);
+  for (let r = 1; r < metaRows; r++) {
+    metaY[r] = metaY[r - 1] + metaRowH[r - 1] + GAP_Y + GROUP_GAP;
+  }
+
+  subLayouts.forEach((sl, i) => {
+    const mc = i % metaCols;
+    const mr = Math.floor(i / metaCols);
+    const ox = metaX[mc];
+    const oy = metaY[mr];
+    for (const [id, pos] of sl.positions) {
+      result.set(id, { x: pos.x + ox, y: pos.y + oy });
+    }
+  });
+
+  return result;
+}

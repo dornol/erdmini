@@ -4,12 +4,13 @@ import type { Memo, Table } from '$lib/types/erd';
 import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
 import { getFilteredColumnCount, getFilteredColumns } from './column-filter';
 import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
-import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
+import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, shelfPack, arrangeSubLayouts, orderGroupsByLinks, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
+import { hubLayout } from './layout-hub';
 import { layoutScore, measureLayout, segmentsIntersect, fkPairs } from './layout-score';
 
 /** A concrete algorithm. */
-export type BaseLayoutType = 'grid' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'radial-tree' | 'smart';
+export type BaseLayoutType = 'grid' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'radial-tree' | 'smart' | 'hub';
 /** 'auto' tries the candidates in AUTO_CANDIDATES and keeps the best-scoring one (see recommendLayout). */
 export type LayoutType = BaseLayoutType | 'auto';
 
@@ -121,93 +122,6 @@ function sortedGroupNames(groups: Map<string, Table[]>): string[] {
     if (a !== '' && b === '') return -1;
     return a.localeCompare(b);
   });
-}
-
-/**
- * Order the groups' sub-layouts for the meta-grid so groups sharing FKs sit
- * close together: starting from `base` order, swap pairs while that shortens
- * the total distance of cross-group FKs in the arranged result (measured on
- * the real block sizes via arrangeSubLayouts). Only strict improvements are
- * taken, so ties — and schemas without cross-group FKs — keep `base` order.
- */
-function orderGroupsByLinks(tables: Table[], base: string[], subs: Map<string, SubLayout>): string[] {
-  if (base.length <= 2) return base;
-  const groupOf = new Map<string, string>();
-  for (const [g, sl] of subs) for (const id of sl.positions.keys()) groupOf.set(id, g);
-  const links: [string, string][] = [];
-  for (const t of tables) {
-    for (const fk of t.foreignKeys) {
-      const a = groupOf.get(t.id), b = groupOf.get(fk.referencedTableId);
-      if (a !== undefined && b !== undefined && a !== b) links.push([t.id, fk.referencedTableId]);
-    }
-  }
-  if (links.length === 0) return base;
-
-  const cost = (order: string[]) => {
-    const pos = arrangeSubLayouts(order.map((g) => subs.get(g)!));
-    return links.reduce((s, [a, b]) => {
-      const p = pos.get(a)!, q = pos.get(b)!;
-      return s + Math.hypot(p.x - q.x, p.y - q.y);
-    }, 0);
-  };
-  const order = [...base];
-  let best = cost(order);
-  for (let improved = true, pass = 0; improved && pass < 20; pass++) {
-    improved = false;
-    for (let i = 0; i < order.length; i++) {
-      for (let j = i + 1; j < order.length; j++) {
-        [order[i], order[j]] = [order[j], order[i]];
-        const c = cost(order);
-        if (c < best - 1e-6) { best = c; improved = true; }
-        else [order[i], order[j]] = [order[j], order[i]];
-      }
-    }
-  }
-  return order;
-}
-
-/** Arrange sub-layouts in a meta-grid with GROUP_GAP spacing, apply MARGIN */
-function arrangeSubLayouts(subLayouts: SubLayout[]): Map<string, Pos> {
-  const result = new Map<string, Pos>();
-  if (subLayouts.length === 1) {
-    for (const [id, pos] of subLayouts[0].positions) {
-      result.set(id, { x: pos.x + MARGIN, y: pos.y + MARGIN });
-    }
-    return result;
-  }
-
-  const metaCols = Math.ceil(Math.sqrt(subLayouts.length));
-  const metaRows = Math.ceil(subLayouts.length / metaCols);
-
-  const metaColW = new Array<number>(metaCols).fill(0);
-  const metaRowH = new Array<number>(metaRows).fill(0);
-  subLayouts.forEach((sl, i) => {
-    const mc = i % metaCols;
-    const mr = Math.floor(i / metaCols);
-    metaColW[mc] = Math.max(metaColW[mc], sl.width);
-    metaRowH[mr] = Math.max(metaRowH[mr], sl.height);
-  });
-
-  const metaX = new Array<number>(metaCols).fill(MARGIN);
-  for (let c = 1; c < metaCols; c++) {
-    metaX[c] = metaX[c - 1] + metaColW[c - 1] + GAP_X + GROUP_GAP;
-  }
-  const metaY = new Array<number>(metaRows).fill(MARGIN);
-  for (let r = 1; r < metaRows; r++) {
-    metaY[r] = metaY[r - 1] + metaRowH[r - 1] + GAP_Y + GROUP_GAP;
-  }
-
-  subLayouts.forEach((sl, i) => {
-    const mc = i % metaCols;
-    const mr = Math.floor(i / metaCols);
-    const ox = metaX[mc];
-    const oy = metaY[mr];
-    for (const [id, pos] of sl.positions) {
-      result.set(id, { x: pos.x + ox, y: pos.y + oy });
-    }
-  });
-
-  return result;
 }
 
 /** Generic grouped layout: partition → run layoutFn per group → meta-grid */
@@ -1510,7 +1424,7 @@ export function computeLayout(
 }
 
 /** Layouts 'auto' chooses between when the tables have FKs (without FKs it uses grid). */
-export const AUTO_CANDIDATES: BaseLayoutType[] = ['hierarchical', 'hierarchical-lr', 'smart'];
+export const AUTO_CANDIDATES: BaseLayoutType[] = ['hierarchical', 'hierarchical-lr', 'smart', 'hub'];
 
 /**
  * Run every candidate layout and keep the most readable one by layoutScore
@@ -1565,8 +1479,18 @@ function layoutByType(
       return grouped
         ? withGroupClustering(tables, (g) => radialTreeLayoutSingle(g, sz))
         : radialTreeLayoutFlat(tables, sz);
+    case 'hub':
+      return grouped
+        ? withGroupClustering(tables, (g) => hubLayout(g, sz))
+        : offsetBy(hubLayout(tables, sz).positions, MARGIN);
     case 'smart':
       // Smart layout ignores groupByGroup
       return smartLayoutFlat(tables, sz);
   }
+}
+
+function offsetBy(positions: Map<string, Pos>, d: number): Map<string, Pos> {
+  const out = new Map<string, Pos>();
+  for (const [id, p] of positions) out.set(id, { x: Math.round(p.x + d), y: Math.round(p.y + d) });
+  return out;
 }
