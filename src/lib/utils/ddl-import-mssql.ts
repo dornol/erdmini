@@ -30,6 +30,8 @@ export interface MSSQLPreprocessResult {
   moneyCols: Map<string, Set<string>>;
   /** Types the cleanup rewrites for the parser, restored afterwards: uniqueidentifier, (max) lengths */
   restoredTypes: Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>;
+  /** Types imported as something else (xml → TEXT …) */
+  typeWarnings: string[];
 }
 
 /** Unwrap MSSQL default parens: DEFAULT ((0)) → DEFAULT 0, DEFAULT (getdate()) → DEFAULT getdate() */
@@ -250,6 +252,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
   const datetimeoffsetCols = new Map<string, Map<string, number | undefined>>();
   const moneyCols = new Map<string, Set<string>>();
   const restoredTypes = new Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>();
+  const typeWarnings: string[] = [];
 
   // Extract datetime2(N), DATETIMEOFFSET, MONEY/SMALLMONEY before cleanup destroys them
   // Scan each CREATE TABLE block
@@ -294,6 +297,14 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?uniqueidentifier\b/gi)) restore(colMatch[1], { type: 'UUID' });
     for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(nvarchar|varchar|varbinary)\]?\s*\(\s*max\s*\)/gi)) {
       restore(colMatch[1], { type: colMatch[2].toUpperCase() as ColumnType, length: 'MAX' });
+    }
+    // deprecated ntext / image: the same kind of type the ERD has
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?ntext\b/gi)) restore(colMatch[1], { type: 'NTEXT' });
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?image\b/gi)) restore(colMatch[1], { type: 'VARBINARY', length: 'MAX' });
+    // types with no ERD counterpart
+    const substitutes: Record<string, string> = { xml: 'TEXT', geography: 'TEXT', geometry: 'TEXT', hierarchyid: 'VARCHAR(900)', sql_variant: 'VARCHAR(8000)' };
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(xml|geography|geometry|hierarchyid|sql_variant)\b/gi)) {
+      typeWarnings.push(`Type: ${colMatch[2].toUpperCase()} → ${substitutes[colMatch[2].toLowerCase()]} (${tableName}.${colMatch[1]})`);
     }
 
     // money / smallmoney (must not match within identifier — \b ensures word boundary)
@@ -491,7 +502,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     }
   }
 
-  return { statements, tableComments, colComments, alterFKs, alterUQs, dt2Precisions, datetimeoffsetCols, moneyCols, restoredTypes };
+  return { statements, tableComments, colComments, alterFKs, alterUQs, dt2Precisions, datetimeoffsetCols, moneyCols, restoredTypes, typeWarnings };
 }
 
 export function cleanMSSQLStatement(sql: string): string {

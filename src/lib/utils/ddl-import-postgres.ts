@@ -38,6 +38,32 @@ const KNOWN = new Set([
   'inet', 'cidr', 'macaddr', 'macaddr8', 'tsvector', 'tsquery', 'oid',
 ]);
 
+const TABLE_ELEMENT = /^(constraint|primary|foreign|unique|check|exclude|like|key|index|period)$/i;
+
+/** Drop an unknown type's modifiers, e.g. geometry(Point, 4326) or vector(1536). */
+function dropModifiers(rest: string): string {
+  if (!/^\s*\(/.test(rest)) return rest;
+  const close = matchParen(rest, rest.indexOf('('));
+  return close === -1 ? rest : rest.slice(close + 1);
+}
+
+/**
+ * For the dialects parsed with the PostgreSQL grammar (Oracle, H2): a column
+ * type the importer does not know (XMLTYPE, ROWID, GEOMETRY, user-defined
+ * object types …) becomes `text` with a warning instead of failing its table.
+ */
+export function replaceUnknownColumnTypes(sql: string, warnings: string[], extraKnown: readonly string[] = []): string {
+  const known = new Set([...KNOWN, ...extraKnown]);
+  return rewriteColumnDefs(sql, (def, table) => {
+    const m = def.match(new RegExp(String.raw`^(\s*)(${ID})(\s+)((?:${ID}\s*\.\s*)?${ID})`));
+    if (!m || TABLE_ELEMENT.test(m[2])) return def;
+    const typeName = unquoteIdent(m[4].split('.').pop()!).toLowerCase();
+    if (known.has(typeName)) return def;
+    warnings.push(`Type: ${m[4].replace(/"/g, '')} → TEXT (${table}.${unquoteIdent(m[2])})`);
+    return m[1] + m[2] + m[3] + 'text' + dropModifiers(def.slice(m[0].length));
+  });
+}
+
 export interface PostgresPreprocessResult {
   sql: string;
   warnings: string[];
@@ -80,7 +106,7 @@ export function preprocessPostgres(sql: string): PostgresPreprocessResult {
 
   sql = rewriteColumnDefs(sql, (def, table) => {
     const m = def.match(new RegExp(String.raw`^(\s*)(${ID})(\s+)((?:${ID}\s*\.\s*)?${ID})`));
-    if (!m || /^(constraint|primary|foreign|unique|check|exclude|like)$/i.test(m[2])) return def;
+    if (!m || TABLE_ELEMENT.test(m[2])) return def;
     const col = unquoteIdent(m[2]);
     let rest = def.slice(m[0].length);
 
@@ -103,11 +129,7 @@ export function preprocessPostgres(sql: string): PostgresPreprocessResult {
     else if (domains.has(typeName)) type = domains.get(typeName)!;
     else if (!KNOWN.has(typeName) && !enums.has(typeName)) {
       type = 'text';
-      // drop the unknown type's modifiers, e.g. geometry(Point, 4326) or vector(1536)
-      if (/^\s*\(/.test(rest)) {
-        const close = matchParen(rest, rest.indexOf('('));
-        if (close !== -1) rest = rest.slice(close + 1);
-      }
+      rest = dropModifiers(rest);
       warnings.push(`Type: ${typeRef.replace(/"/g, '')} → TEXT (${table}.${col})`);
     }
     return m[1] + m[2] + m[3] + type + rest;

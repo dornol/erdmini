@@ -79,6 +79,12 @@ export function cleanOracleSyntax(sql: string): string {
   sql = sql.replace(/\bCLOB\b/gi, 'TEXT');
   // BLOB / LONG RAW: the PostgreSQL grammar used for Oracle knows BYTEA (normalized back to BLOB)
   sql = sql.replace(/(?<!["\w])LONG\s+RAW(?!["\w])/gi, 'BYTEA');
+  // LONG (legacy text), NCHAR, TIMESTAMP WITH LOCAL TIME ZONE and INTERVAL … TO …
+  // are not in the PostgreSQL grammar
+  sql = sql.replace(/(?<!["'\w])LONG(?!["'\w])/gi, 'TEXT');
+  sql = sql.replace(/(?<!["'\w])NCHAR(?=\s*\()/gi, 'CHAR');
+  sql = sql.replace(/\bTIMESTAMP(\s*\(\s*\d+\s*\))?\s+WITH\s+LOCAL\s+TIME\s+ZONE\b/gi, (_m, p: string | undefined) => 'TIMESTAMP' + (p?.replace(/\s/g, '') ?? ''));
+  sql = sql.replace(/\bINTERVAL\s+(?:DAY(?:\s*\(\s*\d+\s*\))?\s+TO\s+SECOND|YEAR(?:\s*\(\s*\d+\s*\))?\s+TO\s+MONTH)(?:\s*\(\s*\d+\s*\))?/gi, 'INTERVAL');
   sql = sql.replace(/(?<!["\w])BLOB(?!["\w])/gi, 'BYTEA');
   // BINARY_DOUBLE → DOUBLE PRECISION
   sql = sql.replace(/\bBINARY_DOUBLE\b/gi, 'DOUBLE PRECISION');
@@ -162,6 +168,7 @@ export function preprocessH2(sql: string): H2PreprocessResult {
   cleaned = cleaned.replace(/\s+NOCHECK\b/gi, '');
   // Large-object types, spelled out by H2 2.x; the PostgreSQL grammar used here knows BYTEA / TEXT
   cleaned = cleaned.replace(/(?<!["\w])(?:BINARY\s+LARGE\s+OBJECT|BLOB)(?!["\w])/gi, 'BYTEA');
+  cleaned = cleaned.replace(/(?<!["'\w])VARCHAR_IGNORECASE(?!["'\w])/gi, 'VARCHAR');
   cleaned = cleaned.replace(/(?<!["\w])(?:CHARACTER\s+LARGE\s+OBJECT|CLOB)(?!["\w])/gi, 'TEXT');
   // Remove IDENTITY keywords
   cleaned = cleaned.replace(/\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY(?:\s*\([^)]*\))?/gi, '');
@@ -170,4 +177,20 @@ export function preprocessH2(sql: string): H2PreprocessResult {
   cleaned = cleaned.replace(/,(\s*\n?\s*\))/g, '$1');
 
   return { cleanedSql: cleaned, tableComments, colComments, identityColumns };
+}
+
+/**
+ * H2 type spellings the PostgreSQL grammar rejects. Runs before the
+ * unknown-type fallback, so `NATIONAL CHARACTER VARYING` is not read as an
+ * unknown `NATIONAL` type.
+ */
+export function normalizeH2Types(sql: string): string {
+  const word = (re: string) => new RegExp(String.raw`(?<!["'\w])${re}(?!["'\w])`, 'gi');
+  return sql
+    .replace(word(String.raw`NATIONAL\s+(?:CHARACTER|CHAR)\s+VARYING|NVARCHAR|NVARCHAR2|VARCHAR_CASESENSITIVE`), 'VARCHAR')
+    .replace(word(String.raw`NATIONAL\s+(?:CHARACTER|CHAR)|NCHAR`), 'CHAR')
+    .replace(word(String.raw`BINARY\s+VARYING`), 'VARBINARY')
+    .replace(word(String.raw`INTERVAL\s+(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s+TO\s+(?:MONTH|HOUR|MINUTE|SECOND)(?:\s*\(\s*\d+\s*\))?)?`), 'INTERVAL')
+    // arrays keep their element type, as for PostgreSQL
+    .replace(/(\w|\))\s+ARRAY(?:\s*\[\s*\d*\s*\])?(?=[\s,)])/gi, '$1');
 }

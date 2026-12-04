@@ -4,7 +4,8 @@ import {
   applyRawConstraints, createTableBodies, extractRawConstraints, maskStrings, matchParen, splitTopLevel,
   rewriteColumnDefs, statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, stripPartitionClauses, unquoteIdent,
 } from './ddl-import-raw';
-import { preprocessPostgres } from './ddl-import-postgres';
+import { preprocessPostgres, replaceUnknownColumnTypes } from './ddl-import-postgres';
+import { stripUnsupportedClauses } from './ddl-import-compat';
 import type { Column, ColumnLength, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import { generateId } from '$lib/utils/common';
@@ -12,7 +13,7 @@ import { DEFAULT_MESSAGES, parseRefAction } from './ddl-import-types';
 import type { DDLImportMessages, ImportResult } from './ddl-import-types';
 import type { MSSQLAlterFK, MSSQLAlterUQ } from './ddl-import-mssql';
 import { preprocessMSSQL, cleanMSSQLStatement } from './ddl-import-mssql';
-import { preprocessOracle, preprocessH2 } from './ddl-import-oracle';
+import { preprocessOracle, preprocessH2, normalizeH2Types } from './ddl-import-oracle';
 import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
 
 // Re-export public types for external consumers
@@ -253,6 +254,9 @@ function extractDefaultValue(def: any): string | undefined {
     if (args && args.length > 0) {
       return `${funcName}(${args.map((a: any) => extractDefaultValue({ value: a }) ?? a.value ?? a).join(', ')})`;
     }
+    // SQL-standard niladic functions are written without parentheses
+    // (PostgreSQL and SQLite reject CURRENT_TIMESTAMP())
+    if (/^(?:current_timestamp|current_date|current_time|localtimestamp|localtime)$/i.test(funcName)) return funcName.toUpperCase();
     return `${funcName}()`;
   }
   if (typeof val.value === 'string') return val.value;
@@ -391,6 +395,7 @@ interface PreprocessedData {
   mssqlDatetimeoffsetCols: Map<string, Map<string, number | undefined>>;
   mssqlMoneyCols: Map<string, Set<string>>;
   mssqlRestoredTypes: Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>;
+  mssqlTypeWarnings: string[];
   preprocessedComments: { tableComments: Map<string, string>; colComments: Map<string, Map<string, string>> } | null;
   preprocessedIdentity: Map<string, Set<string>> | null;
 }
@@ -413,6 +418,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
     mssqlDatetimeoffsetCols: new Map(),
     mssqlMoneyCols: new Map(),
     mssqlRestoredTypes: new Map(),
+    mssqlTypeWarnings: [],
     preprocessedComments: null,
     preprocessedIdentity: null,
   };
@@ -429,6 +435,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
     preprocessed.mssqlDatetimeoffsetCols = result.datetimeoffsetCols;
     preprocessed.mssqlMoneyCols = result.moneyCols;
     preprocessed.mssqlRestoredTypes = result.restoredTypes;
+    preprocessed.mssqlTypeWarnings = result.typeWarnings;
     stmts = [];
     for (const stmtSql of result.statements) {
       const quoted = quoteReservedColumnNames(stripNamedColumnConstraintPrefixes(stmtSql), dialect);
@@ -640,7 +647,7 @@ function buildTableFromCreateStmt(
 
       let comment: string | undefined;
       if (def.comment?.value?.value) {
-        comment = def.comment.value.value;
+        comment = String(def.comment.value.value).replace(/''/g, "'");
       }
 
       if (isPK) primaryKeys.push(colName);
@@ -709,7 +716,7 @@ function buildTableFromCreateStmt(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const opt of stmt.table_options) {
       if (opt.keyword === 'comment' && opt.value) {
-        tableComment = opt.value.replace(/^'|'$/g, '');
+        tableComment = opt.value.replace(/^'|'$/g, '').replace(/''/g, "'");
       }
     }
   }
@@ -991,12 +998,15 @@ function rewriteComputedColumns(sql: string, dialect: Dialect, warnings: string[
     const gen = masked.match(/\s(?:generated\s+always\s+)?as\s*\(/i);
     if (!gen || /\bas\s+identity\b/i.test(masked)) return def;
     warnings.push(`Generated column ${table}.${unquoteIdent(name)} imported without its expression`);
-    if (dialect !== 'mssql' || !/^\s*\S+\s+as\s*\(/i.test(masked)) return def;
+    // a column with no declared type (`c AS (expr)`) becomes TEXT; the MySQL,
+    // PostgreSQL and SQLite grammars accept the expression after a type
+    const typeless = /^\s*(?:"[^"]*"|\S+)\s+as\s*\(/i.test(masked);
+    if (!typeless && dialect !== 'oracle' && dialect !== 'h2') return def;
     const open = gen.index! + gen[0].length - 1;
     const close = matchParen(masked, open);
     if (close === -1) return def;
-    const after = def.slice(close + 1).replace(/^\s*persisted\b/i, '');
-    return def.slice(0, gen.index!) + ' text' + after;
+    const after = def.slice(close + 1).replace(/^\s*(?:persisted|virtual|stored)\b/i, '');
+    return def.slice(0, gen.index!) + (typeless ? ' text' : '') + after;
   });
 }
 
@@ -1043,7 +1053,10 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     inherits = pg.inherits;
   }
   if (dialect === 'mysql' || dialect === 'mariadb') sql = stripPartitionClauses(sql);
+  sql = stripUnsupportedClauses(sql, dialect, rawConstraints, warnings);
   sql = rewriteComputedColumns(sql, dialect, warnings);
+  if (dialect === 'oracle') sql = replaceUnknownColumnTypes(sql, warnings, ['long', 'rowversion']);
+  if (dialect === 'h2') sql = replaceUnknownColumnTypes(normalizeH2Types(sql), warnings, ['varchar_ignorecase', 'identity', 'binary', 'tinyint', 'character', 'bool']);
 
   // Strip bracket identifiers (MSSQL preprocessor handles this separately)
   if (dialect !== 'mssql') {
@@ -1176,6 +1189,7 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     }
   }
 
+  warnings.push(...preprocessed.mssqlTypeWarnings);
   // Apply MSSQL uniqueidentifier / (max) — restore what the preprocessor rewrote for the parser
   for (const [tableName, colMap] of preprocessed.mssqlRestoredTypes) {
     const table = tables.find((t) => t.name === tableName);
