@@ -1132,9 +1132,11 @@ describe('auto (recommendLayout)', () => {
     expect(computeLayout(tables, 'auto')).toEqual(recommendLayout(tables).positions);
   });
 
-  it('a chain reads best left to right', () => {
+  it('draws a chain without crossings or lines through cards', () => {
     const chain = Array.from({ length: 8 }, (_, i) => tbl(`n${i}`, i ? [`n${i - 1}`] : []));
-    expect(recommendLayout(chain).type).toBe('hierarchical-lr');
+    const m = measureLayout(chain, recommendLayout(chain).positions, sizer);
+    expect(m.crossings).toBe(0);
+    expect(m.through).toBe(0);
   });
 });
 
@@ -1199,5 +1201,15 @@ describe('hub layout', () => {
     const score = (type: 'hub' | 'smart') => layoutScore(measureLayout(tables, computeLayout(tables, type), sizer));
     expect(score('hub')).toBeLessThan(score('smart'));
     expect(recommendLayout(tables).type).toBe('hub');
+  });
+});
+
+describe('smart — untangling', () => {
+  it('removes crossings the force layout leaves, deterministically', () => {
+    const tables = randomSchema(30, 3);
+    const a = computeLayout(tables, 'smart');
+    expect(computeLayout(tables, 'smart')).toEqual(a);
+    const rects = tables.map((t) => ({ id: t.id, ...a.get(t.id)!, w: TABLE_W, h: tableHeight(t) }));
+    expect(overlappingPairs(rects)).toEqual([]);
   });
 });

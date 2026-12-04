@@ -7,6 +7,7 @@ import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/
 import { GAP_X, GAP_Y, MARGIN, GROUP_GAP, packGrid, shelfPack, arrangeSubLayouts, orderGroupsByLinks, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
 import { hubLayout } from './layout-hub';
+import { untangle } from './layout-untangle';
 import { layoutScore, measureLayout, segmentsIntersect, fkPairs } from './layout-score';
 
 /** A concrete algorithm. */
@@ -1070,7 +1071,8 @@ function detSeed(i: number, salt: number): number {
  *  - Connected components          → each simulated separately, then shelf-packed
  *  - Hubs (high in-degree)         → fixed positions on a ring, pinned via forceX/Y
  *  - Rest                          → d3-force; bridges naturally settle between hubs
- *  - Post-process                  → push tables off non-incident edges, then bias leaves outward
+ *  - Post-process                  → push tables off non-incident edges, bias leaves outward,
+ *                                    then untangle crossings of the drawn lines (layout-untangle.ts)
  *
  * Deterministic: same input always produces the same layout (seeded init, no Math.random).
  */
@@ -1228,17 +1230,23 @@ function smartComponentLayout(connected: Table[], sz: TableSizer): SubLayout {
   // Second pass cleans up any new "table on edge" cases created by leaf moves.
   pushTablesOffEdges(nodes, edgePairs, SMART.push2);
 
+  // Finally swap / move tables to undo crossings of the lines as drawn.
+  const untangled = untangle(
+    connected,
+    new Map(nodes.map((nd) => [nd.id, { x: (nd.x ?? 0) - nd.w / 2, y: (nd.y ?? 0) - nd.h / 2 }])),
+    sz,
+  );
+
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const nd of nodes) {
-    minX = Math.min(minX, (nd.x ?? 0) - nd.w / 2);
-    minY = Math.min(minY, (nd.y ?? 0) - nd.h / 2);
-    maxX = Math.max(maxX, (nd.x ?? 0) + nd.w / 2);
-    maxY = Math.max(maxY, (nd.y ?? 0) + nd.h / 2);
+    const p = untangled.get(nd.id)!;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + nd.w);
+    maxY = Math.max(maxY, p.y + nd.h);
   }
   const positions = new Map<string, Pos>();
-  for (const nd of nodes) {
-    positions.set(nd.id, { x: (nd.x ?? 0) - nd.w / 2 - minX, y: (nd.y ?? 0) - nd.h / 2 - minY });
-  }
+  for (const [id, p] of untangled) positions.set(id, { x: p.x - minX, y: p.y - minY });
   return { positions, width: maxX - minX, height: maxY - minY };
 }
 
