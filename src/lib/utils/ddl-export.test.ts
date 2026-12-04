@@ -297,7 +297,8 @@ describe('exportDDL — Common features', () => {
       }),
     ]);
     const ddl = exportDDL(schema, 'mysql');
-    expect(ddl).toContain('CHECK (age >= 0)');
+    // column references are quoted like the column itself
+    expect(ddl).toContain('CHECK (`age` >= 0)');
   });
 
   it('generates DEFAULT value', () => {
@@ -668,8 +669,8 @@ describe('exportDDL — Schema namespace', () => {
     const schema = makeSchema([table]);
     const ddl = exportDDL(schema, 'mysql');
     expect(ddl).toContain('CREATE TABLE `auth`.`users`');
-    // MySQL does not emit CREATE SCHEMA
-    expect(ddl).not.toContain('CREATE SCHEMA');
+    // in MySQL a schema is a database, which must exist before the table
+    expect(ddl).toContain('CREATE SCHEMA IF NOT EXISTS `auth`;');
   });
 
   it('generates no schema prefix when table.schema is undefined', () => {

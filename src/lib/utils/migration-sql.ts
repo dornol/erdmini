@@ -1,9 +1,10 @@
 import type { Column, Dialect, Table } from '$lib/types/erd';
 import type { SchemaDiff, TableDiff, ColumnDiff } from '$lib/utils/schema-diff';
 import {
-  q, kw, getIndent, columnTypeSql, referentialActionsSql, onUpdateSql, qualifiedTableName, createTableSql,
+  q, kw, getIndent, columnTypeSql, referentialActionsSql, onUpdateSql, qualifiedTableName, createTableSql, defaultSql,
   type DDLExportOptions, DEFAULT_DDL_OPTIONS, getDefaultQuoteStyle,
 } from '$lib/utils/ddl-export';
+import { defaultValueSql } from '$lib/utils/ddl-export-expr';
 
 export function generateMigrationSQL(
   diff: SchemaDiff,
@@ -356,17 +357,14 @@ function columnDefInline(col: Column, dialect: Dialect, opts: DDLExportOptions, 
   if (col.autoIncrement && dialect === 'oracle') {
     parts.push(kw('GENERATED ALWAYS AS IDENTITY', up));
   }
+  const def = defaultSql(col, dialect, up);
+  // Oracle wants DEFAULT before the NOT NULL constraint
+  if (def && dialect === 'oracle') parts.push(def);
   if (!col.nullable) parts.push(kw('NOT NULL', up));
   if (col.autoIncrement && (dialect === 'mysql' || dialect === 'mariadb' || dialect === 'h2')) {
     parts.push(kw('AUTO_INCREMENT', up));
   }
-  if (col.defaultValue !== undefined && col.defaultValue !== '') {
-    if (dialect === 'mssql') {
-      parts.push(`${kw('DEFAULT', up)} (${col.defaultValue})`);
-    } else {
-      parts.push(`${kw('DEFAULT', up)} ${col.defaultValue}`);
-    }
-  }
+  if (def && dialect !== 'oracle') parts.push(def);
   const onUpdate = onUpdateSql(col, dialect, up);
   if (onUpdate) parts.push(onUpdate);
 
@@ -414,6 +412,7 @@ function alterColumnSql(
   const typeChanged = prev.type !== curr.type || (prev.length ?? '') !== (curr.length ?? '') || (prev.scale ?? null) !== (curr.scale ?? null);
   const nullableChanged = prev.nullable !== curr.nullable;
   const defaultChanged = (prev.defaultValue ?? '') !== (curr.defaultValue ?? '');
+  const newDefault = defaultValueSql(curr, dialect);
   // ON UPDATE exists only in MySQL / MariaDB, where MODIFY COLUMN rewrites it
   const onUpdateChanged = (dialect === 'mysql' || dialect === 'mariadb') && (prev.onUpdate ?? '') !== (curr.onUpdate ?? '');
 
@@ -436,8 +435,8 @@ function alterColumnSql(
       }
     }
     if (defaultChanged) {
-      if (curr.defaultValue !== undefined && curr.defaultValue !== '') {
-        results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('ALTER COLUMN', up)} ${colName} ${kw('SET DEFAULT', up)} ${curr.defaultValue};`);
+      if (newDefault !== undefined) {
+        results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('ALTER COLUMN', up)} ${colName} ${kw('SET DEFAULT', up)} ${newDefault};`);
       } else {
         results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('ALTER COLUMN', up)} ${colName} ${kw('DROP DEFAULT', up)};`);
       }
@@ -446,8 +445,8 @@ function alterColumnSql(
     const typePart = columnTypeSql(curr, dialect, up, tableName);
     const nullPart = nullableChanged ? (curr.nullable ? ` ${kw('NULL', up)}` : ` ${kw('NOT NULL', up)}`) : '';
     const defPart = defaultChanged
-      ? (curr.defaultValue !== undefined && curr.defaultValue !== ''
-        ? ` ${kw('DEFAULT', up)} ${curr.defaultValue}`
+      ? (newDefault !== undefined
+        ? ` ${kw('DEFAULT', up)} ${newDefault}`
         : ` ${kw('DEFAULT', up)} ${kw('NULL', up)}`)
       : '';
     results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('MODIFY', up)} (${colName} ${typePart}${defPart}${nullPart});`);
@@ -456,8 +455,8 @@ function alterColumnSql(
     const nullPart = curr.nullable ? ` ${kw('NULL', up)}` : ` ${kw('NOT NULL', up)}`;
     results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('ALTER COLUMN', up)} ${colName} ${typePart}${nullPart};`);
     if (defaultChanged) {
-      if (curr.defaultValue !== undefined && curr.defaultValue !== '') {
-        results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('ADD', up)} ${kw('DEFAULT', up)} (${curr.defaultValue}) ${kw('FOR', up)} ${colName};`);
+      if (newDefault !== undefined) {
+        results.push(`${kw('ALTER TABLE', up)} ${tableQ} ${kw('ADD', up)} ${kw('DEFAULT', up)} ${newDefault.startsWith('(') ? newDefault : `(${newDefault})`} ${kw('FOR', up)} ${colName};`);
       }
     }
   } else if (dialect === 'h2') {

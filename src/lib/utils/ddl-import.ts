@@ -6,6 +6,7 @@ import {
 } from './ddl-import-raw';
 import { preprocessPostgres, replaceUnknownColumnTypes } from './ddl-import-postgres';
 import { stripUnsupportedClauses } from './ddl-import-compat';
+import { isJsonValidCheck, stripPostgresCasts } from './ddl-export-expr';
 import type { Column, ColumnLength, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES } from '$lib/types/erd';
 import { generateId } from '$lib/utils/common';
@@ -1241,6 +1242,13 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     for (const column of table.columns) {
       column.name = identifiers.restoreName(column.name);
       if (column.check) column.check = identifiers.restoreSql(column.check);
+      // PostgreSQL casts in a CHECK ((amount >= (0)::numeric)) only PostgreSQL reads
+      if (column.check && dialect === 'postgresql') column.check = stripOuterParens(stripPostgresCasts(column.check));
+      // MariaDB's JSON alias adds CHECK (json_valid(col)): the type already says it
+      if (column.check && (dialect === 'mysql' || dialect === 'mariadb') && isJsonValidCheck(column.check)) {
+        delete column.check;
+        if (column.type === 'TEXT') column.type = 'JSON';
+      }
       if (column.defaultValue) column.defaultValue = identifiers.restoreSql(column.defaultValue);
     }
     for (const key of [...table.uniqueKeys, ...table.indexes]) {

@@ -91,7 +91,10 @@ describe('generateMigrationSQL', () => {
       })];
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
       expect(sql).toContain('NOT NULL');
-      expect(sql).toContain('DEFAULT true');
+      expect(sql).toContain('DEFAULT TRUE');
+      // SQL Server has no TRUE; Oracle wants DEFAULT before NOT NULL
+      expect(generateMigrationSQL(diff, 'mssql', opts, [currTable])).toContain('NOT NULL DEFAULT (1)');
+      expect(generateMigrationSQL(diff, 'oracle', opts, [currTable])).toMatch(/DEFAULT 1 NOT NULL/);
     });
 
     it('adds column with MSSQL DEFAULT wrapping', () => {

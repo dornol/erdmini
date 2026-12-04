@@ -199,7 +199,7 @@ describe('foreign key actions', () => {
 
   it('other dialects keep RESTRICT', () => {
     for (const d of ['postgresql', 'mysql', 'mariadb', 'sqlite', 'h2'] as Dialect[]) {
-      expect(exportDDL(schemaWith('RESTRICT', 'RESTRICT'), d), d).toContain('ON DELETE RESTRICT ON UPDATE RESTRICT;');
+      expect(exportDDL(schemaWith('RESTRICT', 'RESTRICT'), d), d).toContain('ON DELETE RESTRICT ON UPDATE RESTRICT');
     }
   });
 });

@@ -1,5 +1,6 @@
 import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
 import { isMaxLength, withoutMaxLength } from './column-length';
+import { checkSql, defaultValueSql, isJsonValidCheck } from './ddl-export-expr';
 
 export interface DDLExportOptions {
   indent: '2spaces' | '4spaces' | 'tab';
@@ -53,6 +54,124 @@ export function referentialActionsSql(fk: Pick<ForeignKey, 'onDelete' | 'onUpdat
     return fk.onDelete === 'CASCADE' || fk.onDelete === 'SET NULL' ? ` ${kw('ON DELETE', upper)} ${kw(fk.onDelete, upper)}` : '';
   }
   return ` ${kw('ON DELETE', upper)} ${kw(action(fk.onDelete), upper)} ${kw('ON UPDATE', upper)} ${kw(action(fk.onUpdate), upper)}`;
+}
+
+/** `DEFAULT …` for a column, translated for the dialect (SQL Server keeps its parentheses). */
+export function defaultSql(col: Column, dialect: Dialect, upper: boolean): string | undefined {
+  const value = defaultValueSql(col, dialect);
+  if (value === undefined) return undefined;
+  return dialect === 'mssql' && !value.startsWith('(') ? `${kw('DEFAULT', upper)} (${value})` : `${kw('DEFAULT', upper)} ${value}`;
+}
+
+/**
+ * Unbounded text and binary columns (TEXT, CLOB, NVARCHAR(MAX), BLOB) cannot be
+ * key columns in MySQL / MariaDB / SQL Server / Oracle / H2; a PK, UNIQUE,
+ * index or FK column of that kind is written as a 255-wide string instead.
+ */
+function keyableColumn(col: Column, dialect: Dialect): Column {
+  if (dialect === 'postgresql' || dialect === 'sqlite') return col;
+  if (col.type === 'TEXT') return { ...col, type: 'VARCHAR', length: 255 };
+  if (col.type === 'NTEXT') return { ...col, type: 'NVARCHAR', length: 255 };
+  if (col.type === 'BLOB') return { ...col, type: 'VARBINARY', length: 255 };
+  if (isMaxLength(col)) return { ...col, length: 255 };
+  return col;
+}
+
+interface ExportPlan {
+  /** Identity columns on DECIMAL(p,0) (Oracle NUMBER), and the FK columns referencing them, written as integers. */
+  integerColumns: Map<string, 'INT' | 'BIGINT'>;
+  /** SQL Server: referential actions dropped to NO ACTION, by FK id. */
+  downgraded: Map<string, { onDelete?: ReferentialAction; onUpdate?: ReferentialAction }>;
+}
+const plans = new WeakMap<Table[], Map<Dialect, ExportPlan>>();
+
+/** Decisions that span tables, computed once per export. */
+function exportPlan(allTables: Table[], dialect: Dialect): ExportPlan {
+  let byDialect = plans.get(allTables);
+  if (!byDialect) plans.set(allTables, (byDialect = new Map()));
+  let plan = byDialect.get(dialect);
+  if (!plan) byDialect.set(dialect, (plan = { integerColumns: integerColumns(allTables, dialect), downgraded: cascadeConflicts(allTables, dialect) }));
+  return plan;
+}
+
+/**
+ * Only SQL Server and Oracle number a DECIMAL(p,0) column themselves: MySQL's
+ * AUTO_INCREMENT, PostgreSQL's SERIAL and SQLite's AUTOINCREMENT want an
+ * integer, and a PostgreSQL FK between NUMERIC and INTEGER cannot be built.
+ */
+function integerColumns(allTables: Table[], dialect: Dialect): Map<string, 'INT' | 'BIGINT'> {
+  const result = new Map<string, 'INT' | 'BIGINT'>();
+  if (dialect === 'mssql' || dialect === 'oracle') return result;
+  for (const t of allTables) {
+    for (const c of t.columns) {
+      if (c.autoIncrement && (c.type === 'DECIMAL' || c.type === 'NUMERIC') && !c.scale) {
+        result.set(c.id, typeof c.length === 'number' && c.length <= 9 ? 'INT' : 'BIGINT');
+      }
+    }
+  }
+  if (result.size === 0) return result;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const t of allTables) {
+      for (const fk of t.foreignKeys) {
+        fk.referencedColumnIds.forEach((refId, i) => {
+          const type = result.get(refId);
+          const own = fk.columnIds[i];
+          if (type && own && result.get(own) !== type && !result.has(own)) { result.set(own, type); changed = true; }
+        });
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * SQL Server refuses a cascading action (CASCADE, SET NULL) that would close a
+ * cycle — a self-reference included — or give a table two cascade paths from
+ * the same ancestor. Those keep NO ACTION, with a note in the script.
+ */
+function cascadeConflicts(allTables: Table[], dialect: Dialect): ExportPlan['downgraded'] {
+  const result: ExportPlan['downgraded'] = new Map();
+  if (dialect !== 'mssql') return result;
+  for (const kind of ['onDelete', 'onUpdate'] as const) {
+    const down = new Map<string, Set<string>>();
+    const up = new Map<string, Set<string>>();
+    const walk = (graph: Map<string, Set<string>>, from: string) => {
+      const seen = new Set<string>([from]);
+      const stack = [from];
+      while (stack.length) for (const n of graph.get(stack.pop()!) ?? []) if (!seen.has(n)) { seen.add(n); stack.push(n); }
+      return seen;
+    };
+    for (const t of allTables) {
+      for (const fk of t.foreignKeys) {
+        const action = fk[kind];
+        if (action !== 'CASCADE' && action !== 'SET NULL') continue;
+        const parent = fk.referencedTableId, child = t.id;
+        const ancestors = walk(up, parent);
+        const descendants = walk(down, child);
+        const conflict = ancestors.has(child) || [...ancestors].some((a) => [...walk(down, a)].some((d) => descendants.has(d)));
+        if (conflict) {
+          result.set(fk.id, { ...result.get(fk.id), [kind]: action });
+          continue;
+        }
+        if (!down.has(parent)) down.set(parent, new Set());
+        down.get(parent)!.add(child);
+        if (!up.has(child)) up.set(child, new Set());
+        up.get(child)!.add(parent);
+      }
+    }
+  }
+  return result;
+}
+
+function keyColumnIds(table: Table, allTables: Table[]): Set<string> {
+  const ids = new Set<string>();
+  for (const c of table.columns) if (c.primaryKey || c.unique) ids.add(c.id);
+  for (const uk of table.uniqueKeys ?? []) uk.columnIds.forEach((id) => ids.add(id));
+  for (const ix of table.indexes ?? []) ix.columnIds.forEach((id) => ids.add(id));
+  for (const fk of table.foreignKeys) fk.columnIds.forEach((id) => ids.add(id));
+  for (const other of allTables) for (const fk of other.foreignKeys) if (fk.referencedTableId === table.id) fk.referencedColumnIds.forEach((id) => ids.add(id));
+  return ids;
 }
 
 /** `ON UPDATE …` for a column: only MySQL and MariaDB have it (elsewhere it takes a trigger). */
@@ -120,6 +239,7 @@ export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tab
     if (col.type === 'JSONB') return kw('JSONB', upper);
     if (col.type === 'DECIMAL' || col.type === 'NUMERIC') return `${kw('NUMERIC', upper)}${decimalLen || '(10,2)'}`;
     if (col.type === 'REAL') return kw('REAL', upper);
+    if (col.type === 'DOUBLE') return kw('DOUBLE PRECISION', upper);
     if (col.type === 'TINYINT' || col.type === 'MEDIUMINT') return kw('INTEGER', upper);
     if (col.type === 'BIT') return kw('BOOLEAN', upper);
     if (col.type === 'TIME') return col.length != null ? `${kw('TIME', upper)}(${col.length})` : kw('TIME', upper);
@@ -213,7 +333,20 @@ export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tab
   return kw(col.type, upper);
 }
 
-export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions, domains?: ColumnDomain[], tableName?: string): string {
+/**
+ * The CHECK of a column as the dialect accepts it, or undefined when there is
+ * none to write. `inline` is false when it names other columns too, which
+ * Oracle refuses in a column constraint: it then goes at table level.
+ */
+export function columnCheck(col: Column, table: Table | undefined, dialect: Dialect, qs: DDLExportOptions['quoteStyle']): { sql: string; inline: boolean } | undefined {
+  if (!col.check?.trim()) return undefined;
+  if (isJsonValidCheck(col.check) && dialect !== 'mysql' && dialect !== 'mariadb') return undefined;
+  if (!table) return { sql: col.check, inline: true };
+  const { sql, columns } = checkSql(col.check, table, dialect, qs === 'none' ? null : (n) => q(n, qs));
+  return { sql, inline: columns.every((c) => c.id === col.id) };
+}
+
+export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions, domains?: ColumnDomain[], tableName?: string, table?: Table): string {
   const ind = getIndent(opts.indent);
   const qs = opts.quoteStyle;
   const up = opts.upperCaseKeywords;
@@ -230,6 +363,10 @@ export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions,
     parts.push(kw('GENERATED ALWAYS AS IDENTITY', up));
   }
 
+  const defaultClause = defaultSql(col, dialect, up);
+  // Oracle wants DEFAULT before the NOT NULL constraint
+  if (dialect === 'oracle' && defaultClause) parts.push(defaultClause);
+
   if (!col.nullable) parts.push(kw('NOT NULL', up));
 
   if (col.autoIncrement && (dialect === 'mysql' || dialect === 'mariadb' || dialect === 'h2')) {
@@ -242,18 +379,13 @@ export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions,
     parts.push(kw('PRIMARY KEY AUTOINCREMENT', up));
   }
 
-  if (col.defaultValue !== undefined && col.defaultValue !== '') {
-    if (dialect === 'mssql') {
-      parts.push(`${kw('DEFAULT', up)} (${col.defaultValue})`);
-    } else {
-      parts.push(`${kw('DEFAULT', up)} ${col.defaultValue}`);
-    }
-  }
+  if (dialect !== 'oracle' && defaultClause) parts.push(defaultClause);
   const onUpdate = onUpdateSql(col, dialect, up);
   if (onUpdate) parts.push(onUpdate);
 
-  if (col.check) {
-    parts.push(`${kw('CHECK', up)} (${col.check})`);
+  const check = columnCheck(col, table, dialect, qs);
+  if (check?.inline) {
+    parts.push(`${kw('CHECK', up)} (${check.sql})`);
   }
 
   if (opts.includeComments && col.comment && (dialect === 'mysql' || dialect === 'mariadb')) {
@@ -271,22 +403,38 @@ export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions,
   return parts.join(' ');
 }
 
+/**
+ * Another database's default schema (PostgreSQL public, H2 PUBLIC, SQL Server
+ * dbo, SQLite main), which the target dialect does not have: `public.t`
+ * exported to MySQL or Oracle would name a database or user that does not
+ * exist, so it is written unqualified. The target's own default stays.
+ */
+export function isForeignDefaultSchema(schema: string | undefined, dialect: Dialect): boolean {
+  if (!schema || !/^(?:public|dbo|main)$/i.test(schema)) return false;
+  const own = ({ postgresql: 'public', mssql: 'dbo', h2: 'PUBLIC' } as Partial<Record<Dialect, string>>)[dialect];
+  return schema !== own;
+}
+
 export function qualifiedTableName(table: Table, dialect: Dialect, qs: DDLExportOptions['quoteStyle']): string {
-  if (table.schema && dialect !== 'sqlite') {
+  if (table.schema && dialect !== 'sqlite' && !isForeignDefaultSchema(table.schema, dialect)) {
     return `${q(table.schema, qs)}.${q(table.name, qs)}`;
   }
   return q(table.name, qs);
 }
 
-export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOptions, domains?: ColumnDomain[]): string {
+export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOptions, domains?: ColumnDomain[], allTables: Table[] = [table]): string {
   const ind = getIndent(opts.indent);
   const qs = opts.quoteStyle;
   const up = opts.upperCaseKeywords;
   const lines: string[] = [];
   const tq = qualifiedTableName(table, dialect, qs);
 
+  const keyed = keyColumnIds(table, allTables);
+  const { integerColumns } = exportPlan(allTables, dialect);
   for (const col of table.columns) {
-    lines.push(columnSql(col, dialect, opts, domains, table.name));
+    const intType = integerColumns.get(col.id);
+    const written = intType ? { ...col, type: intType, length: undefined, scale: undefined } : keyed.has(col.id) ? keyableColumn(col, dialect) : col;
+    lines.push(columnSql(written, dialect, opts, domains, table.name, table));
   }
 
   // SQLite: auto-increment PK is inline, skip from table-level PK clause
@@ -316,6 +464,20 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
       } else {
         lines.push(`${ind}${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
       }
+    }
+  }
+
+  // CHECKs that name other columns than their own are table constraints
+  for (const col of table.columns) {
+    const check = columnCheck(col, table, dialect, qs);
+    if (check && !check.inline) lines.push(`${ind}${kw('CHECK', up)} (${check.sql})`);
+  }
+
+  // SQLite has no ALTER TABLE … ADD CONSTRAINT: foreign keys go inside CREATE TABLE
+  if (dialect === 'sqlite' && opts.includeForeignKeys) {
+    for (const fk of table.foreignKeys) {
+      const fkSql = foreignKeyClause(table, fk, dialect, allTables, opts);
+      if (fkSql) lines.push(`${ind}${kw('CONSTRAINT', up)} ${q(fkSql.name, qs)} ${fkSql.body}`);
     }
   }
 
@@ -371,35 +533,54 @@ function mssqlComments(table: Table): string[] {
   return stmts;
 }
 
+/**
+ * Name and `FOREIGN KEY (…) REFERENCES … ON …` text of a foreign key. A table
+ * in a named schema referencing one in the default schema names that schema
+ * where an unqualified name would be looked up beside the child (H2: PUBLIC).
+ */
+export function foreignKeyClause(table: Table, fk: ForeignKey, dialect: Dialect, allTables: Table[], opts: DDLExportOptions): { name: string; body: string; note?: string } | undefined {
+  const qs = opts.quoteStyle;
+  const up = opts.upperCaseKeywords;
+  const refTable = allTables.find((t) => t.id === fk.referencedTableId);
+  if (!refTable) return undefined;
+  const srcCols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id));
+  const refCols = fk.referencedColumnIds.map((id) => refTable.columns.find((c) => c.id === id));
+  if (srcCols.some((c) => !c) || refCols.some((c) => !c)) return undefined;
+  const name = `fk_${table.name}_${srcCols.map((c) => c!.name).join('_')}`;
+  const refName = dialect === 'h2' && table.schema && table.schema !== 'PUBLIC' && !isForeignDefaultSchema(table.schema, dialect) && (!refTable.schema || isForeignDefaultSchema(refTable.schema, dialect))
+    ? `${q('PUBLIC', qs)}.${q(refTable.name, qs)}`
+    : qualifiedTableName(refTable, dialect, qs);
+  const dropped = exportPlan(allTables, dialect).downgraded.get(fk.id);
+  const actions = dropped ? { onDelete: dropped.onDelete ? 'NO ACTION' as const : fk.onDelete, onUpdate: dropped.onUpdate ? 'NO ACTION' as const : fk.onUpdate } : fk;
+  const body = `${kw('FOREIGN KEY', up)} (${srcCols.map((c) => q(c!.name, qs)).join(', ')}) ${kw('REFERENCES', up)} ${refName} (${refCols.map((c) => q(c!.name, qs)).join(', ')})${referentialActionsSql(actions, dialect, up)}`;
+  const note = dropped
+    ? `-- ${[dropped.onDelete && `ON DELETE ${dropped.onDelete}`, dropped.onUpdate && `ON UPDATE ${dropped.onUpdate}`].filter(Boolean).join(', ')} written as NO ACTION: SQL Server refuses cycles and multiple cascade paths`
+    : undefined;
+  return { name, body, note };
+}
+
 export function alterTableFkSql(
   table: Table,
   dialect: Dialect,
   allTables: Table[],
   opts: DDLExportOptions,
 ): string[] {
+  // SQLite: foreign keys are written inside CREATE TABLE
+  if (dialect === 'sqlite') return [];
   const qs = opts.quoteStyle;
   const up = opts.upperCaseKeywords;
   const ind = getIndent(opts.indent);
   const result: string[] = [];
   for (const fk of table.foreignKeys) {
-    const refTable = allTables.find((t) => t.id === fk.referencedTableId);
-    if (!refTable) continue;
-
-    const srcCols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id));
-    const refCols = fk.referencedColumnIds.map((id) => refTable.columns.find((c) => c.id === id));
-    if (srcCols.some((c) => !c) || refCols.some((c) => !c)) continue;
-
-    const constraintName = `fk_${table.name}_${srcCols.map((c) => c!.name).join('_')}`;
-    const tq = qualifiedTableName(table, dialect, qs);
-    const srcColSql = srcCols.map((c) => q(c!.name, qs)).join(', ');
-    const refColSql = refCols.map((c) => q(c!.name, qs)).join(', ');
-    const actions = referentialActionsSql(fk, dialect, up);
-    const sql =
-      `${kw('ALTER TABLE', up)} ${tq}\n` +
-      `${ind}${kw('ADD CONSTRAINT', up)} ${q(constraintName, qs)}\n` +
-      `${ind}${kw('FOREIGN KEY', up)} (${srcColSql}) ${kw('REFERENCES', up)} ${qualifiedTableName(refTable, dialect, qs)} (${refColSql})` +
-      (actions ? `\n${ind}${actions.trimStart()};` : ';');
-    result.push(sql);
+    const clause = foreignKeyClause(table, fk, dialect, allTables, opts);
+    if (!clause) continue;
+    const [refs, actions] = clause.body.split(/(?= ON DELETE| on delete)/);
+    result.push(
+      (clause.note ? `${clause.note}\n` : '') +
+      `${kw('ALTER TABLE', up)} ${qualifiedTableName(table, dialect, qs)}\n` +
+      `${ind}${kw('ADD CONSTRAINT', up)} ${q(clause.name, qs)}\n` +
+      `${ind}${refs}` + (actions ? `\n${ind}${actions.trimStart()};` : ';'),
+    );
   }
   return result;
 }
@@ -416,16 +597,26 @@ export function exportDDL(schema: ERDSchema, dialect: Dialect, options?: Partial
 
   const domains = schema.domains ?? [];
 
-  // CREATE SCHEMA statements (PostgreSQL/MSSQL/H2 only — not SQLite/Oracle)
-  if (dialect === 'postgresql' || dialect === 'mssql' || dialect === 'h2') {
-    const schemaNames = [...new Set(schema.tables.map((t) => t.schema).filter(Boolean))] as string[];
+  // CREATE SCHEMA statements (not SQLite, which has none, nor Oracle, where a schema is a user)
+  if (dialect === 'postgresql' || dialect === 'mssql' || dialect === 'h2' || dialect === 'mysql' || dialect === 'mariadb') {
+    const schemaNames = [...new Set(schema.tables.map((t) => t.schema).filter((sn) => sn && !isForeignDefaultSchema(sn, dialect)))] as string[];
     for (const sn of schemaNames) {
-      if (dialect === 'postgresql' && sn === 'public') continue;
-      if (dialect === 'postgresql' || dialect === 'h2') {
+      if ((dialect === 'postgresql' && sn === 'public') || (dialect === 'mssql' && sn === 'dbo') || (dialect === 'h2' && sn === 'PUBLIC')) continue;
+      if (dialect !== 'mssql') {
         sections.push(`${kw('CREATE SCHEMA IF NOT EXISTS', up)} ${q(sn, qs)};`);
       } else {
         sections.push(`IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '${sn}') EXEC('CREATE SCHEMA ${sn}');`);
       }
+    }
+  }
+
+  // MySQL resolves an unqualified referenced table in the referencing table's schema
+  if ((dialect === 'mysql' || dialect === 'mariadb') && opts.includeForeignKeys) {
+    const byId = new Map(schema.tables.map((t) => [t.id, t]));
+    const named = (t: Table) => !!t.schema && !isForeignDefaultSchema(t.schema, dialect);
+    const crossing = schema.tables.some((t) => named(t) && t.foreignKeys.some((fk) => { const r = byId.get(fk.referencedTableId); return r && !named(r); }));
+    if (crossing) {
+      sections.unshift('-- NOTE: tables in a schema reference tables without one. MySQL looks those up in the referencing\n-- table\'s schema: give the unqualified tables their database name before running this script.');
     }
   }
 
@@ -444,7 +635,7 @@ export function exportDDL(schema: ERDSchema, dialect: Dialect, options?: Partial
 
   // CREATE TABLE statements
   for (const table of schema.tables) {
-    sections.push(createTableSql(table, dialect, opts, domains));
+    sections.push(createTableSql(table, dialect, opts, domains, schema.tables));
   }
 
   // COMMENT ON statements (PostgreSQL, Oracle, H2)
@@ -482,6 +673,20 @@ export function exportDDL(schema: ERDSchema, dialect: Dialect, options?: Partial
   // ALTER TABLE FK statements
   if (opts.includeForeignKeys) {
     const fkStatements: string[] = [];
+    // Oracle: the owner of the child table needs REFERENCES on a parent in another schema
+    if (dialect === 'oracle') {
+      const grants = new Set<string>();
+      for (const table of schema.tables) {
+        if (!table.schema) continue;
+        for (const fk of table.foreignKeys) {
+          const ref = schema.tables.find((t) => t.id === fk.referencedTableId);
+          if (ref && ref.schema !== table.schema) {
+            grants.add(`${kw('GRANT REFERENCES ON', up)} ${qualifiedTableName(ref, dialect, qs)} ${kw('TO', up)} ${q(table.schema, qs)};`);
+          }
+        }
+      }
+      fkStatements.push(...grants);
+    }
     for (const table of schema.tables) {
       fkStatements.push(...alterTableFkSql(table, dialect, schema.tables, opts));
     }
