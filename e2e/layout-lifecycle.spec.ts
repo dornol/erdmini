@@ -35,7 +35,7 @@ test('with some tables selected, auto layout arranges only the selection and kee
   await importSchema(page, model); await expect.poll(async () => (await savedSchema(page))?.tables.length).toBe(3);
   const rows = page.locator('.table-item'); await rows.nth(0).click(); await rows.nth(1).click({ modifiers: ['ControlOrMeta'] }); // a, b (creation order)
   await page.locator('.canvas-bottom-bar button[title*="Auto Layout"]').click();
-  await expect(page.getByText('Arranges only the 2 selected tables')).toBeVisible();
+  await expect(page.getByText('Only 2 selected')).toBeVisible();
   await page.getByRole('menuitem', { name: 'Grid', exact: true }).click();
   await expect.poll(async () => (await savedSchema(page))!.tables.find(t => t.id === 'b')!.position).not.toEqual({ x: 1500, y: 900 });
   const pos = new Map((await savedSchema(page))!.tables.map(t => [t.id, t.position]));

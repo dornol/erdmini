@@ -36,7 +36,7 @@
   "layout_smart": "スマート (ベータ)",
   "layout_by_group": "グループ別配置",
   "layout_auto": "自動おすすめ",
-  "layout_scope_selection": "選択した{count}個のテーブルのみ配置",
+  "layout_scope_selection": "選択した{count}個のみ",
   "grid_show": "グリッド表示",
   "grid_hide": "グリッド非表示",
   "sidebar_title": "テーブル一覧",
