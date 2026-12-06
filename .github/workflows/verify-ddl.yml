@@ -47,12 +47,23 @@ jobs:
       - name: Compile paraglide messages
         run: npx paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
 
+      # Maven Central answers shared runner IPs with 429 at times: cache the jar, retry with backoff
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/h2
+          key: h2-${{ env.H2_VERSION }}
+
       - name: SQLite CLI and H2 jar
         run: |
           command -v sqlite3 || (sudo apt-get update && sudo apt-get install -y sqlite3)
-          mkdir -p "$RUNNER_TEMP/h2"
-          curl -fsSL -o "$RUNNER_TEMP/h2/h2.jar" "https://repo1.maven.org/maven2/com/h2database/h2/$H2_VERSION/h2-$H2_VERSION.jar"
-          echo "H2_JAR=$RUNNER_TEMP/h2/h2.jar" >> "$GITHUB_ENV"
+          jar=~/.cache/h2/h2-$H2_VERSION.jar
+          if [ ! -s "$jar" ]; then
+            mkdir -p ~/.cache/h2
+            curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o "$jar.part" \
+              "https://repo1.maven.org/maven2/com/h2database/h2/$H2_VERSION/h2-$H2_VERSION.jar"
+            mv "$jar.part" "$jar"
+          fi
+          echo "H2_JAR=$jar" >> "$GITHUB_ENV"
 
       - name: Pull database images
         run: |
