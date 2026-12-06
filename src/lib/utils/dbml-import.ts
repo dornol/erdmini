@@ -201,201 +201,157 @@ export function importDBML(
   const msg: DBMLImportMessages = { ...DEFAULT_MESSAGES, ...messages };
   const errors: string[] = [];
   const warnings: string[] = [];
-
-  // Strip single-line comments and multi-line comments
   const cleaned = stripDbmlComments(source);
+  const enums = collectEnums(cleaned);
 
-  // Collect enums: Enum name { val1\n val2 }
-  const enums = new Map<string, string[]>();
-  const enumRegex = new RegExp(String.raw`Enum\s+(${QNAME})\s*\{([^}]*)\}`, 'gi');
-  let enumMatch;
-  while ((enumMatch = enumRegex.exec(cleaned)) !== null) {
-    const enumName = nameParts(enumMatch[1]).join('.');
-    const body = enumMatch[2];
-    const values: string[] = [];
-    for (const line of body.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      // Value can be: val [note: 'text']
-      const valMatch = trimmed.match(new RegExp(`^${QID}`));
-      if (valMatch) values.push(unquote(valMatch[0]));
-    }
-    enums.set(enumName, values);
-    enums.set(enumName.toLowerCase(), values);
-  }
-
-  // Collect table aliases
   const aliases: TableAlias[] = [];
-
-  // Parse tables
   const tables: Table[] = [];
   const tableByName = new Map<string, Table>();
   const pendingRefs: ParsedRef[] = [];
 
-  // Match Table blocks: Table schema.name as alias { ... }
-  // Use a manual approach for nested braces
-  const tableStarts: { fullName: string; alias?: string; bodyStart: number }[] = [];
-  // Table schema.name as alias [headercolor: #abc] {
+  // Table schema.name as alias [headercolor: #abc] { … } — the body read by brace depth
   const tableRegex = new RegExp(String.raw`\bTable\s+(${QNAME})(?:\s+as\s+(${QID}))?\s*(?:\[[^\]]*\])?\s*\{`, 'gi');
-  let tMatch;
-  while ((tMatch = tableRegex.exec(cleaned)) !== null) {
-    tableStarts.push({
-      fullName: tMatch[1],
-      alias: tMatch[2] && unquote(tMatch[2]),
-      bodyStart: tMatch.index + tMatch[0].length,
-    });
-  }
-
+  const tableStarts = [...cleaned.matchAll(tableRegex)].map((m) => ({
+    fullName: m[1],
+    alias: m[2] && unquote(m[2]),
+    bodyStart: m.index + m[0].length,
+  }));
   for (const ts of tableStarts) {
     const body = extractBlock(cleaned, ts.bodyStart);
     if (body === null) {
       errors.push(`Failed to parse table block for ${ts.fullName}`);
       continue;
     }
-
-    // Parse schema.name
-    let schema: string | undefined;
-    let tableName: string;
-    const parts = nameParts(ts.fullName);
-    if (parts.length > 1) {
-      schema = parts[0];
-      tableName = parts.slice(1).join('.');
-    } else {
-      tableName = parts[0];
-    }
-
-    if (ts.alias) {
-      aliases.push({ name: tableName, alias: ts.alias });
-    }
-
-    const tableId = generateId();
-    const columns: Column[] = [];
-    const uniqueKeys: UniqueKey[] = [];
-    const indexes: TableIndex[] = [];
-    let tableNote: string | undefined;
-
-    // Split body into sections: columns before Indexes/Note blocks
-    const sections = splitTableBody(body);
-
-    // Parse columns
-    const serialColIds: string[] = [];
-    for (const line of sections.columnLines) {
-      const parsed = parseColumnLine(line, enums, tableId, tableName, pendingRefs, warnings);
-      if (parsed) {
-        columns.push(parsed.column);
-        if (parsed.isSerial) serialColIds.push(parsed.column.id);
-      }
-    }
-
-    // Parse indexes block
-    if (sections.indexesBody) {
-      parseIndexesBlock(sections.indexesBody, columns, uniqueKeys, indexes);
-    }
-
-    // Parse note
-    if (sections.noteBody) {
-      tableNote = sections.noteBody;
-    }
-
-    // Serial columns: auto-promote to PK if no explicit PK exists
-    if (serialColIds.length > 0 && !columns.some((c) => c.primaryKey)) {
-      for (const col of columns) {
-        if (serialColIds.includes(col.id)) {
-          col.primaryKey = true;
-          col.nullable = false;
-        }
-      }
-    }
-
-    if (!columns.some((c) => c.primaryKey) && columns.length > 0) {
-      warnings.push(msg.noPkWarning({ table: tableName }));
-    }
-
-    const idx = tables.length;
-    const table: Table = {
-      id: tableId,
-      name: tableName,
-      columns,
-      foreignKeys: [],
-      uniqueKeys,
-      indexes,
-      position: {
-        x: (idx % IMPORT_GRID_COLS) * IMPORT_GRID_GAP_X + IMPORT_GRID_OFFSET,
-        y: Math.floor(idx / IMPORT_GRID_COLS) * IMPORT_GRID_GAP_Y + IMPORT_GRID_OFFSET,
-      },
-      ...(schema ? { schema } : {}),
-      ...(tableNote ? { comment: tableNote } : {}),
-    };
-
+    const table = tableFromBlock(ts.fullName, body, tables.length, enums, pendingRefs, warnings, msg);
+    if (ts.alias) aliases.push({ name: table.name, alias: ts.alias });
     tables.push(table);
-    tableByName.set(tableName.toLowerCase(), table);
-    if (ts.alias) {
-      tableByName.set(ts.alias.toLowerCase(), table);
-    }
-    if (schema) {
-      tableByName.set(`${schema}.${tableName}`.toLowerCase(), table);
-    }
+    tableByName.set(table.name.toLowerCase(), table);
+    if (ts.alias) tableByName.set(ts.alias.toLowerCase(), table);
+    if (table.schema) tableByName.set(`${table.schema}.${table.name}`.toLowerCase(), table);
   }
 
-  // Parse standalone Ref statements
+  pendingRefs.push(...standaloneRefs(cleaned));
+  resolveRefs(pendingRefs, tableByName, aliases, warnings, msg);
+
+  if (tables.length === 0) errors.push(msg.noTables());
+  return { tables, errors, warnings };
+}
+
+/** Enum name { val1\n val2 [note: '…'] }: by its name and its lowercase name. */
+function collectEnums(cleaned: string): Map<string, string[]> {
+  const enums = new Map<string, string[]>();
+  const enumRegex = new RegExp(String.raw`Enum\s+(${QNAME})\s*\{([^}]*)\}`, 'gi');
+  for (const enumMatch of cleaned.matchAll(enumRegex)) {
+    const enumName = nameParts(enumMatch[1]).join('.');
+    const values: string[] = [];
+    for (const line of enumMatch[2].split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const valMatch = trimmed.match(new RegExp(`^${QID}`));
+      if (valMatch) values.push(unquote(valMatch[0]));
+    }
+    enums.set(enumName, values);
+    enums.set(enumName.toLowerCase(), values);
+  }
+  return enums;
+}
+
+/** One Table block: columns (inline refs go to pendingRefs), Indexes and Note. */
+function tableFromBlock(
+  fullName: string,
+  body: string,
+  idx: number,
+  enums: Map<string, string[]>,
+  pendingRefs: ParsedRef[],
+  warnings: string[],
+  msg: DBMLImportMessages,
+): Table {
+  const parts = nameParts(fullName);
+  const schema = parts.length > 1 ? parts[0] : undefined;
+  const tableName = parts.length > 1 ? parts.slice(1).join('.') : parts[0];
+
+  const tableId = generateId();
+  const columns: Column[] = [];
+  const uniqueKeys: UniqueKey[] = [];
+  const indexes: TableIndex[] = [];
+  const sections = splitTableBody(body);
+
+  const serialColIds: string[] = [];
+  for (const line of sections.columnLines) {
+    const parsed = parseColumnLine(line, enums, tableId, tableName, pendingRefs, warnings);
+    if (parsed) {
+      columns.push(parsed.column);
+      if (parsed.isSerial) serialColIds.push(parsed.column.id);
+    }
+  }
+  if (sections.indexesBody) parseIndexesBlock(sections.indexesBody, columns, uniqueKeys, indexes);
+
+  // Serial columns: auto-promote to PK if no explicit PK exists
+  if (serialColIds.length > 0 && !columns.some((c) => c.primaryKey)) {
+    for (const col of columns) {
+      if (serialColIds.includes(col.id)) {
+        col.primaryKey = true;
+        col.nullable = false;
+      }
+    }
+  }
+  if (!columns.some((c) => c.primaryKey) && columns.length > 0) {
+    warnings.push(msg.noPkWarning({ table: tableName }));
+  }
+
+  return {
+    id: tableId,
+    name: tableName,
+    columns,
+    foreignKeys: [],
+    uniqueKeys,
+    indexes,
+    position: {
+      x: (idx % IMPORT_GRID_COLS) * IMPORT_GRID_GAP_X + IMPORT_GRID_OFFSET,
+      y: Math.floor(idx / IMPORT_GRID_COLS) * IMPORT_GRID_GAP_Y + IMPORT_GRID_OFFSET,
+    },
+    ...(schema ? { schema } : {}),
+    ...(sections.noteBody ? { comment: sections.noteBody } : {}),
+  };
+}
+
+/** Ref name?: a.col > b.col [settings] */
+function standaloneRefs(cleaned: string): ParsedRef[] {
+  const out: ParsedRef[] = [];
   const refRegex = /Ref(?:\s+(\w+|"(?:[^"\\]|\\.)*"))?\s*:\s*([^\n{]+?)(?:\s*\[([^\]]*)\])?\s*(?:\n|$)/gi;
   let rMatch;
   while ((rMatch = refRegex.exec(cleaned)) !== null) {
-    const refBody = rMatch[2].trim();
-    const settings = rMatch[3] || '';
-    const parsed = parseRefExpression(refBody, settings);
-    if (parsed) {
-      const name = rMatch[1]?.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1');
-      if (name) parsed.name = name;
-      pendingRefs.push(parsed);
-    }
+    const parsed = parseRefExpression(rMatch[2].trim(), rMatch[3] || '');
+    if (!parsed) continue;
+    const name = rMatch[1]?.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1');
+    if (name) parsed.name = name;
+    out.push(parsed);
   }
+  return out;
+}
 
-  // Resolve FKs
-  for (const ref of pendingRefs) {
+/** Each ref an FK on its table, when both tables and all their columns are found. */
+function resolveRefs(refs: ParsedRef[], tableByName: Map<string, Table>, aliases: TableAlias[], warnings: string[], msg: DBMLImportMessages): void {
+  const columnIds = (table: Table, names: string[]) => {
+    const ids: string[] = [];
+    for (const colName of names) {
+      const col = table.columns.find((c) => c.name.toLowerCase() === colName.toLowerCase());
+      if (!col) return null;
+      ids.push(col.id);
+    }
+    return ids;
+  };
+  for (const ref of refs) {
     const fromTable = resolveTable(ref.fromTable, tableByName, aliases);
     const toTable = resolveTable(ref.toTable, tableByName, aliases);
-
-    if (!fromTable || !toTable) {
-      warnings.push(
-        msg.fkResolveFailed({
-          detail: `${ref.fromTable}.${ref.fromColumns.join(',')} → ${ref.toTable}.${ref.toColumns.join(',')}`,
-        }),
-      );
+    const fromColIds = fromTable && toTable ? columnIds(fromTable, ref.fromColumns) : null;
+    const toColIds = fromColIds && toTable ? columnIds(toTable, ref.toColumns) : null;
+    if (!fromTable || !toTable || !fromColIds || !toColIds) {
+      warnings.push(msg.fkResolveFailed({
+        detail: `${ref.fromTable}.${ref.fromColumns.join(',')} → ${ref.toTable}.${ref.toColumns.join(',')}`,
+      }));
       continue;
     }
-
-    const fromColIds: string[] = [];
-    const toColIds: string[] = [];
-    let resolved = true;
-
-    for (const colName of ref.fromColumns) {
-      const col = fromTable.columns.find((c) => c.name.toLowerCase() === colName.toLowerCase());
-      if (!col) {
-        resolved = false;
-        break;
-      }
-      fromColIds.push(col.id);
-    }
-
-    for (const colName of ref.toColumns) {
-      const col = toTable.columns.find((c) => c.name.toLowerCase() === colName.toLowerCase());
-      if (!col) {
-        resolved = false;
-        break;
-      }
-      toColIds.push(col.id);
-    }
-
-    if (!resolved) {
-      warnings.push(
-        msg.fkResolveFailed({
-          detail: `${ref.fromTable}.${ref.fromColumns.join(',')} → ${ref.toTable}.${ref.toColumns.join(',')}`,
-        }),
-      );
-      continue;
-    }
-
     fromTable.foreignKeys.push({
       id: generateId(),
       columnIds: fromColIds,
@@ -406,12 +362,6 @@ export function importDBML(
       ...(ref.name ? { name: ref.name } : {}),
     });
   }
-
-  if (tables.length === 0) {
-    errors.push(msg.noTables());
-  }
-
-  return { tables, errors, warnings };
 }
 
 function resolveTable(
