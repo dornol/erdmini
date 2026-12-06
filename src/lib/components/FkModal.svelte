@@ -6,6 +6,7 @@
   import type { ReferentialAction } from '$lib/types/erd';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
+  import ColumnRowsPicker from './ColumnRowsPicker.svelte';
   import ModalBackdrop from './ModalBackdrop.svelte';
 
   interface Props {
@@ -57,14 +58,6 @@
   let refTableColumns = $derived(
     erdStore.schema.tables.find((t) => t.id === fkRefTableId)?.columns ?? [],
   );
-
-  function addPair() {
-    columnPairs = [...columnPairs, { srcColId: '', refColId: '' }];
-  }
-
-  function removePair(idx: number) {
-    columnPairs = columnPairs.filter((_, i) => i !== idx);
-  }
 
   function changeReferencedTable(id: string) {
     if (id === fkRefTableId) return;
@@ -134,43 +127,34 @@
       </div>
 
       <!-- Column pairs -->
-      <div class="pairs-section">
-        <div class="pairs-header">
-          <span class="pairs-label">{m.fk_column_label()} / {m.fk_ref_column()}</span>
-          <button class="btn-add-pair" onclick={addPair}>{m.fk_add_pair()}</button>
-        </div>
-        {#each columnPairs as pair, idx}
-          <div class="pair-row">
-            <div class="pair-select">
-              <SearchableSelect
-                options={(selectedTable?.columns ?? [])
-                  .filter((c) => c.id === pair.srcColId || !columnPairs.some((p) => p.srcColId === c.id))
-                  .map((c) => ({ value: c.id, label: c.name }))}
-                value={pair.srcColId}
-                onchange={(v) => (pair.srcColId = v)}
-                placeholder={m.fk_source_column()}
-                size="md"
-              />
-            </div>
-            <span class="pair-arrow">→</span>
-            <div class="pair-select">
-              <SearchableSelect
-                options={refTableColumns
-                  .filter((c) => c.id === pair.refColId || !columnPairs.some((p) => p.refColId === c.id))
-                  .map((c) => ({ value: c.id, label: c.name }))}
-                value={pair.refColId}
-                onchange={(v) => (pair.refColId = v)}
-                placeholder={m.fk_ref_column()}
-                disabled={!fkRefTableId}
-                size="md"
-              />
-            </div>
-            {#if columnPairs.length > 1}
-              <button class="btn-remove-pair" onclick={() => removePair(idx)}>✕</button>
-            {/if}
+      <ColumnRowsPicker bind:rows={columnPairs} kind="pair" label="{m.fk_column_label()} / {m.fk_ref_column()}" addLabel={m.fk_add_pair()} newRow={() => ({ srcColId: '', refColId: '' })}>
+        {#snippet row(pair)}
+          <div class="pair-select">
+            <SearchableSelect
+              options={(selectedTable?.columns ?? [])
+                .filter((c) => c.id === pair.srcColId || !columnPairs.some((p) => p.srcColId === c.id))
+                .map((c) => ({ value: c.id, label: c.name }))}
+              value={pair.srcColId}
+              onchange={(v) => (pair.srcColId = v)}
+              placeholder={m.fk_source_column()}
+              size="md"
+            />
           </div>
-        {/each}
-      </div>
+          <span class="pair-arrow">→</span>
+          <div class="pair-select">
+            <SearchableSelect
+              options={refTableColumns
+                .filter((c) => c.id === pair.refColId || !columnPairs.some((p) => p.refColId === c.id))
+                .map((c) => ({ value: c.id, label: c.name }))}
+              value={pair.refColId}
+              onchange={(v) => (pair.refColId = v)}
+              placeholder={m.fk_ref_column()}
+              disabled={!fkRefTableId}
+              size="md"
+            />
+          </div>
+        {/snippet}
+      </ColumnRowsPicker>
 
       <div class="form-row-2col">
         <div class="form-row">
@@ -308,47 +292,6 @@
   }
 
 
-  /* Column pairs section */
-  .pairs-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .pairs-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .pairs-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: #64748b;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .btn-add-pair {
-    font-size: 11px;
-    color: #3b82f6;
-    background: none;
-    border: 1px solid #3b82f6;
-    border-radius: 4px;
-    padding: 2px 8px;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-
-  .btn-add-pair:hover {
-    background: #eff6ff;
-  }
-
-  .pair-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
 
   .pair-select {
     flex: 1;
@@ -359,23 +302,6 @@
     color: #94a3b8;
     font-size: 14px;
     flex-shrink: 0;
-  }
-
-  .btn-remove-pair {
-    background: none;
-    border: 1px solid #e2e8f0;
-    border-radius: 4px;
-    padding: 2px 7px;
-    font-size: 11px;
-    color: #94a3b8;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-
-  .btn-remove-pair:hover {
-    background: #fee2e2;
-    color: #ef4444;
-    border-color: #fca5a5;
   }
 
   .set-null-warning {

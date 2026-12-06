@@ -4,6 +4,7 @@
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
   import ModalBackdrop from './ModalBackdrop.svelte';
+  import ColumnRowsPicker from './ColumnRowsPicker.svelte';
 
   interface Props {
     tableId: string;
@@ -20,14 +21,6 @@
   let isUnique = $state(false);
 
   const minColumns = $derived(mode === 'unique-key' ? 2 : 1);
-
-  function addColumn() {
-    selectedColumnIds = [...selectedColumnIds, ''];
-  }
-
-  function removeColumn(idx: number) {
-    selectedColumnIds = selectedColumnIds.filter((_, i) => i !== idx);
-  }
 
   let canSubmit = $derived(
     selectedColumnIds.filter((id) => id !== '').length >= minColumns,
@@ -85,30 +78,21 @@
       {/if}
 
       <!-- Column selection -->
-      <div class="cols-section">
-        <div class="cols-header">
-          <span class="cols-label">{columnLabel}</span>
-          <button class="btn-add-col" onclick={addColumn}>{addColumnLabel}</button>
-        </div>
-        {#each selectedColumnIds as colId, idx}
-          <div class="col-row">
-            <div class="col-select">
-              <SearchableSelect
-                options={(selectedTable?.columns ?? [])
-                  .filter((c) => c.id === colId || !selectedColumnIds.includes(c.id))
-                  .map((c) => ({ value: c.id, label: c.name }))}
-                value={colId}
-                onchange={(v) => (selectedColumnIds[idx] = v)}
-                placeholder={columnLabel}
-                size="md"
-              />
-            </div>
-            {#if selectedColumnIds.length > 1}
-              <button class="btn-remove-col" onclick={() => removeColumn(idx)}>&#x2715;</button>
-            {/if}
+      <ColumnRowsPicker bind:rows={selectedColumnIds} kind="col" label={columnLabel} addLabel={addColumnLabel} newRow={() => ''}>
+        {#snippet row(colId, idx)}
+          <div class="col-select">
+            <SearchableSelect
+              options={(selectedTable?.columns ?? [])
+                .filter((c) => c.id === colId || !selectedColumnIds.includes(c.id))
+                .map((c) => ({ value: c.id, label: c.name }))}
+              value={colId}
+              onchange={(v) => (selectedColumnIds[idx] = v)}
+              placeholder={columnLabel}
+              size="md"
+            />
           </div>
-        {/each}
-      </div>
+        {/snippet}
+      </ColumnRowsPicker>
     </div>
 
     <div class="modal-footer">
@@ -217,67 +201,9 @@
     border-color: #3b82f6;
   }
 
-  .cols-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .cols-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .cols-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: #64748b;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .btn-add-col {
-    font-size: 11px;
-    color: #3b82f6;
-    background: none;
-    border: 1px solid #3b82f6;
-    border-radius: 4px;
-    padding: 2px 8px;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-
-  .btn-add-col:hover {
-    background: #eff6ff;
-  }
-
-  .col-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
   .col-select {
     flex: 1;
     min-width: 0;
-  }
-
-  .btn-remove-col {
-    background: none;
-    border: 1px solid #e2e8f0;
-    border-radius: 4px;
-    padding: 2px 7px;
-    font-size: 11px;
-    color: #94a3b8;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-
-  .btn-remove-col:hover {
-    background: #fee2e2;
-    color: #ef4444;
-    border-color: #fca5a5;
   }
 
   .modal-footer {
