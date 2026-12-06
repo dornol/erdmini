@@ -8,7 +8,8 @@ RUN npm install --global pnpm@10.30.1
 
 # Copy package files and install dependencies
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN pnpm install --frozen-lockfile
+# better-sqlite3 has no prebuilt binary for every Node/musl pair; build tools let it compile
+RUN apk add --no-cache python3 make g++ && pnpm install --frozen-lockfile
 
 # Copy source and build
 COPY . .
