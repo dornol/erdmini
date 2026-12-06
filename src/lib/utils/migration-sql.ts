@@ -2,7 +2,7 @@ import type { Column, Dialect, ForeignKey, Table } from '$lib/types/erd';
 import type { SchemaDiff, TableDiff, ColumnDiff } from '$lib/utils/schema-diff';
 import {
   q, kw, getIndent, columnTypeSql, columnSql, columnCheck, qualifiedTableName, createTableSql, defaultSql,
-  foreignKeyClause, writtenColumn, uniqueConstraintName, checkConstraintName,
+  foreignKeyClause, writtenColumn, uniqueConstraintName, checkConstraintName, defaultConstraintName,
   type DDLExportOptions, DEFAULT_DDL_OPTIONS, getDefaultQuoteStyle,
 } from '$lib/utils/ddl-export';
 import { defaultValueSql } from '$lib/utils/ddl-export-expr';
@@ -106,7 +106,7 @@ export function generateMigrationSQL(
     const fkDrop = (t: Table, fk: ForeignKey) => {
       const ref = prevTableById(fk.referencedTableId);
       const cols = names(t, fk.columnIds);
-      dropFk.push(drop('fk', t, cols, ref, fk.name || `fk_${t.name}_${cols.join('_')}`));
+      dropFk.push(drop('fk', t, cols, ref, fk.name || defaultConstraintName('fk', t.name, cols, dialect)));
     };
     for (const td of diff.modifiedTables) {
       const p = prevOf(td);
@@ -123,20 +123,20 @@ export function generateMigrationSQL(
     if (!p || !altered(td)) continue;
     for (const idx of td.removedIndexes) {
       const cols = names(p, idx.columnIds);
-      dropKeys.push(indexDropSql(dialect, target(p), cols, idx.unique, idx.name || `idx_${p.name}_${cols.join('_')}`, qs, up));
+      dropKeys.push(indexDropSql(dialect, target(p), cols, idx.unique, idx.name || defaultConstraintName('idx', p.name, cols, dialect), qs, up));
     }
     if (dialect === 'sqlite') continue; // the rest only in rebuilt tables
     for (const uk of td.removedUniqueKeys) {
       const cols = names(p, uk.columnIds);
-      dropKeys.push(drop('unique', p, cols, undefined, uk.name || uniqueConstraintName(p.name, cols)));
+      dropKeys.push(drop('unique', p, cols, undefined, uk.name || uniqueConstraintName(p.name, cols, dialect)));
     }
     for (const cd of td.modifiedColumns) {
       const prev = cd.prev!;
       if (prev.unique && !prev.primaryKey && (!cd.curr!.unique || (dialect === 'mssql' && typeChanged(cd, td)))) {
-        dropKeys.push(drop('unique', p, [prev.name], undefined, uniqueConstraintName(p.name, [prev.name])));
+        dropKeys.push(drop('unique', p, [prev.name], undefined, uniqueConstraintName(p.name, [prev.name], dialect)));
       }
       if (prev.check && (checkChanged(cd) || (dialect === 'mssql' && (typeChanged(cd, td) || cd.prev!.name !== cd.curr!.name)))) {
-        dropKeys.push(drop('check', p, [prev.name], undefined, checkConstraintName(p.name, prev.name)));
+        dropKeys.push(drop('check', p, [prev.name], undefined, checkConstraintName(p.name, prev.name, dialect)));
       }
       // SQL Server: a default constraint blocks ALTER COLUMN; it is added back after
       if (dialect === 'mssql' && prev.defaultValue && (defaultChanged(cd) || typeChanged(cd, td))) {
@@ -304,13 +304,13 @@ export function generateMigrationSQL(
   // ── helpers ──
 
   function addUnique(t: Table, cols: string[], name?: string): string {
-    const constraint = `${kw('CONSTRAINT', up)} ${q(name || uniqueConstraintName(t.name, cols), qs)} `;
+    const constraint = `${kw('CONSTRAINT', up)} ${q(name || uniqueConstraintName(t.name, cols, dialect), qs)} `;
     return `${kw('ALTER TABLE', up)} ${tq(t)} ${kw('ADD', up)} ${constraint}${kw('UNIQUE', up)} (${cols.map((x) => q(x, qs)).join(', ')});`;
   }
 
   function createIndexSql(t: Table, ids: string[], unique: boolean, name?: string): string {
     const cols = names(t, ids);
-    const idxName = name || `idx_${t.name}_${cols.join('_')}`;
+    const idxName = name || defaultConstraintName('idx', t.name, cols, dialect);
     return `${kw('CREATE', up)} ${unique ? `${kw('UNIQUE', up)} ` : ''}${kw('INDEX', up)} ${q(idxName, qs)} ${kw('ON', up)} ${tq(t)} (${cols.map((x) => q(x, qs)).join(', ')});`;
   }
 

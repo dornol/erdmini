@@ -355,7 +355,7 @@ All image formats include memos.
 
 ### Lint (Validation)
 
-15 rules (plus `dialect-type-mismatch` and the naming rules):
+16 rules (plus `dialect-type-mismatch` and the naming rules):
 
 | Rule | Severity | Description |
 |---|---|---|
@@ -373,6 +373,7 @@ All image formats include memos.
 | `fk-column-count-mismatch` | error | FK columnIds and referencedColumnIds have different lengths |
 | `fk-references-non-unique` | warning | FK references columns that are not PK or unique |
 | `duplicate-fk-name` | warning | Two FK constraints of one schema share a name (explicit or the default `fk_<table>_<columns>`) |
+| `identifier-too-long` | warning | A table, column, FK, unique key or index name longer than the selected DBMS takes (MySQL/MariaDB 64, PostgreSQL 63, SQL Server/Oracle 128 bytes); unnamed constraints are shortened to fit on export |
 | `mysql-unqualified-fk-target` | warning | MySQL/MariaDB: a table with a schema references one without (MySQL looks it up in the referencing table's database) |
 
 LintPanel displays results. Click an issue to navigate to the affected table.

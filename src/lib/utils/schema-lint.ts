@@ -2,7 +2,7 @@ import type { Column, ColumnType, ERDSchema } from '$lib/types/erd';
 import { DIALECT_COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
 import type { EffectiveNamingRules, NamingConvention } from '$lib/types/naming-rules';
 import { validateHierarchy } from '$lib/utils/domain-hierarchy';
-import { isForeignDefaultSchema } from '$lib/utils/ddl-export';
+import { defaultConstraintName, IDENTIFIER_LIMIT, isForeignDefaultSchema } from '$lib/utils/ddl-export';
 
 // Naming convention matchers
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -364,7 +364,7 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
   for (const table of schema.tables) {
     for (const fk of table.foreignKeys) {
       const cols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
-      const name = fk.name || `fk_${table.name}_${cols.join('_')}`;
+      const name = fk.name || defaultConstraintName('fk', table.name, cols, schema.dialect);
       const key = `${(table.schema ?? '').toLowerCase()}|${name.toLowerCase()}`;
       fkNames.set(key, [...(fkNames.get(key) ?? []), { table: table.name, tableId: table.id, name }]);
     }
@@ -546,6 +546,34 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
         ruleId: 'domain-circular-hierarchy',
         message: domainNames.join(' → '),
       });
+    }
+  }
+
+  // identifier-too-long — a name the model gives is longer than the dialect takes
+  // (names the export makes up are shortened to fit; these are written as they are)
+  if (schema.dialect) {
+    const limit = IDENTIFIER_LIMIT[schema.dialect];
+    const label = schema.dialect === 'mssql' ? 'SQL Server' : schema.dialect === 'postgresql' ? 'PostgreSQL' : schema.dialect === 'mariadb' ? 'MariaDB' : schema.dialect === 'mysql' ? 'MySQL' : schema.dialect.toUpperCase();
+    const bytes = (s: string) => new TextEncoder().encode(s).length;
+    for (const table of schema.tables) {
+      const named: { what: string; name: string; columnId?: string }[] = [
+        { what: 'table', name: table.name },
+        ...table.columns.map((c) => ({ what: 'column', name: c.name, columnId: c.id })),
+        ...table.foreignKeys.flatMap((fk) => (fk.name ? [{ what: 'FK', name: fk.name }] : [])),
+        ...(table.uniqueKeys ?? []).flatMap((k) => (k.name ? [{ what: 'unique key', name: k.name }] : [])),
+        ...(table.indexes ?? []).flatMap((k) => (k.name ? [{ what: 'index', name: k.name }] : [])),
+      ];
+      for (const n of named) {
+        if (bytes(n.name) <= limit) continue;
+        issues.push({
+          id: nextId(),
+          severity: 'warning',
+          ruleId: 'identifier-too-long',
+          tableId: table.id,
+          ...(n.columnId ? { columnId: n.columnId } : {}),
+          message: `${table.name}: ${n.what} ${n.name} is ${bytes(n.name)} bytes; ${label} takes at most ${limit}`,
+        });
+      }
     }
   }
 

@@ -10,6 +10,7 @@ import { isJsonValidCheck, stripPostgresCasts } from './ddl-export-expr';
 import type { Column, ColumnLength, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
 import { COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
 import { splitSqlStatements, stripSqlComments } from './sql-text';
+import { defaultConstraintName } from './ddl-export';
 export { splitSqlStatements, stripSqlComments } from './sql-text';
 import { generateId } from '$lib/utils/common';
 import { DEFAULT_MESSAGES, parseRefAction, type ParsedIndex } from './ddl-import-types';
@@ -1079,23 +1080,23 @@ export function extractFkConstraintNames(sql: string): FkConstraintName[] {
 }
 
 /** A name the database made up, or the one the exports give anyway: not kept. */
-function isGeneratedFkName(name: string, table: string, columns: string[]): boolean {
+function isGeneratedFkName(name: string, table: string, columns: string[], dialect: Dialect): boolean {
   return /^SYS_C\d+$/i.test(name) // Oracle
     || /^CONSTRAINT_[0-9A-F]+$/i.test(name) // H2
     || /^FK__.+__[0-9A-F]{8,16}$/i.test(name) // SQL Server
     || /_ibfk_\d+$/i.test(name) // MySQL / MariaDB
     || name.toLowerCase() === `${table}_${columns.join('_')}_fkey`.toLowerCase() // PostgreSQL
-    || name.toLowerCase() === `fk_${table}_${columns.join('_')}`.toLowerCase(); // erdmini
+    || name.toLowerCase() === defaultConstraintName('fk', table, columns, dialect).toLowerCase(); // erdmini
 }
 
-function nameForeignKeys(table: Table, tables: Table[], names: FkConstraintName[]) {
+function nameForeignKeys(table: Table, tables: Table[], names: FkConstraintName[], dialect: Dialect) {
   if (!names.length) return;
   const lc = (s: string) => s.toLowerCase();
   for (const fk of table.foreignKeys) {
     const cols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
     const ref = tables.find((t) => t.id === fk.referencedTableId)?.name ?? '';
     const found = names.find((n) => lc(n.table) === lc(table.name) && lc(n.refTable) === lc(ref) && n.columns.map(lc).join() === cols.map(lc).join());
-    if (found && !isGeneratedFkName(found.name, table.name, cols)) fk.name = found.name;
+    if (found && !isGeneratedFkName(found.name, table.name, cols, dialect)) fk.name = found.name;
   }
 }
 
@@ -1431,7 +1432,7 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     for (const key of [...table.uniqueKeys, ...table.indexes]) {
       if (key.name) key.name = identifiers.restoreName(key.name);
     }
-    nameForeignKeys(table, tables, fkNames);
+    nameForeignKeys(table, tables, fkNames, dialect);
     // the index InnoDB made for an FK says nothing the FK does not
     if (fkIndexNames.size) {
       table.indexes = table.indexes.filter((ix) => ix.unique || !ix.name || !fkIndexNames.has(ix.name.toLowerCase())

@@ -182,9 +182,31 @@ export function writtenReferentialActions(fk: ForeignKey, allTables: Table[], di
   return { onDelete: dropped?.onDelete ? 'NO ACTION' : fk.onDelete, onUpdate: dropped?.onUpdate ? 'NO ACTION' : fk.onUpdate };
 }
 
-/** Names of UNIQUE and CHECK constraints the model does not name. */
-export const uniqueConstraintName = (tableName: string, columnNames: string[]) => `uq_${tableName}_${columnNames.join('_')}`;
-export const checkConstraintName = (tableName: string, columnName: string) => `ck_${tableName}_${columnName}`;
+/** The longest identifier each database takes, in bytes: MySQL / MariaDB refuse a longer one, PostgreSQL cuts it. */
+export const IDENTIFIER_LIMIT: Record<Dialect, number> = { mysql: 64, mariadb: 64, postgresql: 63, mssql: 128, oracle: 128, h2: 256, sqlite: 256 };
+
+const utf8Length = (s: string) => new TextEncoder().encode(s).length;
+
+/**
+ * A generated name made to fit the dialect: too long, it keeps its start and ends in
+ * _ + 8 hex digits of a hash of the whole name, so two long names stay apart and an
+ * export gives the same name every time. No dialect: the name as it is.
+ */
+export function fitIdentifier(name: string, dialect?: Dialect): string {
+  if (!dialect || utf8Length(name) <= IDENTIFIER_LIMIT[dialect]) return name;
+  let h = 0x811c9dc5; // FNV-1a
+  for (const ch of name) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193) >>> 0;
+  const suffix = `_${h.toString(16).padStart(8, '0')}`;
+  const chars = Array.from(name);
+  while (chars.length && utf8Length(chars.join('')) + suffix.length > IDENTIFIER_LIMIT[dialect]) chars.pop();
+  return chars.join('').replace(/_+$/, '') + suffix;
+}
+
+/** Names of constraints and indexes the model does not name (fitted to the dialect when given). */
+export const defaultConstraintName = (prefix: 'fk' | 'uq' | 'idx' | 'ck', tableName: string, columnNames: string[], dialect?: Dialect) =>
+  fitIdentifier(`${prefix}_${tableName}_${columnNames.join('_')}`, dialect);
+export const uniqueConstraintName = (tableName: string, columnNames: string[], dialect?: Dialect) => defaultConstraintName('uq', tableName, columnNames, dialect);
+export const checkConstraintName = (tableName: string, columnName: string, dialect?: Dialect) => defaultConstraintName('ck', tableName, [columnName], dialect);
 
 /**
  * H2 cannot drop a constraint it named itself from a script (it has no
@@ -419,7 +441,7 @@ export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions,
 
   const check = columnCheck(col, table, dialect, qs);
   if (check?.inline) {
-    parts.push(`${constraintPrefix(dialect, checkConstraintName(table?.name ?? tableName ?? '', col.name), opts)}${kw('CHECK', up)} (${check.sql})`);
+    parts.push(`${constraintPrefix(dialect, checkConstraintName(table?.name ?? tableName ?? '', col.name, dialect), opts)}${kw('CHECK', up)} (${check.sql})`);
   }
 
   if (opts.includeComments && col.comment && (dialect === 'mysql' || dialect === 'mariadb')) {
@@ -478,7 +500,7 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
 
   const uqCols = table.columns.filter((c) => c.unique && !c.primaryKey);
   for (const col of uqCols) {
-    lines.push(`${ind}${constraintPrefix(dialect, uniqueConstraintName(table.name, [col.name]), opts)}${kw('UNIQUE', up)} (${q(col.name, qs)})`);
+    lines.push(`${ind}${constraintPrefix(dialect, uniqueConstraintName(table.name, [col.name], dialect), opts)}${kw('UNIQUE', up)} (${q(col.name, qs)})`);
   }
 
   // Composite unique keys
@@ -493,7 +515,7 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
         lines.push(`${ind}${kw('CONSTRAINT', up)} ${q(uk.name, qs)} ${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
       } else {
         const names = uk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
-        lines.push(`${ind}${constraintPrefix(dialect, uniqueConstraintName(table.name, names), opts)}${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
+        lines.push(`${ind}${constraintPrefix(dialect, uniqueConstraintName(table.name, names, dialect), opts)}${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
       }
     }
   }
@@ -501,7 +523,7 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
   // CHECKs that name other columns than their own are table constraints
   for (const col of table.columns) {
     const check = columnCheck(col, table, dialect, qs);
-    if (check && !check.inline) lines.push(`${ind}${constraintPrefix(dialect, checkConstraintName(table.name, col.name), opts)}${kw('CHECK', up)} (${check.sql})`);
+    if (check && !check.inline) lines.push(`${ind}${constraintPrefix(dialect, checkConstraintName(table.name, col.name, dialect), opts)}${kw('CHECK', up)} (${check.sql})`);
   }
 
   // SQLite has no ALTER TABLE … ADD CONSTRAINT: foreign keys go inside CREATE TABLE
@@ -577,7 +599,7 @@ export function foreignKeyClause(table: Table, fk: ForeignKey, dialect: Dialect,
   const srcCols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id));
   const refCols = fk.referencedColumnIds.map((id) => refTable.columns.find((c) => c.id === id));
   if (srcCols.some((c) => !c) || refCols.some((c) => !c)) return undefined;
-  const name = fk.name || `fk_${table.name}_${srcCols.map((c) => c!.name).join('_')}`;
+  const name = fk.name || defaultConstraintName('fk', table.name, srcCols.map((c) => c!.name), dialect);
   const refName = dialect === 'h2' && table.schema && table.schema !== 'PUBLIC' && !isForeignDefaultSchema(table.schema, dialect) && (!refTable.schema || isForeignDefaultSchema(refTable.schema, dialect))
     ? `${q('PUBLIC', qs)}.${q(refTable.name, qs)}`
     : qualifiedTableName(refTable, dialect, qs);
@@ -701,7 +723,7 @@ export function exportDDL(schema: ERDSchema, dialect: Dialect, options?: Partial
           .map((c) => q(c.name, opts.quoteStyle));
         if (colNames.length === 0) continue;
         const uniqueKw = idx.unique ? `${kw('UNIQUE', opts.upperCaseKeywords)} ` : '';
-        const idxName = idx.name || `idx_${table.name}_${idx.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '').join('_')}`;
+        const idxName = idx.name || defaultConstraintName('idx', table.name, idx.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? ''), dialect);
         sections.push(
           `${kw('CREATE', opts.upperCaseKeywords)} ${uniqueKw}${kw('INDEX', opts.upperCaseKeywords)} ${q(idxName, opts.quoteStyle)} ${kw('ON', opts.upperCaseKeywords)} ${qualifiedTableName(table, dialect, opts.quoteStyle)} (${colNames.join(', ')});`,
         );

@@ -61,7 +61,17 @@ export function synthetic(): ERDSchema {
     col('parent_id', 'BIGINT', { unsigned: true }),
   ]);
   uns.foreignKeys = [{ id: 'unsf', columnIds: [uns.columns[6].id], referencedTableId: 'uns', referencedColumnIds: [uns.columns[0].id], onDelete: 'SET NULL', onUpdate: 'NO ACTION' }];
-  return { version: '1', domains: [], memos: [], createdAt: '', updatedAt: '', schemas: ['sales'], tables: [allTypes, defaults, p, c, ...fkTables, reserved, ns, uns] };
+  // unnamed constraints whose default names pass MySQL's 64 and PostgreSQL's 63: shortened with a hash,
+  // and the two FKs share their first 60 characters
+  const lng = tbl('lng', 'customer_purchase_order_line_items_archive', [
+    col('id', 'INT', { primaryKey: true, nullable: false }),
+    col('author_user_identifier_column_one', 'INT'), col('author_user_identifier_column_two', 'INT'),
+    col('reference_code_for_external_system', 'VARCHAR', { length: 20 }),
+  ]);
+  lng.foreignKeys = [1, 2].map((i) => ({ id: `lngf${i}`, columnIds: [lng.columns[i].id], referencedTableId: 'def', referencedColumnIds: [defaults.columns[0].id], onDelete: 'NO ACTION' as const, onUpdate: 'NO ACTION' as const }));
+  lng.uniqueKeys = [{ id: 'lngu', columnIds: [lng.columns[1].id, lng.columns[3].id] }];
+  lng.indexes = [{ id: 'lngi', columnIds: [lng.columns[3].id, lng.columns[2].id], unique: false }];
+  return { version: '1', domains: [], memos: [], createdAt: '', updatedAt: '', schemas: ['sales'], tables: [allTypes, defaults, p, c, ...fkTables, reserved, ns, uns, lng] };
 }
 
 

@@ -297,6 +297,7 @@
   "lint_fk_type_mismatch": "FK column type mismatch",
   "lint_duplicate_fk_name": "Duplicate FK constraint name",
   "lint_mysql_unqualified_fk_target": "FK to a table without a schema (MySQL)",
+  "lint_identifier_too_long": "Name too long for the DBMS",
   "lint_nullable_pk": "Nullable PK column",
   "lint_fk_column_count_mismatch": "FK column count mismatch",
   "lint_fk_references_non_unique": "FK references non-unique column",

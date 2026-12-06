@@ -297,6 +297,7 @@
   "lint_fk_type_mismatch": "FK 컬럼 타입 불일치",
   "lint_duplicate_fk_name": "FK 제약조건 이름 중복",
   "lint_mysql_unqualified_fk_target": "스키마 없는 테이블을 참조하는 FK (MySQL)",
+  "lint_identifier_too_long": "DBMS 이름 길이 제한 초과",
   "lint_nullable_pk": "NULL 허용된 PK 컬럼",
   "lint_fk_column_count_mismatch": "FK 컬럼 수 불일치",
   "lint_fk_references_non_unique": "FK가 비고유 컬럼 참조",

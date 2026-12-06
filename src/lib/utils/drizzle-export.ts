@@ -14,7 +14,7 @@
 import type { Column, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
 import { UNSIGNED_TYPES } from '$lib/types/erd';
 import { isMaxLength, withoutMaxLength } from './column-length';
-import { writtenColumn } from './ddl-export';
+import { defaultConstraintName, writtenColumn } from './ddl-export';
 import { defaultValueSql } from './ddl-export-expr';
 
 export type DrizzleDialect = 'postgresql' | 'mysql' | 'sqlite';
@@ -382,7 +382,7 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
     const extras: string[] = [];
     const tcol = (id: string) => `t.${keyOf.get(id)}`;
     const cols = (ids: string[]) => ids.filter((id) => table.columns.some((c) => c.id === id));
-    const names = (ids: string[]) => ids.map((id) => table.columns.find((c) => c.id === id)!.name).join('_');
+    const names = (ids: string[]) => ids.map((id) => table.columns.find((c) => c.id === id)!.name);
     if (pkCols.length > 1) {
       core.add('primaryKey');
       extras.push(`primaryKey({ columns: [${pkCols.map((c) => tcol(c.id)).join(', ')}] })`);
@@ -391,14 +391,14 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
       const ids = cols(uk.columnIds);
       if (!ids.length) continue;
       core.add('unique');
-      extras.push(`unique(${str(uk.name || `uq_${table.name}_${names(ids)}`)}).on(${ids.map(tcol).join(', ')})`);
+      extras.push(`unique(${str(uk.name || defaultConstraintName('uq', table.name, names(ids), dialect))}).on(${ids.map(tcol).join(', ')})`);
     }
     for (const idx of table.indexes ?? []) {
       const ids = cols(idx.columnIds);
       if (!ids.length) continue;
       const fn = idx.unique ? 'uniqueIndex' : 'index';
       core.add(fn);
-      extras.push(`${fn}(${str(idx.name || `${idx.unique ? 'uq' : 'idx'}_${table.name}_${names(ids)}`)}).on(${ids.map(tcol).join(', ')})`);
+      extras.push(`${fn}(${str(idx.name || defaultConstraintName(idx.unique ? 'uq' : 'idx', table.name, names(ids), dialect))}).on(${ids.map(tcol).join(', ')})`);
     }
     for (const fk of table.foreignKeys ?? []) {
       // .references() takes no name: named and composite FKs are written here

@@ -2,6 +2,7 @@
   import { erdStore } from '$lib/store/erd.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
   import { REFERENTIAL_ACTIONS } from '$lib/types/erd';
+  import { defaultConstraintName } from '$lib/utils/ddl-export';
   import type { ReferentialAction } from '$lib/types/erd';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
@@ -50,7 +51,7 @@
   // the name the DDL export gives a constraint without one
   let defaultFkName = $derived.by(() => {
     const cols = columnPairs.map((p) => selectedTable?.columns.find((c) => c.id === p.srcColId)?.name).filter(Boolean);
-    return selectedTable && cols.length ? `fk_${selectedTable.name}_${cols.join('_')}` : '';
+    return selectedTable && cols.length ? defaultConstraintName('fk', selectedTable.name, cols as string[], erdStore.schema.dialect) : '';
   });
 
   let refTableColumns = $derived(
