@@ -1,4 +1,6 @@
-import type { Column, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import { UNSIGNED_TYPES } from '$lib/types/erd';
+import { supportsMaxLength } from './column-length';
 import type { ImportResult } from '$lib/utils/ddl-import-types';
 import { generateId } from '$lib/utils/common';
 import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
@@ -21,42 +23,63 @@ const DBML_TYPE_MAP: Record<string, ColumnType> = {
   integer: 'INT',
   bigint: 'BIGINT',
   smallint: 'SMALLINT',
-  tinyint: 'SMALLINT',
+  tinyint: 'TINYINT',
+  mediumint: 'MEDIUMINT',
+  int2: 'SMALLINT',
+  int4: 'INT',
+  int8: 'BIGINT',
+  bit: 'BIT',
+  time: 'TIME',
   varchar: 'VARCHAR',
   char: 'CHAR',
   text: 'TEXT',
+  // names the DBML export writes for SQL Server-style types
+  nvarchar: 'NVARCHAR',
+  nchar: 'NCHAR',
+  ntext: 'NTEXT',
+  money: 'MONEY',
+  datetimeoffset: 'DATETIMEOFFSET',
+  year: 'YEAR',
+  interval: 'INTERVAL',
+  varbinary: 'VARBINARY',
+  binary: 'BINARY',
+  blob: 'BLOB',
+  bytea: 'BLOB',
   bool: 'BOOLEAN',
   boolean: 'BOOLEAN',
   date: 'DATE',
   datetime: 'DATETIME',
   timestamp: 'TIMESTAMP',
-  timestamptz: 'TIMESTAMP',
+  timestamptz: 'DATETIMEOFFSET',
   decimal: 'DECIMAL',
-  numeric: 'DECIMAL',
+  numeric: 'NUMERIC',
   float: 'FLOAT',
-  real: 'FLOAT',
+  float4: 'REAL',
+  float8: 'DOUBLE',
+  real: 'REAL',
   double: 'DOUBLE',
   json: 'JSON',
-  jsonb: 'JSON',
+  jsonb: 'JSONB',
   uuid: 'UUID',
   enum: 'ENUM',
   serial: 'INT',
   bigserial: 'BIGINT',
 };
 
-function normalizeType(raw: string): { type: ColumnType; length?: number; scale?: number } {
-  // Handle type(length) or type(precision,scale)
-  const match = raw.match(/^(\w+)\s*(?:\((\d+)(?:\s*,\s*(\d+))?\))?$/);
+function normalizeType(raw: string): { type: ColumnType; length?: ColumnLength; scale?: number } {
+  // Handle type(length), type(MAX) or type(precision,scale)
+  const match = raw.match(/^(\w+)\s*(?:\((\d+|max)(?:\s*,\s*(\d+))?\))?$/i);
   if (!match) return { type: 'VARCHAR' };
 
   const typeName = match[1].toLowerCase();
-  const length = match[2] ? parseInt(match[2]) : undefined;
+  const mappedType = DBML_TYPE_MAP[typeName] ?? 'VARCHAR';
+  const length: ColumnLength | undefined = !match[2] ? undefined
+    : /^max$/i.test(match[2]) ? (supportsMaxLength(mappedType) ? 'MAX' : undefined)
+    : parseInt(match[2]);
   const scale = match[3] ? parseInt(match[3]) : undefined;
 
-  const mapped = DBML_TYPE_MAP[typeName] ?? 'VARCHAR';
-
   // serial/bigserial imply auto-increment (handled in column parsing)
-  return { type: mapped, length, scale };
+  return { type: mappedType, length, scale };
 }
 
 interface ParsedRef {
@@ -66,12 +89,97 @@ interface ParsedRef {
   toColumns: string[];
   onDelete: ReferentialAction;
   onUpdate: ReferentialAction;
+  name?: string;
 }
 
 interface TableAlias {
   name: string;
   alias: string;
 }
+
+/** A DBML name: a word or "a quoted name" (\" and \\ escaped). */
+const QID = String.raw`(?:"(?:[^"\\]|\\.)*"|[\w$]+)`;
+/** A name with its schema: name, schema.name, "a schema"."a name" */
+const QNAME = String.raw`${QID}(?:\s*\.\s*${QID})*`;
+
+/** A name as written, without its quotes. */
+function unquote(raw: string): string {
+  const t = raw.trim();
+  return /^"[\s\S]*"$/.test(t) ? t.slice(1, -1).replace(/\\(.)/g, '$1') : t;
+}
+
+/**
+ * Split on a separator outside strings, quoted names, `expressions` and parentheses.
+ * ("a.b"."c" on '.', (x, "y,z") on ',')
+ */
+function splitOutside(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== ch) j += text[j] === '\\' && ch !== '`' ? 2 : 1;
+      current += text.slice(i, j + 1);
+      i = j;
+    } else if (ch === '(') { depth++; current += ch; }
+    else if (ch === ')') { depth--; current += ch; }
+    else if (ch === sep && depth === 0) { parts.push(current); current = ''; }
+    else current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
+/** The [settings] that end a line, found outside strings: [note: 'a ] b'] */
+function trailingSettings(line: string): { before: string; settings: string } {
+  const t = line.trim();
+  if (!t.endsWith(']')) return { before: t, settings: '' };
+  let depth = 0;
+  for (let i = t.length - 1; i >= 0; i--) {
+    const ch = t[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i - 1;
+      while (j >= 0 && !(t[j] === ch && t[j - 1] !== '\\')) j--;
+      i = j;
+    } else if (ch === ']') depth++;
+    else if (ch === '[' && --depth === 0) return { before: t.slice(0, i).trim(), settings: t.slice(i + 1, -1) };
+  }
+  return { before: t, settings: '' };
+}
+
+/** DBML without its // and /* *\/ comments; strings, '''notes''' and quoted names kept. */
+function stripDbmlComments(source: string): string {
+  let out = '';
+  let i = 0;
+  while (i < source.length) {
+    if (source.startsWith("'''", i)) {
+      const end = source.indexOf("'''", i + 3);
+      const stop = end === -1 ? source.length : end + 3;
+      out += source.slice(i, stop);
+      i = stop;
+    } else if (source[i] === "'" || source[i] === '"' || source[i] === '`') {
+      const q = source[i];
+      let j = i + 1;
+      while (j < source.length && source[j] !== q && source[j] !== '\n') j += source[j] === '\\' && q !== '`' ? 2 : 1;
+      out += source.slice(i, j + 1);
+      i = j + 1;
+    } else if (source.startsWith('//', i)) {
+      const end = source.indexOf('\n', i);
+      i = end === -1 ? source.length : end;
+    } else if (source.startsWith('/*', i)) {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? source.length : end + 2;
+    } else {
+      out += source[i++];
+    }
+  }
+  return out;
+}
+
+/** "schema"."table" → its parts, unquoted. */
+const nameParts = (raw: string) => splitOutside(raw.trim(), '.').map(unquote);
 
 /**
  * Import DBML source into ERD tables.
@@ -95,24 +203,22 @@ export function importDBML(
   const warnings: string[] = [];
 
   // Strip single-line comments and multi-line comments
-  const cleaned = source
-    .replace(/\/\/[^\n]*/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const cleaned = stripDbmlComments(source);
 
   // Collect enums: Enum name { val1\n val2 }
   const enums = new Map<string, string[]>();
-  const enumRegex = /Enum\s+([\w.]+)\s*\{([^}]*)\}/gi;
+  const enumRegex = new RegExp(String.raw`Enum\s+(${QNAME})\s*\{([^}]*)\}`, 'gi');
   let enumMatch;
   while ((enumMatch = enumRegex.exec(cleaned)) !== null) {
-    const enumName = enumMatch[1];
+    const enumName = nameParts(enumMatch[1]).join('.');
     const body = enumMatch[2];
     const values: string[] = [];
     for (const line of body.split('\n')) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       // Value can be: val [note: 'text']
-      const valMatch = trimmed.match(/^([\w]+)/);
-      if (valMatch) values.push(valMatch[1]);
+      const valMatch = trimmed.match(new RegExp(`^${QID}`));
+      if (valMatch) values.push(unquote(valMatch[0]));
     }
     enums.set(enumName, values);
     enums.set(enumName.toLowerCase(), values);
@@ -129,12 +235,13 @@ export function importDBML(
   // Match Table blocks: Table schema.name as alias { ... }
   // Use a manual approach for nested braces
   const tableStarts: { fullName: string; alias?: string; bodyStart: number }[] = [];
-  const tableRegex = /Table\s+([\w.]+)(?:\s+as\s+(\w+))?\s*\{/gi;
+  // Table schema.name as alias [headercolor: #abc] {
+  const tableRegex = new RegExp(String.raw`\bTable\s+(${QNAME})(?:\s+as\s+(${QID}))?\s*(?:\[[^\]]*\])?\s*\{`, 'gi');
   let tMatch;
   while ((tMatch = tableRegex.exec(cleaned)) !== null) {
     tableStarts.push({
       fullName: tMatch[1],
-      alias: tMatch[2],
+      alias: tMatch[2] && unquote(tMatch[2]),
       bodyStart: tMatch.index + tMatch[0].length,
     });
   }
@@ -149,12 +256,12 @@ export function importDBML(
     // Parse schema.name
     let schema: string | undefined;
     let tableName: string;
-    if (ts.fullName.includes('.')) {
-      const parts = ts.fullName.split('.');
+    const parts = nameParts(ts.fullName);
+    if (parts.length > 1) {
       schema = parts[0];
       tableName = parts.slice(1).join('.');
     } else {
-      tableName = ts.fullName;
+      tableName = parts[0];
     }
 
     if (ts.alias) {
@@ -231,13 +338,15 @@ export function importDBML(
   }
 
   // Parse standalone Ref statements
-  const refRegex = /Ref(?:\s+\w+)?\s*:\s*([^\n{]+?)(?:\s*\[([^\]]*)\])?\s*(?:\n|$)/gi;
+  const refRegex = /Ref(?:\s+(\w+|"(?:[^"\\]|\\.)*"))?\s*:\s*([^\n{]+?)(?:\s*\[([^\]]*)\])?\s*(?:\n|$)/gi;
   let rMatch;
   while ((rMatch = refRegex.exec(cleaned)) !== null) {
-    const refBody = rMatch[1].trim();
-    const settings = rMatch[2] || '';
+    const refBody = rMatch[2].trim();
+    const settings = rMatch[3] || '';
     const parsed = parseRefExpression(refBody, settings);
     if (parsed) {
+      const name = rMatch[1]?.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1');
+      if (name) parsed.name = name;
       pendingRefs.push(parsed);
     }
   }
@@ -294,6 +403,7 @@ export function importDBML(
       referencedColumnIds: toColIds,
       onDelete: ref.onDelete,
       onUpdate: ref.onUpdate,
+      ...(ref.name ? { name: ref.name } : {}),
     });
   }
 
@@ -358,9 +468,11 @@ function splitTableBody(body: string): TableBodySections {
   }
 
   // Find Note: 'text' or Note { 'text' }
-  const noteMatch = body.match(/Note\s*:\s*'([^']*)'/i) || body.match(/Note\s*:\s*"([^"]*)"/i);
+  // Note: 'text' / "text" / '''multi-line''', or Note { 'text' }
+  const noteMatch = body.match(/(?:^|\n)\s*Note\s*(?::|\{)\s*('''[\s\S]*?'''|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")/i);
   if (noteMatch) {
-    noteBody = noteMatch[1];
+    const raw = noteMatch[1];
+    noteBody = raw.startsWith("'''") ? raw.slice(3, -3).replace(/^\n|\n\s*$/g, '') : unescapeDbmlString(raw);
   }
 
   // Extract column lines (everything outside Indexes/Note blocks)
@@ -410,6 +522,22 @@ interface ParsedColumn {
   isSerial: boolean;
 }
 
+/** A DBML string ('…' or "…", with \' \" \\ \n escapes) as plain text; anything else as is. */
+function unescapeDbmlString(raw: string): string {
+  const m = /^(['"])([\s\S]*)\1$/.exec(raw);
+  return m ? m[2].replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c)) : raw.replace(/^`|`$/g, '');
+}
+
+/**
+ * A DBML default as the model keeps defaults (SQL text): a string becomes a
+ * SQL string literal, an `expression` its text, numbers and keywords stay.
+ */
+function dbmlDefaultToSql(raw: string): string {
+  if (/^`[\s\S]*`$/.test(raw)) return raw.slice(1, -1);
+  if (/^(['"])[\s\S]*\1$/.test(raw)) return `'${unescapeDbmlString(raw).replace(/'/g, "''")}'`;
+  return raw;
+}
+
 function parseColumnLine(
   line: string,
   enums: Map<string, string[]>,
@@ -421,20 +549,28 @@ function parseColumnLine(
   // Column format: name type [settings]
   // Also handle: name type(length) [settings]
 
-  const settingsMatch = line.match(/\[([^\]]*)\]\s*$/);
-  const settings = settingsMatch ? settingsMatch[1] : '';
-  const beforeSettings = settingsMatch ? line.slice(0, settingsMatch.index).trim() : line.trim();
+  const { before: beforeSettings, settings } = trailingSettings(line);
 
-  // Split name and type — first token is name, rest is type
-  const tokens = beforeSettings.match(/^(\w+)\s+(.+)$/);
+  // Split name and type — first token is name (a word or "a quoted name"), rest is type
+  const tokens = beforeSettings.match(new RegExp(`^(${QID})\\s+(.+)$`));
   if (!tokens) return null;
 
-  const colName = tokens[1];
-  const rawType = tokens[2].trim();
+  const colName = unquote(tokens[1]);
+  let rawType = tokens[2].trim();
+  // "int unsigned" (MySQL's UNSIGNED, quoted as the type has two words)
+  let unsigned = false;
+  const quoted = rawType.match(/^"(.*)"$/);
+  if (quoted) {
+    rawType = quoted[1].trim();
+    if (/\s+unsigned$/i.test(rawType)) {
+      rawType = rawType.replace(/\s+unsigned$/i, '');
+      unsigned = true;
+    }
+  }
 
   // Check if this is an enum reference
   let enumValues: string[] | undefined;
-  let typeInfo: { type: ColumnType; length?: number; scale?: number };
+  let typeInfo: { type: ColumnType; length?: ColumnLength; scale?: number };
 
   const enumVals = enums.get(rawType) || enums.get(rawType.toLowerCase());
   if (enumVals) {
@@ -472,9 +608,9 @@ function parseColumnLine(
       } else if (lower === 'increment') {
         autoIncrement = true;
       } else if (lower.startsWith('default:')) {
-        defaultValue = trimmed.slice('default:'.length).trim().replace(/^['"`]|['"`]$/g, '');
+        defaultValue = dbmlDefaultToSql(trimmed.slice('default:'.length).trim());
       } else if (lower.startsWith('note:')) {
-        comment = trimmed.slice('note:'.length).trim().replace(/^['"`]|['"`]$/g, '');
+        comment = unescapeDbmlString(trimmed.slice('note:'.length).trim());
       } else if (lower.startsWith('ref:')) {
         const refExpr = trimmed.slice('ref:'.length).trim();
         parseInlineRef(refExpr, tableName, colName, pendingRefs);
@@ -495,6 +631,7 @@ function parseColumnLine(
       primaryKey: pk,
       unique,
       autoIncrement,
+      ...(unsigned && UNSIGNED_TYPES.has(typeInfo.type) ? { unsigned: true } : {}),
       ...(defaultValue !== undefined ? { defaultValue } : {}),
       ...(comment ? { comment } : {}),
       ...(enumValues ? { enumValues } : {}),
@@ -517,8 +654,9 @@ function splitSettings(settings: string): string[] {
     const ch = settings[i];
     if (inQuote) {
       current += ch;
-      if (ch === quoteChar) inQuote = false;
-    } else if (ch === "'" || ch === '"') {
+      if (ch === '\\' && quoteChar !== '`' && i + 1 < settings.length) current += settings[++i];
+      else if (ch === quoteChar) inQuote = false;
+    } else if (ch === "'" || ch === '"' || ch === '`') {
       inQuote = true;
       quoteChar = ch;
       current += ch;
@@ -546,12 +684,15 @@ function parseInlineRef(
   pendingRefs: ParsedRef[],
 ) {
   // Format: > table.col or < table.col or - table.col
-  const match = expr.match(/^([><\-])\s*([\w.]+)\.([\w.]+)$/);
-  if (!match) return;
+  const match = expr.match(/^(<>|[><\-])\s*([\s\S]+)$/);
+  // <> is many-to-many: a join table, not an FK
+  if (!match || match[1] === '<>') return;
+  const target = nameParts(match[2]);
+  if (target.length < 2) return;
 
   const direction = match[1];
-  const targetTable = match[2];
-  const targetCol = match[3];
+  const targetTable = target.slice(0, -1).join('.');
+  const targetCol = target[target.length - 1];
 
   if (direction === '>') {
     // many-to-one: fromTable.fromColumn > targetTable.targetCol
@@ -589,16 +730,23 @@ function parseInlineRef(
 function parseRefExpression(expr: string, settings: string): ParsedRef | null {
   // Format: table1.col1 > table2.col2
   // Or: table1.(col1, col2) > table2.(col1, col2)
-  const match = expr.match(
-    /^([\w.]+)\.([\w]+|\([^)]+\))\s*([><\-])\s*([\w.]+)\.([\w]+|\([^)]+\))$/,
-  );
-  if (!match) return null;
+  // the operator, outside quoted names: >, <, - (<> is many-to-many: no FK)
+  let at = -1;
+  let op = '';
+  for (const candidate of ['<>', '>', '<', '-']) {
+    at = findOutside(expr, candidate);
+    if (at !== -1) { op = candidate; break; }
+  }
+  if (at === -1 || op === '<>') return null;
+  const left = parseRefSide(expr.slice(0, at));
+  const right = parseRefSide(expr.slice(at + op.length));
+  if (!left || !right) return null;
 
-  const leftTable = match[1];
-  const leftCols = parseColumnList(match[2]);
-  const direction = match[3];
-  const rightTable = match[4];
-  const rightCols = parseColumnList(match[5]);
+  const leftTable = left.table;
+  const leftCols = left.columns;
+  const direction = op;
+  const rightTable = right.table;
+  const rightCols = right.columns;
 
   // Parse settings [delete: cascade, update: no action]
   let onDelete: ReferentialAction = 'NO ACTION';
@@ -623,10 +771,37 @@ function parseRefExpression(expr: string, settings: string): ParsedRef | null {
 }
 
 function parseColumnList(raw: string): string[] {
-  if (raw.startsWith('(') && raw.endsWith(')')) {
-    return raw.slice(1, -1).split(',').map((s) => s.trim());
+  const t = raw.trim();
+  if (t.startsWith('(') && t.endsWith(')')) {
+    return splitOutside(t.slice(1, -1), ',').map(unquote);
   }
-  return [raw];
+  return [unquote(t)];
+}
+
+/** Where a two-character operator first appears outside quotes, or -1. */
+function findOutside(text: string, needle: string): number {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
+      i = j;
+    } else if (text.startsWith(needle, i)) return i;
+  }
+  return -1;
+}
+
+/** One side of a Ref: schema.table.col or schema.table.(col1, col2), names maybe quoted. */
+function parseRefSide(raw: string): { table: string; columns: string[] } | null {
+  const t = raw.trim();
+  if (t.endsWith(')')) {
+    const open = t.lastIndexOf('.(');
+    if (open === -1) return null;
+    return { table: nameParts(t.slice(0, open)).join('.'), columns: parseColumnList(t.slice(open + 1)) };
+  }
+  const parts = nameParts(t);
+  if (parts.length < 2) return null;
+  return { table: parts.slice(0, -1).join('.'), columns: [parts[parts.length - 1]] };
 }
 
 function parseRefAction(raw: string): ReferentialAction {
@@ -652,9 +827,7 @@ function parseIndexesBlock(
 
     // Parse: col [unique, name: 'idx_name']
     // Or: (col1, col2) [unique, name: 'idx_name']
-    const settingsMatch = trimmed.match(/\[([^\]]*)\]\s*$/);
-    const settings = settingsMatch ? settingsMatch[1] : '';
-    const beforeSettings = settingsMatch ? trimmed.slice(0, settingsMatch.index).trim() : trimmed;
+    const { before: beforeSettings, settings } = trailingSettings(trimmed);
 
     const colNames = parseColumnList(beforeSettings.trim());
 
@@ -686,8 +859,8 @@ function parseIndexesBlock(
           }
           continue;
         }
-        const nameMatch = part.trim().match(/^name\s*:\s*['"]?([^'"]+)['"]?$/i);
-        if (nameMatch) idxName = nameMatch[1];
+        const nameMatch = part.trim().match(/^name\s*:\s*([\s\S]+)$/i);
+        if (nameMatch) idxName = unescapeDbmlString(nameMatch[1].trim());
       }
     }
 

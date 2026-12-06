@@ -261,3 +261,18 @@ for (const style of ['Orthogonal', 'Bezier', 'Rounded']) {
     await expect.poll(geometry).toEqual(moved); expect((await savedSchema(page))!.tables).toEqual(after.tables);
   });
 }
+
+test('FK constraint name: placeholder shows the default, a name persists, clearing goes back to the default', async ({ page }) => {
+  let modal = await edit(page);
+  const name = modal.getByTestId('fk-name-input');
+  await expect(name).toHaveValue('');
+  await expect(name).toHaveAttribute('placeholder', 'fk_child_child_id_child_tenant');
+  await name.fill('child_owned_by_parent');
+  await modal.getByTestId('fk-submit').click();
+  await expect.poll(async () => (await currentFk(page))?.name).toBe('child_owned_by_parent');
+  modal = await edit(page);
+  await expect(modal.getByTestId('fk-name-input')).toHaveValue('child_owned_by_parent');
+  await modal.getByTestId('fk-name-input').fill('');
+  await modal.getByTestId('fk-submit').click();
+  await expect.poll(async () => (await currentFk(page))?.name).toBeUndefined();
+});

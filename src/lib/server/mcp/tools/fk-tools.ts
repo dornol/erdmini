@@ -18,8 +18,9 @@ export const registerFkTools: RegisterFn = (server, ctx) => {
       referencedColumnIds: z.array(z.string().max(256)).max(100).describe('Referenced column IDs'),
       onDelete: z.enum(['CASCADE', 'SET NULL', 'RESTRICT', 'NO ACTION']).optional().describe('ON DELETE action'),
       onUpdate: z.enum(['CASCADE', 'SET NULL', 'RESTRICT', 'NO ACTION']).optional().describe('ON UPDATE action'),
+      name: z.string().max(128).optional().describe('Constraint name used in DDL; omitted → fk_<table>_<columns>'),
     },
-    async ({ projectId, tableId, columnIds, referencedTableId, referencedColumnIds, onDelete, onUpdate }) => {
+    async ({ projectId, tableId, columnIds, referencedTableId, referencedColumnIds, onDelete, onUpdate, name }) => {
       requireAccess(projectId, 'editor');
       const schema = getSchemaOrFail(projectId);
       const srcTable = schema.tables.find(t => t.id === tableId);
@@ -45,6 +46,7 @@ export const registerFkTools: RegisterFn = (server, ctx) => {
         referencedColumnIds,
         onDelete: onDelete as ReferentialAction | undefined,
         onUpdate: onUpdate as ReferentialAction | undefined,
+        name,
       });
       if (!result) {
         return { content: [{ type: 'text', text: 'Table not found' }], isError: true };
@@ -70,6 +72,7 @@ export const registerFkTools: RegisterFn = (server, ctx) => {
       onDelete: z.enum(['CASCADE', 'SET NULL', 'RESTRICT', 'NO ACTION']).optional().describe('ON DELETE action'),
       onUpdate: z.enum(['CASCADE', 'SET NULL', 'RESTRICT', 'NO ACTION']).optional().describe('ON UPDATE action'),
       label: z.string().max(256).optional().describe('Relationship label displayed on the FK line (e.g. "places", "belongs to")'),
+      name: z.string().max(128).optional().describe('Constraint name used in DDL; empty string → back to fk_<table>_<columns>'),
     },
     async ({ projectId, tableId, fkId, ...patch }) => {
       requireAccess(projectId, 'editor');

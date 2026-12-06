@@ -250,7 +250,7 @@ Ref: reviews.product_id > products.id [delete: cascade]
     const status = findCol(products, 'status');
     expect(status.type).toBe('ENUM');
     expect(status.enumValues).toEqual(['draft', 'active', 'archived']);
-    expect(status.defaultValue).toBe('draft');
+    expect(status.defaultValue).toBe("'draft'");
     const metadata = findCol(products, 'metadata');
     expect(metadata.type).toBe('JSON');
     const weight = findCol(products, 'weight');
@@ -766,8 +766,8 @@ Ref: payroll.employee_id > employees.id [delete: cascade]
 
   it('should handle PostgreSQL-specific types', () => {
     const employees = findTable(result.tables, 'employees');
-    expect(findCol(employees, 'created_at').type).toBe('TIMESTAMP'); // timestamptz
-    expect(findCol(employees, 'profile_data').type).toBe('JSON'); // jsonb
+    expect(findCol(employees, 'created_at').type).toBe('DATETIMEOFFSET'); // timestamptz keeps its time zone
+    expect(findCol(employees, 'profile_data').type).toBe('JSONB');
     expect(findCol(employees, 'hire_date').type).toBe('DATE');
     expect(findCol(employees, 'salary').type).toBe('DECIMAL');
     expect(findCol(employees, 'salary').length).toBe(12);
@@ -1222,11 +1222,11 @@ describe('Integration: Edge cases (DBML)', () => {
       }
     `);
     const t = findTable(result.tables, 't');
-    expect(findCol(t, 'created_at').type).toBe('TIMESTAMP');
-    expect(findCol(t, 'amount').type).toBe('DECIMAL');
+    expect(findCol(t, 'created_at').type).toBe('DATETIMEOFFSET');
+    expect(findCol(t, 'amount').type).toBe('NUMERIC');
     expect(findCol(t, 'amount').length).toBe(10);
     expect(findCol(t, 'amount').scale).toBe(2);
-    expect(findCol(t, 'score').type).toBe('FLOAT');
+    expect(findCol(t, 'score').type).toBe('REAL');
   });
 
   it('should handle empty table', () => {
@@ -1285,7 +1285,7 @@ describe('Integration: Edge cases (DBML)', () => {
       }
     `);
     const t = findTable(result.tables, 't');
-    expect(findCol(t, 'status').defaultValue).toBe('pending');
+    expect(findCol(t, 'status').defaultValue).toBe("'pending'");
     expect(findCol(t, 'count').defaultValue).toBe('0');
     expect(findCol(t, 'flag').defaultValue).toBe('false');
   });

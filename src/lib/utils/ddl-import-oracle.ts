@@ -11,21 +11,21 @@ export function preprocessOracle(sql: string): OraclePreprocessResult {
   const identityColumns = new Map<string, Set<string>>();
 
   // Extract COMMENT ON TABLE
-  const tableCommentRe = /COMMENT\s+ON\s+TABLE\s+(?:"\w+"\.)?"?(\w+)"?\s+IS\s+'([^']*)'/gi;
+  const tableCommentRe = /COMMENT\s+ON\s+TABLE\s+(?:"\w+"\.)?"?(\w+)"?\s+IS\s+'((?:[^']|'')*)'/gi;
   let m: RegExpExecArray | null;
   while ((m = tableCommentRe.exec(sql)) !== null) {
-    tableComments.set(m[1], m[2]);
+    tableComments.set(m[1], m[2].replace(/''/g, "'"));
   }
 
   // Extract COMMENT ON COLUMN
-  const colCommentRe = /COMMENT\s+ON\s+COLUMN\s+(?:"\w+"\.)?"?(\w+)"?\."?(\w+)"?\s+IS\s+'([^']*)'/gi;
+  const colCommentRe = /COMMENT\s+ON\s+COLUMN\s+(?:"\w+"\.)?"?(\w+)"?\."?(\w+)"?\s+IS\s+'((?:[^']|'')*)'/gi;
   while ((m = colCommentRe.exec(sql)) !== null) {
     if (!colComments.has(m[1])) colComments.set(m[1], new Map());
-    colComments.get(m[1])!.set(m[2], m[3]);
+    colComments.get(m[1])!.set(m[2], m[3].replace(/''/g, "'"));
   }
 
   // Extract IDENTITY columns (GENERATED ... AS IDENTITY)
-  const tableHeaderRe = /CREATE\s+TABLE\s+(?:"\w+"\.)?"?(\w+)"?\s*\(/gi;
+  const tableHeaderRe = /CREATE\s+(?:GLOBAL\s+TEMPORARY\s+)?TABLE\s+(?:"?\w+"?\.)?"?(\w+)"?\s*\(/gi;
   while ((m = tableHeaderRe.exec(sql)) !== null) {
     const tableName = m[1];
     // Use paren depth tracking to find matching ')'
@@ -38,7 +38,7 @@ export function preprocessOracle(sql: string): OraclePreprocessResult {
     }
     if (depth !== 0) continue;
     const body = sql.slice(bodyStart, idx - 1);
-    const identityRe = /^\s*"?(\w+)"?\s+.*GENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY/gim;
+    const identityRe = /^\s*"?(\w+)"?\s+.*GENERATED\s+(?:ALWAYS|BY\s+DEFAULT(?:\s+ON\s+NULL)?)\s+AS\s+IDENTITY/gim;
     let cm: RegExpExecArray | null;
     while ((cm = identityRe.exec(body)) !== null) {
       if (!identityColumns.has(tableName)) identityColumns.set(tableName, new Set());
@@ -48,7 +48,7 @@ export function preprocessOracle(sql: string): OraclePreprocessResult {
 
   let cleaned = sql;
   // Remove COMMENT ON statements
-  cleaned = cleaned.replace(/COMMENT\s+ON\s+(?:TABLE|COLUMN)\s+[^;]*;/gi, '');
+  cleaned = cleaned.replace(/COMMENT\s+ON\s+(?:TABLE|COLUMN)\s+(?:[^;']|'(?:[^']|'')*')*;/gi, '');
   // Remove ALTER TABLE FK statements (will be re-parsed)
   // Remove Oracle-specific syntax
   cleaned = cleanOracleSyntax(cleaned);
@@ -57,10 +57,17 @@ export function preprocessOracle(sql: string): OraclePreprocessResult {
 }
 
 export function cleanOracleSyntax(sql: string): string {
+  // Full-line comments (SQL Developer puts a banner before every statement)
+  sql = sql.replace(/^[ \t]*--.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
   // Remove / batch separators (Oracle SQL*Plus)
   sql = sql.replace(/^\s*\/\s*$/gm, '');
-  // Remove GENERATED ... AS IDENTITY
-  sql = sql.replace(/\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY(?:\s*\([^)]*\))?/gi, '');
+  // Remove GENERATED ... AS IDENTITY with its sequence options, inline (SQL Developer) or in parentheses
+  sql = sql.replace(
+    /\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT(?:\s+ON\s+NULL)?)\s+AS\s+IDENTITY(?:\s*\([^)]*\)|(?:\s+(?:(?:MINVALUE|MAXVALUE|INCREMENT\s+BY|START\s+WITH|CACHE)\s+-?\d+|NOMINVALUE|NOMAXVALUE|NOCACHE|NOORDER|ORDER|NOCYCLE|CYCLE|NOKEEP|KEEP|NOSCALE|SCALE|NOEXTEND|EXTEND))*)/gi,
+    '',
+  );
+  // Length semantics: VARCHAR2(20 BYTE) / VARCHAR2(20 CHAR)
+  sql = sql.replace(/\(\s*(\d+)\s+(?:BYTE|CHAR)\s*\)/gi, '($1)');
   // VARCHAR2 → VARCHAR
   sql = sql.replace(/\bVARCHAR2\b/gi, 'VARCHAR');
   // NVARCHAR2 → VARCHAR
@@ -70,6 +77,15 @@ export function cleanOracleSyntax(sql: string): string {
   // CLOB/NCLOB → TEXT
   sql = sql.replace(/\bNCLOB\b/gi, 'TEXT');
   sql = sql.replace(/\bCLOB\b/gi, 'TEXT');
+  // BLOB / LONG RAW: the PostgreSQL grammar used for Oracle knows BYTEA (normalized back to BLOB)
+  sql = sql.replace(/(?<!["\w])LONG\s+RAW(?!["\w])/gi, 'BYTEA');
+  // LONG (legacy text), NCHAR, TIMESTAMP WITH LOCAL TIME ZONE and INTERVAL … TO …
+  // are not in the PostgreSQL grammar
+  sql = sql.replace(/(?<!["'\w])LONG(?!["'\w])/gi, 'TEXT');
+  sql = sql.replace(/(?<!["'\w])NCHAR(?=\s*\()/gi, 'CHAR');
+  sql = sql.replace(/\bTIMESTAMP(\s*\(\s*\d+\s*\))?\s+WITH\s+LOCAL\s+TIME\s+ZONE\b/gi, (_m, p: string | undefined) => 'TIMESTAMP' + (p?.replace(/\s/g, '') ?? ''));
+  sql = sql.replace(/\bINTERVAL\s+(?:DAY(?:\s*\(\s*\d+\s*\))?\s+TO\s+SECOND|YEAR(?:\s*\(\s*\d+\s*\))?\s+TO\s+MONTH)(?:\s*\(\s*\d+\s*\))?/gi, 'INTERVAL');
+  sql = sql.replace(/(?<!["\w])BLOB(?!["\w])/gi, 'BYTEA');
   // BINARY_DOUBLE → DOUBLE PRECISION
   sql = sql.replace(/\bBINARY_DOUBLE\b/gi, 'DOUBLE PRECISION');
   // BINARY_FLOAT → FLOAT
@@ -79,9 +95,11 @@ export function cleanOracleSyntax(sql: string): string {
   // Remove Oracle keywords: ENABLE, NOVALIDATE, TABLESPACE, PCTFREE, INITRANS, etc.
   sql = sql.replace(/\bENABLE\b/gi, '');
   sql = sql.replace(/\bNOVALIDATE\b/gi, '');
-  sql = sql.replace(/\bTABLESPACE\s+\w+/gi, '');
-  sql = sql.replace(/\bPCTFREE\s+\d+/gi, '');
-  sql = sql.replace(/\bINITRANS\s+\d+/gi, '');
+  sql = sql.replace(/\bTABLESPACE\s+(?:"[^"]+"|\w+)/gi, '');
+  sql = sql.replace(/(?<!["\w])(?:PCTFREE|PCTUSED|INITRANS|MAXTRANS|FREELISTS|FREELIST\s+GROUPS)\s+\d+/gi, '');
+  sql = sql.replace(/(?<!["\w])COMPUTE\s+STATISTICS(?!["\w])/gi, '');
+  // table options (identifiers in dumps are quoted, so a quoted "PARALLEL" column is left alone)
+  sql = sql.replace(/(?<!["\w])(?:NOCOMPRESS|COMPRESS(?:\s+(?:BASIC|FOR\s+\w+(?:\s+\w+)?))?|NOPARALLEL|PARALLEL|NOMONITORING|MONITORING|NOROWDEPENDENCIES|ROWDEPENDENCIES|DISABLE\s+ROW\s+MOVEMENT|ENABLE\s+ROW\s+MOVEMENT)(?!["\w])/gi, '');
   sql = sql.replace(/\bSTORAGE\s*\([^)]*\)/gi, '');
   sql = sql.replace(/\bLOGGING\b/gi, '');
   sql = sql.replace(/\bNOLOGGING\b/gi, '');
@@ -101,26 +119,28 @@ export interface H2PreprocessResult {
 }
 
 export function preprocessH2(sql: string): H2PreprocessResult {
+  // H2 SCRIPT writes CREATE CACHED|MEMORY TABLE
+  sql = sql.replace(/\bCREATE\s+(?:CACHED|MEMORY)\s+TABLE\b/gi, 'CREATE TABLE');
   const tableComments = new Map<string, string>();
   const colComments = new Map<string, Map<string, string>>();
   const identityColumns = new Map<string, Set<string>>();
 
   // Extract COMMENT ON TABLE
-  const tableCommentRe = /COMMENT\s+ON\s+TABLE\s+(?:"\w+"\.)?"?(\w+)"?\s+IS\s+'([^']*)'/gi;
+  const tableCommentRe = /COMMENT\s+ON\s+TABLE\s+(?:"\w+"\.)?"?(\w+)"?\s+IS\s+'((?:[^']|'')*)'/gi;
   let m: RegExpExecArray | null;
   while ((m = tableCommentRe.exec(sql)) !== null) {
-    tableComments.set(m[1], m[2]);
+    tableComments.set(m[1], m[2].replace(/''/g, "'"));
   }
 
   // Extract COMMENT ON COLUMN
-  const colCommentRe = /COMMENT\s+ON\s+COLUMN\s+(?:"\w+"\.)?"?(\w+)"?\."?(\w+)"?\s+IS\s+'([^']*)'/gi;
+  const colCommentRe = /COMMENT\s+ON\s+COLUMN\s+(?:"\w+"\.)?"?(\w+)"?\."?(\w+)"?\s+IS\s+'((?:[^']|'')*)'/gi;
   while ((m = colCommentRe.exec(sql)) !== null) {
     if (!colComments.has(m[1])) colComments.set(m[1], new Map());
-    colComments.get(m[1])!.set(m[2], m[3]);
+    colComments.get(m[1])!.set(m[2], m[3].replace(/''/g, "'"));
   }
 
   // Extract IDENTITY columns (GENERATED BY DEFAULT AS IDENTITY / AUTO_INCREMENT)
-  const tableHeaderReH2 = /CREATE\s+TABLE\s+(?:"\w+"\.)?"?(\w+)"?\s*\(/gi;
+  const tableHeaderReH2 = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?\w+"?\.)?"?(\w+)"?\s*\(/gi;
   while ((m = tableHeaderReH2.exec(sql)) !== null) {
     const tableName = m[1];
     let depth = 1, idx = m.index + m[0].length;
@@ -142,7 +162,14 @@ export function preprocessH2(sql: string): H2PreprocessResult {
 
   let cleaned = sql;
   // Remove COMMENT ON statements
-  cleaned = cleaned.replace(/COMMENT\s+ON\s+(?:TABLE|COLUMN)\s+[^;]*;/gi, '');
+  cleaned = cleaned.replace(/COMMENT\s+ON\s+(?:TABLE|COLUMN)\s+(?:[^;']|'(?:[^']|'')*')*;/gi, '');
+  // H2 SCRIPT: constraint names are schema-qualified and FKs end in NOCHECK
+  cleaned = cleaned.replace(/(\bCONSTRAINT\s+)(?:"[^"]+"|\w+)\s*\.\s*("[^"]+"|\w+)/gi, '$1$2');
+  cleaned = cleaned.replace(/\s+NOCHECK\b/gi, '');
+  // Large-object types, spelled out by H2 2.x; the PostgreSQL grammar used here knows BYTEA / TEXT
+  cleaned = cleaned.replace(/(?<!["\w])(?:BINARY\s+LARGE\s+OBJECT|BLOB)(?!["\w])/gi, 'BYTEA');
+  cleaned = cleaned.replace(/(?<!["'\w])VARCHAR_IGNORECASE(?!["'\w])/gi, 'VARCHAR');
+  cleaned = cleaned.replace(/(?<!["\w])(?:CHARACTER\s+LARGE\s+OBJECT|CLOB)(?!["\w])/gi, 'TEXT');
   // Remove IDENTITY keywords
   cleaned = cleaned.replace(/\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY(?:\s*\([^)]*\))?/gi, '');
   cleaned = cleaned.replace(/\bAUTO_INCREMENT\b/gi, '');
@@ -150,4 +177,20 @@ export function preprocessH2(sql: string): H2PreprocessResult {
   cleaned = cleaned.replace(/,(\s*\n?\s*\))/g, '$1');
 
   return { cleanedSql: cleaned, tableComments, colComments, identityColumns };
+}
+
+/**
+ * H2 type spellings the PostgreSQL grammar rejects. Runs before the
+ * unknown-type fallback, so `NATIONAL CHARACTER VARYING` is not read as an
+ * unknown `NATIONAL` type.
+ */
+export function normalizeH2Types(sql: string): string {
+  const word = (re: string) => new RegExp(String.raw`(?<!["'\w])${re}(?!["'\w])`, 'gi');
+  return sql
+    .replace(word(String.raw`NATIONAL\s+(?:CHARACTER|CHAR)\s+VARYING|NVARCHAR|NVARCHAR2|VARCHAR_CASESENSITIVE`), 'VARCHAR')
+    .replace(word(String.raw`NATIONAL\s+(?:CHARACTER|CHAR)|NCHAR`), 'CHAR')
+    .replace(word(String.raw`BINARY\s+VARYING`), 'VARBINARY')
+    .replace(word(String.raw`INTERVAL\s+(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s+TO\s+(?:MONTH|HOUR|MINUTE|SECOND)(?:\s*\(\s*\d+\s*\))?)?`), 'INTERVAL')
+    // arrays keep their element type, as for PostgreSQL
+    .replace(/(\w|\))\s+ARRAY(?:\s*\[\s*\d*\s*\])?(?=[\s,)])/gi, '$1');
 }

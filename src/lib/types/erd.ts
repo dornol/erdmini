@@ -19,18 +19,28 @@ export const COLUMN_TYPES: ColumnType[] = [
   'JSON', 'JSONB', 'UUID', 'ENUM',
 ];
 
+/** A column length, or 'MAX' for SQL Server's VARCHAR(MAX) / NVARCHAR(MAX) / VARBINARY(MAX). */
+export type ColumnLength = number | 'MAX';
+
+/** The types MySQL and MariaDB take UNSIGNED on. */
+export const UNSIGNED_TYPES: ReadonlySet<string> = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'BIGINT', 'DECIMAL', 'NUMERIC', 'FLOAT', 'DOUBLE']);
+
 export interface Column {
   id: string;
   name: string;
   domainId?: string;
   type: ColumnType;
-  length?: number;
+  length?: ColumnLength;
   scale?: number;
   nullable: boolean;
   primaryKey: boolean;
   unique: boolean;
   autoIncrement: boolean;
+  /** MySQL / MariaDB UNSIGNED (numeric types only, see UNSIGNED_TYPES): other databases have no unsigned types */
+  unsigned?: boolean;
   defaultValue?: string;
+  /** MySQL / MariaDB `ON UPDATE CURRENT_TIMESTAMP`: the value the row gets on every update */
+  onUpdate?: string;
   check?: string;
   enumValues?: string[];
   comment?: string;
@@ -40,12 +50,14 @@ export interface ColumnDomain {
   id: string;
   name: string;
   type: ColumnType;
-  length?: number;
+  length?: ColumnLength;
   scale?: number;
   nullable: boolean;
   primaryKey: boolean;
   unique: boolean;
   autoIncrement: boolean;
+  /** MySQL / MariaDB UNSIGNED, as on Column */
+  unsigned?: boolean;
   defaultValue?: string;
   check?: string;
   enumValues?: string[];
@@ -88,6 +100,8 @@ export interface ForeignKey {
   onDelete: ReferentialAction;
   onUpdate: ReferentialAction;
   label?: string;
+  /** Constraint name; without one the exports name it fk_<table>_<columns>. */
+  name?: string;
 }
 
 export interface Table {
@@ -144,7 +158,7 @@ export interface ERDSchema {
 }
 
 export const DOMAIN_FIELDS: (keyof Column)[] = [
-  'type', 'length', 'scale', 'nullable', 'primaryKey', 'unique', 'autoIncrement', 'defaultValue', 'check', 'enumValues',
+  'type', 'length', 'scale', 'nullable', 'primaryKey', 'unique', 'autoIncrement', 'unsigned', 'defaultValue', 'check', 'enumValues',
 ];
 
 export type Dialect = 'mysql' | 'postgresql' | 'mariadb' | 'mssql' | 'sqlite' | 'oracle' | 'h2';

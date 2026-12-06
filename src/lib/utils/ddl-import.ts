@@ -1,13 +1,23 @@
 import { protectNativeBinaryTypes } from './ddl-native-types';
 import { protectEscapedSqlIdentifiers } from './sql-identifiers';
-import type { Column, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
-import { COLUMN_TYPES } from '$lib/types/erd';
+import {
+  applyRawConstraints, createTableBodies, extractRawConstraints, maskStrings, matchParen, splitTopLevel,
+  collectNationalTypes, rewriteColumnDefs, statementTableName, stripCreateTableChecks, stripHandledAlters, stripOuterParens, stripPartitionClauses, unquoteIdent,
+} from './ddl-import-raw';
+import { preprocessPostgres, replaceUnknownColumnTypes } from './ddl-import-postgres';
+import { stripUnsupportedClauses } from './ddl-import-compat';
+import { isJsonValidCheck, stripPostgresCasts } from './ddl-export-expr';
+import type { Column, ColumnLength, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import { COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
+import { splitSqlStatements, stripSqlComments } from './sql-text';
+import { defaultConstraintName } from './ddl-export';
+export { splitSqlStatements, stripSqlComments } from './sql-text';
 import { generateId } from '$lib/utils/common';
-import { DEFAULT_MESSAGES, parseRefAction } from './ddl-import-types';
+import { DEFAULT_MESSAGES, parseRefAction, type ParsedIndex } from './ddl-import-types';
 import type { DDLImportMessages, ImportResult } from './ddl-import-types';
 import type { MSSQLAlterFK, MSSQLAlterUQ } from './ddl-import-mssql';
 import { preprocessMSSQL, cleanMSSQLStatement } from './ddl-import-mssql';
-import { preprocessOracle, preprocessH2 } from './ddl-import-oracle';
+import { preprocessOracle, preprocessH2, normalizeH2Types } from './ddl-import-oracle';
 import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
 
 // Re-export public types for external consumers
@@ -30,6 +40,12 @@ function normalizeTypeInternal(raw: string): { type: ColumnType; warning?: { ori
 
   const base = upper.replace(/\s*\([^)]*\)/, '').trim();
 
+  // PostgreSQL arrays (text[], integer[][]) have no ERD equivalent: keep the element type
+  if (/\[\s*\d*\s*\]$/.test(base)) {
+    const element = normalizeTypeInternal(base.replace(/(\[\s*\d*\s*\])+$/, ''));
+    return { type: element.type, warning: { original: raw.trim(), normalized: element.type } };
+  }
+
   if (base === 'SERIAL') return { type: 'INT' };
   if (base === 'BIGSERIAL') return { type: 'BIGINT' };
   if (base === 'SMALLSERIAL') return { type: 'SMALLINT' };
@@ -38,7 +54,9 @@ function normalizeTypeInternal(raw: string): { type: ColumnType; warning?: { ori
   if (base === 'TINYBLOB' || base === 'MEDIUMBLOB' || base === 'LONGBLOB') return { type: 'BLOB' };
   if (base === 'BOOL') return { type: 'BOOLEAN' };
   if (base === 'DATETIME') return { type: 'DATETIME' };
-  if (base === 'TIMESTAMP' || base === 'TIMESTAMPTZ' || base === 'DATETIME2') return { type: 'TIMESTAMP' };
+  if (base === 'TIMESTAMP' || base === 'DATETIME2') return { type: 'TIMESTAMP' };
+  // PostgreSQL's timestamptz is TIMESTAMP WITH TIME ZONE
+  if (base === 'TIMESTAMPTZ') return { type: 'DATETIMEOFFSET' };
   if (base === 'DATETIMEOFFSET') return { type: 'DATETIMEOFFSET' };
   if (base === 'YEAR') return { type: 'YEAR' };
   if (base === 'INTERVAL' || base.startsWith('INTERVAL ')) return { type: 'INTERVAL' };
@@ -226,15 +244,26 @@ function extractDefaultValue(def: any): string | undefined {
   if (!val) return undefined;
   if (val.type === 'number') return String(val.value);
   if (val.type === 'single_quote_string') return `'${val.value}'`;
-  if (val.type === 'null') return 'NULL';
+  // DEFAULT NULL is what a nullable column has anyway (mysqldump writes it on every one)
+  if (val.type === 'null') return undefined;
   if (val.type === 'bool') return val.value ? 'TRUE' : 'FALSE';
+  // bare keyword such as Oracle SYSDATE / CURRENT_USER parsed as a column reference
+  if (val.type === 'column_ref' && !val.table) {
+    const name = val.column?.expr?.value ?? val.column;
+    if (typeof name === 'string') return name;
+  }
+  // PostgreSQL casts: '{}'::jsonb, 'new'::order_status → keep the value
+  if (val.type === 'cast' && val.expr) return extractDefaultValue({ value: val.expr });
   if (val.type === 'function') {
     // e.g. getdate(), CURRENT_TIMESTAMP(), NOW()
     const funcName = val.name?.name?.[0]?.value ?? val.name?.value ?? 'UNKNOWN';
     const args = val.args?.value;
     if (args && args.length > 0) {
-      return `${funcName}(${args.map((a: any) => a.value ?? a).join(', ')})`;
+      return `${funcName}(${args.map((a: any) => extractDefaultValue({ value: a }) ?? a.value ?? a).join(', ')})`;
     }
+    // SQL-standard niladic functions are written without parentheses
+    // (PostgreSQL and SQLite reject CURRENT_TIMESTAMP())
+    if (/^(?:current_timestamp|current_date|current_time|localtimestamp|localtime)$/i.test(funcName)) return funcName.toUpperCase();
     return `${funcName}()`;
   }
   if (typeof val.value === 'string') return val.value;
@@ -267,8 +296,8 @@ function extractFKFromRefDef(refDef: any, fkColumns: any[]): ParsedFK | null {
   if (!refDef.table?.[0]?.table) return null;
   const refTable = refDef.table[0].table;
   const refCols = refDef.definition ?? [];
-  let onDelete: ReferentialAction = 'RESTRICT';
-  let onUpdate: ReferentialAction = 'RESTRICT';
+  let onDelete: ReferentialAction = 'NO ACTION';
+  let onUpdate: ReferentialAction = 'NO ACTION';
   if (refDef.on_action) {
     for (const act of refDef.on_action) {
       const val = act.value?.value ?? '';
@@ -319,62 +348,23 @@ async function getParser(dialect: Dialect): Promise<any> {
  */
 function extractCheckConstraints(sql: string): Map<string, Map<string, string>> {
   const result = new Map<string, Map<string, string>>();
-  const headerRe = /create\s+table\s+(?:\[?\w+\]?\.)?[\[`"]?(\w+)[\]`"]?\s*\(/gi;
-  let tMatch: RegExpExecArray | null;
-  while ((tMatch = headerRe.exec(sql)) !== null) {
-    const tableName = tMatch[1];
-    // Use paren depth tracking to find the matching closing ')'
-    let depth = 1, i = tMatch.index + tMatch[0].length;
-    const start = i;
-    while (i < sql.length && depth > 0) {
-      if (sql[i] === '(') depth++;
-      else if (sql[i] === ')') depth--;
-      i++;
-    }
-    if (depth !== 0) continue;
-    const body = sql.slice(start, i - 1);
-    const colDefs: string[] = [];
-    let d2 = 0, s2 = 0;
-    for (let j = 0; j < body.length; j++) {
-      if (body[j] === '(') d2++;
-      else if (body[j] === ')') d2--;
-      else if (body[j] === ',' && d2 === 0) {
-        colDefs.push(body.slice(s2, j));
-        s2 = j + 1;
-      }
-    }
-    colDefs.push(body.slice(s2));
-
-    for (const colDef of colDefs) {
+  for (const ct of createTableBodies(sql)) {
+    for (const colDef of splitTopLevel(ct.body)) {
       const trimmed = colDef.trim();
       if (/^(constraint|primary|foreign|unique|check|index|key)\b/i.test(trimmed)) continue;
-      const colNameMatch = trimmed.match(/^[\[`"]?(\w+)[\]`"]?\s+/);
+      const colNameMatch = trimmed.match(/^(\[[^\]]+\]|"[^"]+"|`[^`]+`|[\w$]+)\s+/);
       if (!colNameMatch) continue;
-      const colName = colNameMatch[1];
-      const checkMatch = trimmed.match(/\bcheck\s*\(/i);
+      const colName = unquoteIdent(colNameMatch[1]);
+      const checkMatch = maskStrings(trimmed).match(/\bcheck\s*\(/i);
       if (!checkMatch) continue;
-      const checkStart = checkMatch.index! + checkMatch[0].length - 1;
-      let d = 1, ci = checkStart + 1;
-      while (ci < trimmed.length && d > 0) {
-        if (trimmed[ci] === '(') d++;
-        else if (trimmed[ci] === ')') d--;
-        ci++;
-      }
-      if (d === 0) {
-        const expr = trimmed.slice(checkStart + 1, ci - 1).trim();
-        if (!result.has(tableName)) result.set(tableName, new Map());
-        result.get(tableName)!.set(colName, expr);
-      }
+      const open = checkMatch.index! + checkMatch[0].length - 1;
+      const close = matchParen(trimmed, open);
+      if (close === -1) continue;
+      if (!result.has(ct.name)) result.set(ct.name, new Map());
+      result.get(ct.name)!.set(colName, stripOuterParens(trimmed.slice(open + 1, close)));
     }
   }
   return result;
-}
-
-interface ParsedIndex {
-  tableName: string;
-  columnNames: string[];
-  name?: string;
-  unique: boolean;
 }
 
 /**
@@ -383,20 +373,25 @@ interface ParsedIndex {
 function extractIndexStatements(sql: string): ParsedIndex[] {
   const results: ParsedIndex[] = [];
   const identifier = String.raw`(?:\[(?:[^\]]|\]\])+\]|"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|[\w$]+)`;
-  const pattern = new RegExp(String.raw`create\s+(unique\s+)?(?:nonclustered\s+)?index\s+(?:if\s+not\s+exists\s+)?(?:${identifier}\s*\.\s*)?(${identifier})\s+on\s+(?:${identifier}\s*\.\s*)?(${identifier})\s*\(([^)]+)\)`, 'gi');
-  const unquote = (value: string): string => {
-    const quote = value[0];
-    if (quote === '[') return value.slice(1, -1).replace(/\]\]/g, ']');
-    if (quote === '"' || quote === '\x60') return value.slice(1, -1).split(quote + quote).join(quote);
-    return value;
-  };
+  const pattern = new RegExp(String.raw`create\s+(unique\s+)?(?:nonclustered\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?(?:${identifier}\s*\.\s*)?(${identifier})\s+on\s+(?:only\s+)?(?:${identifier}\s*\.\s*)?(${identifier})\s*(?:using\s+\w+\s*)?\(((?:[^()]|\([^()]*\))+)\)`, 'gi');
   let m: RegExpExecArray | null;
   while ((m = pattern.exec(sql)) !== null) {
     const unique = !!m[1];
-    const name = unquote(m[2]);
-    const tableName = unquote(m[3]);
-    const cols = m[4].split(',').map((s) => s.replace(/[\[\]`"]/g, '').replace(/\s+(ASC|DESC)/gi, '').trim()).filter(Boolean);
-    results.push({ tableName, columnNames: cols, name, unique });
+    const name = unquoteIdent(m[2]);
+    const tableName = unquoteIdent(m[3]);
+    const parts = splitTopLevel(m[4]).map((s) => s.trim().replace(/\s+(?:ASC|DESC|NULLS\s+(?:FIRST|LAST))\b[\s\S]*$/i, '').replace(/\s+COLLATE\s+\S+/i, '').replace(/\s+\w+_ops\b/i, '').replace(/\s*\(\s*\d+\s*\)$/, '').trim()).filter(Boolean);
+    const isColumn = new RegExp(String.raw`^${identifier}$`);
+    const expressions = parts.filter((p) => !isColumn.test(p));
+    // the rest of the statement: INCLUDE (…), WITH (…), WHERE …
+    const masked = maskStrings(sql.slice(pattern.lastIndex));
+    const end = masked.search(/;|^\s*go\b|\bcreate\s/im);
+    const tail = sql.slice(pattern.lastIndex, pattern.lastIndex + (end === -1 ? masked.length : end));
+    const where = maskStrings(tail).match(/\bwhere\b([\s\S]*?)(?=\bwith\s*\(|\bon\s+\[|$)/i);
+    results.push({
+      tableName, columnNames: parts.filter((p) => isColumn.test(p)).map(unquoteIdent), name, unique,
+      ...(expressions.length ? { expressions } : {}),
+      ...(where ? { where: stripOuterParens(tail.slice(where.index! + 5, where.index! + where[0].length).trim()) } : {}),
+    });
   }
   return results;
 }
@@ -410,6 +405,8 @@ interface PreprocessedData {
   mssqlDt2Precisions: Map<string, Map<string, number>>;
   mssqlDatetimeoffsetCols: Map<string, Map<string, number | undefined>>;
   mssqlMoneyCols: Map<string, Set<string>>;
+  mssqlRestoredTypes: Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>;
+  mssqlTypeWarnings: string[];
   preprocessedComments: { tableComments: Map<string, string>; colComments: Map<string, Map<string, string>> } | null;
   preprocessedIdentity: Map<string, Set<string>> | null;
 }
@@ -431,6 +428,8 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
     mssqlDt2Precisions: new Map(),
     mssqlDatetimeoffsetCols: new Map(),
     mssqlMoneyCols: new Map(),
+    mssqlRestoredTypes: new Map(),
+    mssqlTypeWarnings: [],
     preprocessedComments: null,
     preprocessedIdentity: null,
   };
@@ -439,13 +438,16 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
   let stmts: any[];
 
   if (dialect === 'mssql') {
-    const result = preprocessMSSQL(sql);
+    // statements are split on ';': a ';' in a comment must not split one
+    const result = preprocessMSSQL(stripSqlComments(sql));
     preprocessed.mssqlComments = { tableComments: result.tableComments, colComments: result.colComments };
     preprocessed.mssqlAlterFKs = result.alterFKs;
     preprocessed.mssqlAlterUQs = result.alterUQs;
     preprocessed.mssqlDt2Precisions = result.dt2Precisions;
     preprocessed.mssqlDatetimeoffsetCols = result.datetimeoffsetCols;
     preprocessed.mssqlMoneyCols = result.moneyCols;
+    preprocessed.mssqlRestoredTypes = result.restoredTypes;
+    preprocessed.mssqlTypeWarnings = result.typeWarnings;
     stmts = [];
     for (const stmtSql of result.statements) {
       const quoted = quoteReservedColumnNames(stripNamedColumnConstraintPrefixes(stmtSql), dialect);
@@ -460,8 +462,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
           const arr = Array.isArray(parsed) ? parsed : [parsed];
           stmts.push(...arr);
         } catch (e) {
-          const tMatch = stmtSql.match(/(?:create|alter)\s+table\s+(\w+)/i);
-          errors.push(`Parse failed (${tMatch?.[1] ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
+          errors.push(`Parse failed (${statementTableName(stmtSql) ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
         }
       }
     }
@@ -471,7 +472,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
     preprocessed.preprocessedIdentity = result.identityColumns;
     sql = result.cleanedSql;
     stmts = [];
-    const rawStmts = sql.split(/;\s*/).filter((s) => s.trim());
+    const rawStmts = splitSqlStatements(sql);
     for (const rawStmt of rawStmts) {
       const trimmed = rawStmt.trim();
       if (!trimmed) continue;
@@ -482,17 +483,16 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
         const arr = Array.isArray(parsed) ? parsed : [parsed];
         stmts.push(...arr);
       } catch (e) {
-        const tMatch = trimmed.match(/(?:create|alter)\s+table\s+(?:"\w+"\.)?"?(\w+)"?/i);
-        errors.push(`Parse failed (${tMatch?.[1] ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
+        errors.push(`Parse failed (${statementTableName(trimmed) ?? 'unknown'}): ${e instanceof Error ? e.message : e}`);
       }
     }
   } else if (dialect === 'h2') {
-    const result = preprocessH2(sql);
+    const result = preprocessH2(stripSqlComments(sql));
     preprocessed.preprocessedComments = { tableComments: result.tableComments, colComments: result.colComments };
     preprocessed.preprocessedIdentity = result.identityColumns;
     sql = result.cleanedSql;
     stmts = [];
-    const rawStmts = sql.split(/;\s*/).filter((s) => s.trim());
+    const rawStmts = splitSqlStatements(sql);
     for (const rawStmt of rawStmts) {
       const trimmed = rawStmt.trim();
       if (!trimmed) continue;
@@ -502,9 +502,9 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
         const arr = Array.isArray(parsed) ? parsed : [parsed];
         stmts.push(...arr);
       } catch (e) {
-        const tMatch = trimmed.match(/(?:create|alter)\s+table\s+(?:"\w+"\.)?"?(\w+)"?/i);
-        if (tMatch) {
-          errors.push(`Parse failed (${tMatch[1]}): ${e instanceof Error ? e.message : e}`);
+        const tName = statementTableName(trimmed);
+        if (tName) {
+          errors.push(`Parse failed (${tName}): ${e instanceof Error ? e.message : e}`);
         }
       }
     }
@@ -515,7 +515,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
       stmts = Array.isArray(parsed) ? parsed : [parsed];
     } catch {
       stmts = [];
-      const rawStmts = sql.split(/;\s*/).filter((s) => s.trim());
+      const rawStmts = splitSqlStatements(sql, dialect === 'mysql' || dialect === 'mariadb', dialect === 'postgresql');
       for (const rawStmt of rawStmts) {
         const trimmed = rawStmt.trim();
         if (!trimmed) continue;
@@ -528,9 +528,9 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
           const arr = Array.isArray(parsed) ? parsed : [parsed];
           stmts.push(...arr);
         } catch (e) {
-          const tMatch = trimmed.match(/(?:create|alter)\s+table\s+(\w+)/i);
-          if (tMatch) {
-            errors.push(`Parse failed (${tMatch[1]}): ${e instanceof Error ? e.message : e}`);
+          const tName = statementTableName(trimmed);
+          if (tName) {
+            errors.push(`Parse failed (${tName}): ${e instanceof Error ? e.message : e}`);
           }
         }
       }
@@ -588,7 +588,7 @@ function collectAlterConstraints(stmts: any[]): AlterConstraints {
     // COMMENT ON TABLE / COMMENT ON COLUMN (PostgreSQL)
     if (stmt.type === 'comment') {
       const target = stmt.target;
-      const commentVal = stmt.expr?.expr?.value ?? '';
+      const commentVal = String(stmt.expr?.expr?.value ?? '').replace(/''/g, "'");
       if (target?.type === 'table') {
         const tName = target.name?.table ?? '';
         if (tName) tableComments.set(tName, commentVal);
@@ -659,7 +659,7 @@ function buildTableFromCreateStmt(
 
       let comment: string | undefined;
       if (def.comment?.value?.value) {
-        comment = def.comment.value.value;
+        comment = String(def.comment.value.value).replace(/''/g, "'");
       }
 
       if (isPK) primaryKeys.push(colName);
@@ -678,6 +678,8 @@ function buildTableFromCreateStmt(
       }
       if (length !== undefined) col.length = length;
       if (scale !== undefined) col.scale = scale;
+      // MySQL / MariaDB: INT UNSIGNED [ZEROFILL]
+      if (def.definition?.suffix?.some((x: unknown) => String(x).toUpperCase() === 'UNSIGNED') && UNSIGNED_TYPES.has(type)) col.unsigned = true;
       if (defaultValue !== undefined) col.defaultValue = defaultValue;
       if (comment) col.comment = comment;
 
@@ -728,7 +730,7 @@ function buildTableFromCreateStmt(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const opt of stmt.table_options) {
       if (opt.keyword === 'comment' && opt.value) {
-        tableComment = opt.value.replace(/^'|'$/g, '');
+        tableComment = opt.value.replace(/^'|'$/g, '').replace(/''/g, "'");
       }
     }
   }
@@ -876,8 +878,8 @@ function applyMssqlAlterFKs(tables: Table[], mssqlAlterFKs: MSSQLAlterFK[]): voi
       columnIds,
       referencedTableId: refTable.id,
       referencedColumnIds,
-      onDelete: afk.onDelete ?? 'RESTRICT',
-      onUpdate: afk.onUpdate ?? 'RESTRICT',
+      onDelete: afk.onDelete ?? 'NO ACTION',
+      onUpdate: afk.onUpdate ?? 'NO ACTION',
     });
   }
 }
@@ -908,10 +910,21 @@ function applyMssqlAlterUQs(tables: Table[], mssqlAlterUQs: MSSQLAlterUQ[]): voi
   }
 }
 
-function applyIndexStatements(tables: Table[], parsedIndexes: ParsedIndex[]): void {
-  for (const pidx of parsedIndexes) {
-    const srcTable = tables.find((t) => t.name === pidx.tableName);
+function applyIndexStatements(tables: Table[], parsedIndexes: ParsedIndex[], warnings: string[]): void {
+  for (const parsed of parsedIndexes) {
+    const srcTable = tables.find((t) => t.name === parsed.tableName);
     if (!srcTable) continue;
+    // The ERD index holds columns only: an expression index has no columns to
+    // keep, and a partial one keeps its columns but loses the WHERE clause —
+    // and with it the right to be unique (it would be stricter than the source)
+    if (parsed.expressions) {
+      warnings.push(`Index ${parsed.name} on ${srcTable.name} skipped: expression index (${parsed.expressions.join(', ')})`);
+      continue;
+    }
+    const pidx = parsed.where ? { ...parsed, unique: false } : parsed;
+    if (parsed.where) {
+      warnings.push(`Index ${parsed.name} on ${srcTable.name}: WHERE ${parsed.where} dropped${parsed.unique ? ', imported as a non-unique index' : ''}`);
+    }
     const colIds = pidx.columnNames
       .map((name) => srcTable.columns.find((c) => c.name === name)?.id)
       .filter((id): id is string => !!id);
@@ -965,9 +978,62 @@ function applyPreprocessedComments(
 const SQLITE_KNOWN_TYPES = new Set([
   'integer','int','bigint','smallint','tinyint','mediumint','text','real','blob',
   'numeric','decimal','float','double','boolean','date','datetime','timestamp',
-  'varchar','char','nvarchar','nchar','character','mediumtext','longtext',
+  'varchar','char','character','mediumtext','longtext',
   'bit','binary','varbinary','json',
 ]);
+
+const SQLITE_TYPE_SPELLINGS: [RegExp, string][] = [
+  [/^unsigned\s+big\s+int\b/i, 'BIGINT'],
+  [/^big\s+int\b/i, 'BIGINT'],
+  [/^(?:varying|native)\s+character\b/i, 'VARCHAR'],
+  [/^double\s+precision\b/i, 'DOUBLE'],
+  [/^int2\b/i, 'SMALLINT'],
+  [/^int8\b/i, 'BIGINT'],
+];
+const COLUMN_CONSTRAINT_START = /^(?:primary|not|null|unique|check|default|references|collate|constraint|generated|as)\b/i;
+
+/**
+ * SQLite column types are free-form: give typeless columns a type and spell
+ * multi-word types (UNSIGNED BIG INT, VARYING CHARACTER) as one word the
+ * grammar accepts.
+ */
+function normalizeSqliteColumnTypes(sql: string): string {
+  return rewriteColumnDefs(sql, (def) => {
+    const m = def.match(/^(\s*)("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[\p{L}_][\p{L}\p{N}_$]*)(\s*)([\s\S]*)$/u);
+    if (!m) return def;
+    const [, ws, name, gap, rest] = m;
+    if (/^(constraint|primary|unique|check|foreign)$/i.test(name.replace(/["`[\]]/g, ''))) return def;
+    if (!rest.trim() || COLUMN_CONSTRAINT_START.test(rest)) return `${ws}${name} TEXT${rest ? ' ' + rest : ''}`;
+    for (const [re, type] of SQLITE_TYPE_SPELLINGS) if (re.test(rest)) return ws + name + gap + rest.replace(re, type);
+    return def;
+  });
+}
+
+/**
+ * Computed columns: SQL Server's `col AS (expr) [PERSISTED]` has no declared
+ * type and fails the table, so it becomes a TEXT column; MySQL and PostgreSQL
+ * keep their declared type. The expression has no place in the ERD model, so
+ * each one is reported.
+ */
+function rewriteComputedColumns(sql: string, dialect: Dialect, warnings: string[]): string {
+  return rewriteColumnDefs(sql, (def, table) => {
+    const name = def.match(/^\s*(\[[^\]]+\]|"[^"]+"|`[^`]+`|[\w$]+)/)?.[1];
+    if (!name || /^(constraint|primary|foreign|unique|check|key|index)$/i.test(name)) return def;
+    const masked = maskStrings(def);
+    const gen = masked.match(/\s(?:generated\s+always\s+)?as\s*\(/i);
+    if (!gen || /\bas\s+identity\b/i.test(masked)) return def;
+    warnings.push(`Generated column ${table}.${unquoteIdent(name)} imported without its expression`);
+    // a column with no declared type (`c AS (expr)`) becomes TEXT; the MySQL,
+    // PostgreSQL and SQLite grammars accept the expression after a type
+    const typeless = /^\s*(?:"[^"]*"|\S+)\s+as\s*\(/i.test(masked);
+    if (!typeless && dialect !== 'oracle' && dialect !== 'h2') return def;
+    const open = gen.index! + gen[0].length - 1;
+    const close = matchParen(masked, open);
+    if (close === -1) return def;
+    const after = def.slice(close + 1).replace(/^\s*(?:persisted|virtual|stored)\b/i, '');
+    return def.slice(0, gen.index!) + (typeless ? ' text' : '') + after;
+  });
+}
 
 function normalizeSqliteTypes(sql: string): string {
   // Replace unknown column types inside CREATE TABLE definitions.
@@ -978,6 +1044,8 @@ function normalizeSqliteTypes(sql: string): string {
       const name = colName.replace(/[\[`"]/g, '').toLowerCase();
       // Skip table-level constraints
       if (/^(constraint|primary|unique|check|foreign|key|index|references)$/i.test(name)) return m;
+      // N-types carry no meaning in SQLite and its grammar rejects them
+      if (/^n(?:var)?char$/i.test(type)) return prefix + colName + ' ' + type.slice(1);
       if (SQLITE_KNOWN_TYPES.has(type.toLowerCase())) return m;
       return prefix + colName + ' TEXT /* ' + type + ' */';
     },
@@ -986,6 +1054,151 @@ function normalizeSqliteTypes(sql: string): string {
 
 // ─── Main entry point ────────────────────────────────────────────────
 
+interface FkConstraintName { table: string; columns: string[]; refTable: string; name: string }
+
+const SQL_IDENT = String.raw`(?:"(?:[^"]|"")+"|\`(?:[^\`]|\`\`)+\`|\[[^\]]+\]|[\w$#]+)`;
+const SQL_QUALIFIED = String.raw`(?:${SQL_IDENT}\s*\.\s*)*(${SQL_IDENT})`;
+const unquoteSqlIdent = (s: string) => s.trim().replace(/^["`[]|["`\]]$/g, '');
+const identList = (s: string) => s.split(',').map((x) => unquoteSqlIdent(x.trim().split(/\s+/)[0]));
+
+/**
+ * CONSTRAINT <name> FOREIGN KEY (<cols>) REFERENCES <table> in CREATE TABLE
+ * bodies and ALTER TABLE statements: the names the parsers drop, found in the text.
+ */
+export function extractFkConstraintNames(sql: string): FkConstraintName[] {
+  const out: FkConstraintName[] = [];
+  // H2 SCRIPT qualifies the name with its schema: "PUBLIC"."fk_x"
+  const fk = new RegExp(String.raw`\bCONSTRAINT\s+${SQL_QUALIFIED}\s+FOREIGN\s+KEY\s*\(([^)]*)\)\s*REFERENCES\s+${SQL_QUALIFIED}`, 'gi');
+  const owner = new RegExp(String.raw`\b(?:CREATE\s+(?:(?:GLOBAL\s+|LOCAL\s+)?(?:TEMPORARY\s+|TEMP\s+)?|CACHED\s+|MEMORY\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE(?:\s+ONLY)?(?:\s+IF\s+EXISTS)?)\s+${SQL_QUALIFIED}`, 'gi');
+  const owners = [...sql.matchAll(owner)].map((m) => ({ at: m.index!, table: unquoteSqlIdent(m[1]) }));
+  for (const m of sql.matchAll(fk)) {
+    let table: string | undefined;
+    for (const o of owners) { if (o.at < m.index!) table = o.table; else break; }
+    if (table) out.push({ table, columns: identList(m[2]), refTable: unquoteSqlIdent(m[3]), name: unquoteSqlIdent(m[1]) });
+  }
+  return out;
+}
+
+/** A name the database made up, or the one the exports give anyway: not kept. */
+function isGeneratedFkName(name: string, table: string, columns: string[], dialect: Dialect): boolean {
+  return /^SYS_C\d+$/i.test(name) // Oracle
+    || /^CONSTRAINT_[0-9A-F]+$/i.test(name) // H2
+    || /^FK__.+__[0-9A-F]{8,16}$/i.test(name) // SQL Server
+    || /_ibfk_\d+$/i.test(name) // MySQL / MariaDB
+    || name.toLowerCase() === `${table}_${columns.join('_')}_fkey`.toLowerCase() // PostgreSQL
+    || name.toLowerCase() === defaultConstraintName('fk', table, columns, dialect).toLowerCase(); // erdmini
+}
+
+function nameForeignKeys(table: Table, tables: Table[], names: FkConstraintName[], dialect: Dialect) {
+  if (!names.length) return;
+  const lc = (s: string) => s.toLowerCase();
+  for (const fk of table.foreignKeys) {
+    const cols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
+    const ref = tables.find((t) => t.id === fk.referencedTableId)?.name ?? '';
+    const found = names.find((n) => lc(n.table) === lc(table.name) && lc(n.refTable) === lc(ref) && n.columns.map(lc).join() === cols.map(lc).join());
+    if (found && !isGeneratedFkName(found.name, table.name, cols, dialect)) fk.name = found.name;
+  }
+}
+
+/** U&'\bd80\c11c' (H2 SCRIPT, PostgreSQL) → '부서': the plain string literal it stands for. */
+export function decodeUnicodeStrings(sql: string): string {
+  return sql.replace(/\bU&'((?:[^']|'')*)'/gi, (_, body: string) => `'${body.replace(/\\(\\|\+[0-9a-f]{6}|[0-9a-f]{4})/gi, (e: string, code: string) =>
+    code === '\\' ? '\\' : String.fromCodePoint(parseInt(code.replace('+', ''), 16)))}'`);
+}
+
+/**
+ * H2 SCRIPT writes comments inside CREATE TABLE — `CREATE CACHED TABLE t COMMENT 'x'(`
+ * and `col INT COMMENT 'y' NOT NULL` — which no grammar here reads: move them
+ * out as the COMMENT ON statements H2 also accepts.
+ */
+export function hoistH2Comments(sql: string): string {
+  const NAME = String.raw`(?:"(?:[^"]|"")+"|\w+)`;
+  const head = new RegExp(String.raw`\bCREATE\s+(?:CACHED\s+|MEMORY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(${NAME}(?:\s*\.\s*${NAME})?)\s*(?:COMMENT\s+'((?:[^']|'')*)'\s*)?\(`, 'gi');
+  let out = '', last = 0;
+  for (let m: RegExpExecArray | null; (m = head.exec(sql)) !== null;) {
+    // the column list, to its closing parenthesis; split at top-level commas
+    const parts: [number, number][] = [];
+    let depth = 1, i = m.index + m[0].length, start = i;
+    for (; i < sql.length && depth > 0; i++) {
+      const ch = sql[i];
+      if (ch === "'" || ch === '"') { const end = sql.indexOf(ch, i + 1); i = end < 0 ? sql.length : end; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) parts.push([start, i]);
+      else if (ch === ',' && depth === 1) { parts.push([start, i]); start = i + 1; }
+    }
+    if (depth !== 0) break;
+    const table = m[1];
+    const comments: string[] = m[2] !== undefined ? [`COMMENT ON TABLE ${table} IS '${m[2]}';\n`] : [];
+    let body = sql.slice(last, m.index) + m[0].replace(/\s*COMMENT\s+'(?:[^']|'')*'\s*\($/i, '(');
+    let pos = m.index + m[0].length;
+    for (const [a, b] of parts) {
+      const part = sql.slice(a, b);
+      const col = new RegExp(String.raw`^\s*(${NAME})\s`).exec(part);
+      const c = /\sCOMMENT\s+'((?:[^']|'')*)'/i.exec(part);
+      body += sql.slice(pos, a);
+      if (col && c && !/^(?:CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK)$/i.test(col[1])) {
+        comments.push(`COMMENT ON COLUMN ${table}.${col[1]} IS '${c[1]}';\n`);
+        body += part.slice(0, c.index) + part.slice(c.index + c[0].length);
+      } else body += part;
+      pos = b;
+    }
+    out += comments.join('') + body;
+    last = pos;
+    head.lastIndex = pos;
+  }
+  return out + sql.slice(last);
+}
+
+/**
+ * mysqldump --databases a b writes `USE \`a\`;` and then unqualified names: when
+ * the dump spans more than one database, each name gets the database its
+ * section is in, so tables keep their schema and cross-database FKs resolve.
+ * A single-database dump stays unqualified.
+ */
+export function qualifyByUseDatabase(sql: string): string {
+  const USE = /^[ \t]*USE\s+(`(?:[^`]|``)+`|\w+)\s*;/gim;
+  const uses = [...sql.matchAll(USE)];
+  if (new Set(uses.map((u) => u[1].replace(/`/g, '').toLowerCase())).size < 2) return sql;
+  const NAME = '(`(?:[^`]|``)+`|\\w+)';
+  const unqualified = new RegExp(String.raw`(\b(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|REFERENCES)\s+)${NAME}(?!\s*\.)`, 'gi');
+  let out = sql.slice(0, uses[0].index);
+  uses.forEach((u, i) => {
+    const db = u[1].startsWith('`') ? u[1] : `\`${u[1]}\``;
+    const section = sql.slice(u.index!, i + 1 < uses.length ? uses[i + 1].index : sql.length);
+    out += section.replace(unqualified, (_, kw: string, name: string) => `${kw}${db}.${name}`);
+  });
+  return out;
+}
+
+const MYSQL_INTEGER = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'BIGINT']);
+const NUMERIC_TYPES = new Set([...MYSQL_INTEGER, 'DECIMAL', 'NUMERIC', 'FLOAT', 'DOUBLE', 'REAL']);
+
+/** A number default written as a string — mysqldump '0', pg_dump '-1'::integer — is the number. */
+function unquoteNumericDefault(column: Column) {
+  const quoted = column.defaultValue && NUMERIC_TYPES.has(column.type) ? /^'(-?\d+(?:\.\d+)?)'$/.exec(column.defaultValue) : null;
+  if (quoted) column.defaultValue = quoted[1];
+}
+
+/**
+ * What mysqldump / mariadb-dump write that says no more than the plain form:
+ * integer display widths (INT(11)), TINYINT(1) for BOOLEAN, BIT(1) for BIT,
+ * numeric defaults in quotes ('0') and MariaDB's curdate() for CURRENT_DATE.
+ */
+function normalizeMysqlColumn(column: Column) {
+  const d = column.defaultValue;
+  if (column.type === 'TINYINT' && column.length === 1) {
+    column.type = 'BOOLEAN';
+    column.length = undefined;
+    delete column.unsigned;
+    if (d && /^(?:'1'|1|b'1')$/i.test(d)) column.defaultValue = 'TRUE';
+    else if (d && /^(?:'0'|0|b'0')$/i.test(d)) column.defaultValue = 'FALSE';
+  }
+  if (MYSQL_INTEGER.has(column.type) || (column.type === 'BIT' && column.length === 1) || (column.type === 'YEAR' && column.length === 4)) column.length = undefined;
+  unquoteNumericDefault(column);
+  if (d && /^curdate\(\s*\)$/i.test(d)) column.defaultValue = 'CURRENT_DATE';
+  if (d && /^curtime\(\s*\)$/i.test(d)) column.defaultValue = 'CURRENT_TIME';
+}
+
 export async function importDDL(sql: string, dialect: Dialect = 'mysql', messages?: DDLImportMessages): Promise<ImportResult> {
   const msg = messages ?? DEFAULT_MESSAGES;
   const errors: string[] = [];
@@ -993,8 +1206,47 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   const tables: Table[] = [];
   const existingNames: string[] = [];
 
+  // client meta-commands are no SQL: psql's \restrict / \unrestrict (pg_dump 16.10+), \connect, \set …
+  sql = sql.replace(/^[ \t]*\\[a-z!?][^\n]*$/gim, '');
+  if (dialect === 'postgresql' || dialect === 'h2') sql = decodeUnicodeStrings(sql);
+  // UNIQUE NULLS [NOT] DISTINCT (PostgreSQL 15+, H2 SCRIPT): a unique key all the same
+  sql = sql.replace(/\bUNIQUE\s+NULLS\s+(?:NOT\s+)?DISTINCT\b/gi, 'UNIQUE');
+  if (dialect === 'h2') sql = hoistH2Comments(sql);
+  const fkNames = extractFkConstraintNames(sql);
+  let fkIndexNames = new Set<string>();
+  if (dialect === 'mysql' || dialect === 'mariadb') {
+    sql = qualifyByUseDatabase(sql);
+    // charset introducers in expression defaults: DEFAULT (_utf8mb4'{}')
+    sql = sql.replace(/(?<![\w'])_(?:utf8mb4|utf8mb3|utf8|latin1|binary|ascii|ucs2|utf16|utf32)\s*(?=')/gi, '');
+    // InnoDB makes an index for each FK, named after the constraint; SHOW CREATE TABLE lists it
+    fkIndexNames = new Set([...sql.matchAll(/\bCONSTRAINT\s+(`(?:[^`]|``)+`|\w+)\s+FOREIGN\s+KEY\b/gi)].map((m) => m[1].replace(/`/g, '').toLowerCase()));
+  }
+  if (dialect === 'oracle') {
+    // DBMS_METADATA: an index on TIMESTAMP WITH TIME ZONE is on SYS_EXTRACT_UTC(col)
+    sql = sql.replace(/\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*;/gi, (stmt) => stmt.replace(/\bSYS_EXTRACT_UTC\s*\(\s*("[^"]+"|\w+)\s*\)/gi, '$1'));
+  }
   const identifiers = protectEscapedSqlIdentifiers(sql, dialect);
   sql = identifiers.sql;
+  // Read from the raw text before any dialect rewrite below can damage it,
+  // then drop what the parsers choke on but is already captured here
+  const rawConstraints = extractRawConstraints(sql);
+  const checkConstraints = extractCheckConstraints(sql);
+  const parsedIndexes = extractIndexStatements(sql);
+  sql = stripCreateTableChecks(sql);
+  if (dialect !== 'mssql') sql = stripHandledAlters(sql);
+  const nationalTypes = dialect === 'oracle' || dialect === 'h2' ? collectNationalTypes(sql) : new Map<string, Map<string, ColumnType>>();
+  let inherits = new Map<string, string[]>();
+  if (dialect === 'postgresql') {
+    const pg = preprocessPostgres(sql);
+    sql = pg.sql;
+    warnings.push(...pg.warnings);
+    inherits = pg.inherits;
+  }
+  if (dialect === 'mysql' || dialect === 'mariadb') sql = stripPartitionClauses(sql);
+  sql = stripUnsupportedClauses(sql, dialect, rawConstraints, warnings);
+  sql = rewriteComputedColumns(sql, dialect, warnings);
+  if (dialect === 'oracle') sql = replaceUnknownColumnTypes(sql, warnings, ['long', 'rowversion']);
+  if (dialect === 'h2') sql = replaceUnknownColumnTypes(normalizeH2Types(sql), warnings, ['varchar_ignorecase', 'identity', 'binary', 'tinyint', 'character', 'bool']);
 
   // Strip bracket identifiers (MSSQL preprocessor handles this separately)
   if (dialect !== 'mssql') {
@@ -1008,17 +1260,19 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
 
   // SQLite: strip "main." default database prefix + fix inline REFERENCES without column list
   if (dialect === 'sqlite') {
+    // Skip sqlite system tables
+    sql = sql.replace(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:main\.)?["`]?sqlite_\w+["`]?\s*\([^)]*\)\s*;/gi, '');
     sql = sql.replace(/\bmain\./gi, '');
+    sql = normalizeSqliteColumnTypes(sql);
     sql = sql.replace(/\breferences\s+(\w+)\b(?!\s*\()/gi, 'references $1(id)');
+    // DB Browser for SQLite writes PRIMARY KEY("id" AUTOINCREMENT); identity is read by extractRawConstraints
+    sql = sql.replace(/(\bprimary\s+key\s*\([^)]*?)\s+autoincrement\b/gi, '$1');
     // SQLite allows any type name — normalize ones the parser doesn't recognize
     sql = normalizeSqliteTypes(sql);
-    // Skip sqlite system tables
-    sql = sql.replace(/create\s+table\s+(?:main\.)?sqlite_\w+\s*\([^)]*\)\s*;/gi, '');
   }
 
-  // Extract raw SQL patterns before AST parsing
-  const checkConstraints = extractCheckConstraints(sql);
-  const parsedIndexes = extractIndexStatements(sql);
+  // The PostgreSQL parser reads fixed-length `character(n)` as CHARACTER VARYING
+  sql = sql.replace(/\bcharacter(?!\s+varying)(\s*\()/gi, 'char$1');
 
   const nativeBinary = protectNativeBinaryTypes(dialect === 'oracle' || dialect === 'h2' ? sql : '');
   if (dialect === 'oracle' || dialect === 'h2') sql = nativeBinary.sql;
@@ -1073,7 +1327,26 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   // Step 5: Apply external constraints
   applyMssqlAlterFKs(tables, preprocessed.mssqlAlterFKs);
   applyMssqlAlterUQs(tables, preprocessed.mssqlAlterUQs);
-  applyIndexStatements(tables, parsedIndexes);
+  applyIndexStatements(tables, parsedIndexes, warnings);
+  applyRawConstraints(tables, rawConstraints, warnings);
+  for (const [tableName, cols] of nationalTypes) {
+    const table = tables.find((t) => t.name === tableName);
+    for (const col of table?.columns ?? []) {
+      const type = cols.get(col.name.toLowerCase());
+      if (!type) continue;
+      col.type = type;
+      if (type === 'NTEXT') col.length = undefined;
+    }
+  }
+  // PostgreSQL INHERITS: the child also has the parent's columns (keys are not inherited)
+  for (const [childName, parents] of inherits) {
+    const child = tables.find((t) => t.name === childName);
+    if (!child) continue;
+    const inherited = parents.flatMap((name) => tables.find((t) => t.name === name)?.columns ?? [])
+      .filter((c) => !child.columns.some((own) => own.name === c.name))
+      .map((c) => ({ ...c, id: generateId(), primaryKey: false, unique: false, autoIncrement: false }));
+    child.columns.unshift(...inherited);
+  }
 
   // Apply MSSQL datetime2(N) precision to column length
   for (const [tableName, colMap] of preprocessed.mssqlDt2Precisions) {
@@ -1115,6 +1388,20 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     }
   }
 
+  warnings.push(...preprocessed.mssqlTypeWarnings);
+  // Apply MSSQL uniqueidentifier / (max) — restore what the preprocessor rewrote for the parser
+  for (const [tableName, colMap] of preprocessed.mssqlRestoredTypes) {
+    const table = tables.find((t) => t.name === tableName);
+    if (!table) continue;
+    for (const [colName, restored] of colMap) {
+      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
+      if (col) {
+        col.type = restored.type;
+        col.length = restored.length;
+      }
+    }
+  }
+
   // Apply MSSQL sp_addextendedproperty comments
   applyPreprocessedComments(tables, preprocessed.mssqlComments, null);
 
@@ -1127,10 +1414,29 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
     for (const column of table.columns) {
       column.name = identifiers.restoreName(column.name);
       if (column.check) column.check = identifiers.restoreSql(column.check);
+      // PostgreSQL casts in a CHECK ((amount >= (0)::numeric)) only PostgreSQL reads
+      if (column.check && dialect === 'postgresql') column.check = stripOuterParens(stripPostgresCasts(column.check));
+      if (dialect === 'postgresql') unquoteNumericDefault(column);
+      // MariaDB's JSON alias adds CHECK (json_valid(col)): the type already says it
+      if (column.check && (dialect === 'mysql' || dialect === 'mariadb') && isJsonValidCheck(column.check)) {
+        delete column.check;
+        if (column.type === 'TEXT') column.type = 'JSON';
+      }
       if (column.defaultValue) column.defaultValue = identifiers.restoreSql(column.defaultValue);
+      if (dialect === 'mysql' || dialect === 'mariadb') normalizeMysqlColumn(column);
+      // Oracle FLOAT is FLOAT(126)
+      if (dialect === 'oracle' && column.type === 'FLOAT' && column.length === 126) column.length = undefined;
+      // H2 SCRIPT writes literals in a CHECK as CAST(0 AS NUMERIC(1))
+      if (column.check && dialect === 'h2') column.check = column.check.replace(/\bCAST\s*\(\s*(-?\d+(?:\.\d+)?)\s+AS\s+\w+(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?\s*\)/gi, '$1');
     }
     for (const key of [...table.uniqueKeys, ...table.indexes]) {
       if (key.name) key.name = identifiers.restoreName(key.name);
+    }
+    nameForeignKeys(table, tables, fkNames, dialect);
+    // the index InnoDB made for an FK says nothing the FK does not
+    if (fkIndexNames.size) {
+      table.indexes = table.indexes.filter((ix) => ix.unique || !ix.name || !fkIndexNames.has(ix.name.toLowerCase())
+        || !table.foreignKeys.some((fk) => fk.columnIds.join() === ix.columnIds.join()));
     }
   }
   return { tables, errors: errors.map(identifiers.restoreName), warnings: warnings.map(identifiers.restoreName) };

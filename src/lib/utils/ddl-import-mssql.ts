@@ -1,4 +1,5 @@
-import type { ReferentialAction } from '$lib/types/erd';
+import { splitSqlStatements, stripSqlComments } from './sql-text';
+import type { ColumnLength, ColumnType, ReferentialAction } from '$lib/types/erd';
 import { parseRefAction } from './ddl-import-types';
 
 export interface MSSQLAlterFK {
@@ -28,6 +29,10 @@ export interface MSSQLPreprocessResult {
   datetimeoffsetCols: Map<string, Map<string, number | undefined>>;
   /** Columns originally declared as MONEY or SMALLMONEY */
   moneyCols: Map<string, Set<string>>;
+  /** Types the cleanup rewrites for the parser, restored afterwards: uniqueidentifier, (max) lengths */
+  restoredTypes: Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>;
+  /** Types imported as something else (xml → TEXT …) */
+  typeWarnings: string[];
 }
 
 /** Unwrap MSSQL default parens: DEFAULT ((0)) → DEFAULT 0, DEFAULT (getdate()) → DEFAULT getdate() */
@@ -103,11 +108,8 @@ function stripKeywordWithParens(sql: string, keyword: RegExp): string {
 
 /** Clean MSSQL-specific syntax that node-sql-parser can't handle */
 export function cleanMSSQLSyntax(sql: string): string {
-  // Strip SQL single-line comments (they contain keywords that confuse cleanup regexes)
-  sql = sql.replace(/--.*$/gm, '');
-
-  // Strip block comments
-  sql = sql.replace(/\/\*[\s\S]*?\*\//g, '');
+  // Strip comments (they contain keywords that confuse cleanup regexes), not '--' in strings
+  sql = stripSqlComments(sql);
 
   // Strip [bracket] identifiers → bare names (preserve reserved words as double-quoted)
   // Excludes SQL structural keywords (PRIMARY, UNIQUE, etc.) that appear in constraint/filegroup contexts
@@ -215,6 +217,28 @@ export function cleanMSSQLSyntax(sql: string): string {
   return sql;
 }
 
+const EXT_PROP_ARGS = ['name', 'value', 'level0type', 'level0name', 'level1type', 'level1name', 'level2type', 'level2name'] as const;
+type ExtendedProperty = { name: string; value: string } & Partial<Record<(typeof EXT_PROP_ARGS)[number], string>>;
+
+/** Arguments of `EXEC [sys.]sp_addextendedproperty …`, positional or `@name = value`. */
+function parseExtendedProperty(stmt: string): ExtendedProperty | null {
+  const head = stmt.match(/^\s*(?:exec(?:ute)?\s+)?(?:\[?sys\]?\.)?\[?sp_addextendedproperty\]?\s+/i);
+  if (!head) return null;
+  const args: Record<string, string> = {};
+  const argRe = /\s*(?:@(\w+)\s*=\s*)?(?:N?'((?:[^']|'')*)'|(\w+))\s*(?:,|$)/gy;
+  argRe.lastIndex = head[0].length;
+  let position = 0;
+  let m: RegExpExecArray | null;
+  while (argRe.lastIndex < stmt.length && (m = argRe.exec(stmt)) !== null) {
+    const key = m[1]?.toLowerCase() ?? EXT_PROP_ARGS[position];
+    position++;
+    const value = m[2] !== undefined ? m[2].replace(/''/g, "'") : m[3];
+    if (key && value !== undefined && !/^null$/i.test(value)) args[key] = value;
+    if (m[0] === '') break;
+  }
+  return args.name !== undefined && args.value !== undefined ? (args as ExtendedProperty) : null;
+}
+
 export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
   const tableComments = new Map<string, string>();
   const colComments = new Map<string, Map<string, string>>();
@@ -225,6 +249,8 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
   const dt2Precisions = new Map<string, Map<string, number>>();
   const datetimeoffsetCols = new Map<string, Map<string, number | undefined>>();
   const moneyCols = new Map<string, Set<string>>();
+  const restoredTypes = new Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>();
+  const typeWarnings: string[] = [];
 
   // Extract datetime2(N), DATETIMEOFFSET, MONEY/SMALLMONEY before cleanup destroys them
   // Scan each CREATE TABLE block
@@ -244,7 +270,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     const body = sql.slice(startIdx, endIdx);
 
     // datetime2(N)
-    const dt2Regex = /\[?(\w+)\]?\s+datetime2\s*\(\s*(\d+)\s*\)/gi;
+    const dt2Regex = /\[?(\w+)\]?\s+\[?datetime2\]?\s*\(\s*(\d+)\s*\)/gi;
     for (const colMatch of body.matchAll(dt2Regex)) {
       const colName = colMatch[1];
       const precision = Number(colMatch[2]);
@@ -253,7 +279,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     }
 
     // datetimeoffset / datetimeoffset(N)
-    const dtoRegex = /\[?(\w+)\]?\s+datetimeoffset(?:\s*\(\s*(\d+)\s*\))?/gi;
+    const dtoRegex = /\[?(\w+)\]?\s+\[?datetimeoffset\b\]?(?:\s*\(\s*(\d+)\s*\))?/gi;
     for (const colMatch of body.matchAll(dtoRegex)) {
       const colName = colMatch[1];
       const precision = colMatch[2] ? Number(colMatch[2]) : undefined;
@@ -261,8 +287,26 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
       datetimeoffsetCols.get(tableName)!.set(colName.toLowerCase(), precision);
     }
 
+    // uniqueidentifier and (max) lengths: the cleanup turns them into char(36) / (4000|8000) for the parser
+    const restore = (col: string, value: { type: ColumnType; length?: ColumnLength }) => {
+      if (!restoredTypes.has(tableName)) restoredTypes.set(tableName, new Map());
+      restoredTypes.get(tableName)!.set(col.toLowerCase(), value);
+    };
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?uniqueidentifier\b/gi)) restore(colMatch[1], { type: 'UUID' });
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(nvarchar|varchar|varbinary)\]?\s*\(\s*max\s*\)/gi)) {
+      restore(colMatch[1], { type: colMatch[2].toUpperCase() as ColumnType, length: 'MAX' });
+    }
+    // deprecated ntext / image: the same kind of type the ERD has
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?ntext\b/gi)) restore(colMatch[1], { type: 'NTEXT' });
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?image\b/gi)) restore(colMatch[1], { type: 'VARBINARY', length: 'MAX' });
+    // types with no ERD counterpart
+    const substitutes: Record<string, string> = { xml: 'TEXT', geography: 'TEXT', geometry: 'TEXT', hierarchyid: 'VARCHAR(900)', sql_variant: 'VARCHAR(8000)' };
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(xml|geography|geometry|hierarchyid|sql_variant)\b/gi)) {
+      typeWarnings.push(`Type: ${colMatch[2].toUpperCase()} → ${substitutes[colMatch[2].toLowerCase()]} (${tableName}.${colMatch[1]})`);
+    }
+
     // money / smallmoney (must not match within identifier — \b ensures word boundary)
-    const moneyRegex = /\[?(\w+)\]?\s+(?:smallmoney|money)\b/gi;
+    const moneyRegex = /\[?(\w+)\]?\s+\[?(?:smallmoney|money)\b/gi;
     for (const colMatch of body.matchAll(moneyRegex)) {
       const colName = colMatch[1];
       if (!moneyCols.has(tableName)) moneyCols.set(tableName, new Set());
@@ -275,7 +319,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
   const batches: string[] = [];
   for (const goBatch of goBatches) {
     // Further split by semicolons to handle multiple statements within a batch
-    const stmtParts = goBatch.split(/;\s*/).filter((s) => s.trim());
+    const stmtParts = splitSqlStatements(goBatch);
     batches.push(...stmtParts);
   }
 
@@ -283,20 +327,17 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     const trimmed = batch.trim();
     if (!trimmed) continue;
 
-    // Extract comments from exec sp_addextendedproperty
-    const extPropMatch = trimmed.match(
-      /sp_addextendedproperty\s+'MS_Description'\s*,\s*N?'([^']*)'\s*,\s*'SCHEMA'\s*,\s*'[^']*'\s*,\s*'TABLE'\s*,\s*'([^']*)'/i,
-    );
-    if (extPropMatch) {
-      const comment = extPropMatch[1];
-      const tableName = extPropMatch[2];
-      const colMatch = trimmed.match(/'COLUMN'\s*,\s*\n?\s*'([^']*)'/i);
-      const isConstraint = /'CONSTRAINT'/i.test(trimmed);
-      if (colMatch && !isConstraint) {
-        if (!colComments.has(tableName)) colComments.set(tableName, new Map());
-        colComments.get(tableName)!.set(colMatch[1], comment);
-      } else if (!isConstraint) {
-        tableComments.set(tableName, comment);
+    // Extract comments from exec sp_addextendedproperty (positional or @name= arguments)
+    const extProp = parseExtendedProperty(trimmed);
+    if (extProp) {
+      if (/^ms_description$/i.test(extProp.name) && /^table$/i.test(extProp.level1type ?? '') && extProp.level1name) {
+        const tableName = extProp.level1name;
+        if (/^column$/i.test(extProp.level2type ?? '') && extProp.level2name) {
+          if (!colComments.has(tableName)) colComments.set(tableName, new Map());
+          colComments.get(tableName)!.set(extProp.level2name, extProp.value);
+        } else if (!extProp.level2type) {
+          tableComments.set(tableName, extProp.value);
+        }
       }
       continue;
     }
@@ -309,7 +350,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
 
     // Extract ALTER TABLE FK via regex (parser struggles with MSSQL ALTER TABLE syntax)
     const alterFKMatch = trimmed.match(
-      /alter\s+table\s+(?:\[?dbo\]?\.)?(\[[^\]]+\]|\w+)\s+add\s+(?:constraint\s+(?:\[[^\]]+\]|\S+)\s+)?foreign\s+key\s*\(([^)]+)\)\s*references\s+(?:\[?dbo\]?\.)?(\[[^\]]+\]|\w+)\s*\(([^)]+)\)/i,
+      /alter\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*(\[[^\]]+\]|\w+)\s+(?:with\s+(?:no)?check\s+)?add\s+(?:constraint\s+(?:\[[^\]]+\]|\S+)\s+)?foreign\s+key\s*\(([^)]+)\)\s*references\s+(?:(?:\[[^\]]+\]|\w+)\.)*(\[[^\]]+\]|\w+)\s*\(([^)]+)\)/i,
     );
     if (alterFKMatch) {
       const onDelete = trimmed.match(/\bON\s+DELETE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
@@ -327,7 +368,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
 
     // Extract ALTER TABLE UNIQUE via regex
     const alterUQMatch = trimmed.match(
-      /alter\s+table\s+(?:\[?dbo\]?\.)?\[?(\w+)\]?\s+add\s+(?:constraint\s+(\S+)\s+)?unique\s*(?:nonclustered\s*)?\(([^)]+)\)/i,
+      /alter\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*\[?(\w+)\]?\s+(?:with\s+(?:no)?check\s+)?add\s+(?:constraint\s+(\S+)\s+)?unique\s*(?:(?:non)?clustered\s*)?\(([^)]+)\)/i,
     );
     if (alterUQMatch) {
       const cols = alterUQMatch[3].split(',').map((s: string) => s.replace(/[\[\]]/g, '').trim());
@@ -342,7 +383,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     }
 
     // Extract inline FK references from raw DDL BEFORE cleanup strips them
-    const tblNameRaw = trimmed.match(/create\s+table\s+(?:\[?dbo\]?\.)?\[?(\w+)\]?/i)?.[1];
+    const tblNameRaw = trimmed.match(/create\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*\[?(\w+)\]?/i)?.[1];
     if (tblNameRaw && /^\s*create\s+table\b/i.test(trimmed)) {
       // Find table body between first ( and last )
       const bodyStart = trimmed.indexOf('(');
@@ -406,7 +447,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
 
     // Keep CREATE TABLE statements only (ALTER TABLE FKs handled above)
     if (/^\s*create\s+table\b/i.test(cleaned)) {
-      const tblMatch = cleaned.match(/create\s+table\s+(\w+)/i);
+      const tblMatch = cleaned.match(/create\s+table\s+(?:\w+\.)*(\w+)/i);
       const tblName = tblMatch?.[1] ?? '';
 
       // Extract and strip table-level FK constraints (parser can't handle them)
@@ -459,7 +500,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     }
   }
 
-  return { statements, tableComments, colComments, alterFKs, alterUQs, dt2Precisions, datetimeoffsetCols, moneyCols };
+  return { statements, tableComments, colComments, alterFKs, alterUQs, dt2Precisions, datetimeoffsetCols, moneyCols, restoredTypes, typeWarnings };
 }
 
 export function cleanMSSQLStatement(sql: string): string {

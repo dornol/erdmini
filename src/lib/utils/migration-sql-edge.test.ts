@@ -155,7 +155,7 @@ describe('generateMigrationSQL', () => {
 
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
       expect(sql).toContain('RENAME TO articles;');
-      expect(sql).toContain('ALTER COLUMN title TYPE VARCHAR(500);');
+      expect(sql).toContain('ALTER COLUMN title TYPE VARCHAR(500) USING title::VARCHAR(500);');
       expect(sql).toContain('CREATE UNIQUE INDEX idx_articles_slug ON articles (slug);');
     });
   });
@@ -216,7 +216,7 @@ describe('generateMigrationSQL', () => {
       expect(sql).toContain('CREATE TABLE audit_logs');
       expect(sql).toContain('ADD COLUMN avatar_url');
       expect(sql).toContain('DROP COLUMN old_field;');
-      expect(sql).toContain('ALTER COLUMN username TYPE VARCHAR(100);');
+      expect(sql).toContain('ALTER COLUMN username TYPE VARCHAR(100) USING username::VARCHAR(100);');
       expect(sql).toContain('CREATE UNIQUE INDEX idx_users_email');
 
       // Verify ordering: DROP before CREATE
@@ -448,7 +448,8 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'mysql', opts, [currTable]);
-      expect(sql).toContain('DROP FOREIGN KEY fk_order_items_order_id_product_id');
+      expect(sql).toContain("table_name = 'order_items' AND referenced_table_name = 'order_products'");
+      expect(sql).toContain("SEPARATOR ',') = 'order_id,product_id' LIMIT 1)");
     });
   });
 
@@ -553,12 +554,11 @@ describe('generateMigrationSQL', () => {
           changes: ['enumValues changed'],
         }],
       })];
-      // enumValues is not a type/nullable/default change — alterColumnSql won't emit
-      // This is expected behavior: enum value changes are detected as "modifiedColumn"
-      // but the implementation currently doesn't handle enumValues-only changes
+      // the value list is part of MySQL's column type: MODIFY restates it
       const sql = generateMigrationSQL(diff, 'mysql', opts, [currTable]);
-      // No ALTER emitted because type/nullable/default are unchanged
-      expect(sql).toBe('');
+      expect(sql).toContain("ALTER TABLE orders MODIFY COLUMN status ENUM('pending', 'active', 'done');");
+      // PostgreSQL adds the value to the enum type
+      expect(generateMigrationSQL(diff, 'postgresql', opts, [currTable])).toContain("ALTER TYPE orders_status_enum ADD VALUE IF NOT EXISTS 'done';");
     });
   });
 
@@ -637,7 +637,7 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'mssql', opts, [currTable]);
-      expect(sql).toContain("EXEC sp_rename 'users.name', 'full_name', 'COLUMN'");
+      expect(sql).toContain("EXEC sp_rename N'users.name', N'full_name', N'COLUMN'");
       expect(sql).toContain('ALTER COLUMN full_name');
     });
   });
@@ -1106,11 +1106,13 @@ describe('generateMigrationSQL', () => {
       // Normal operations
       expect(sql).toContain('DROP TABLE old_logs');
       expect(sql).toContain('CREATE TABLE venues');
-      expect(sql).toContain('ADD COLUMN location');
+      // the rebuilt table has the added column; the rest keep their rows
+      expect(sql).toContain('location TEXT');
+      expect(sql).toContain('INSERT INTO _new_events (');
 
       // SQLite recreate-table for DROP + ALTER
       expect(sql).toContain('PRAGMA foreign_keys=off');
-      expect(sql).toContain('_temp_events');
+      expect(sql).toContain('_new_events');
       expect(sql).toContain('PRAGMA foreign_keys=on');
 
       // Only one recreate block (not duplicated for drop+modify)
@@ -1237,8 +1239,8 @@ describe('generateMigrationSQL', () => {
     it('MSSQL: sp_rename, ALTER COLUMN, ADD COLUMN, DROP COLUMN', () => {
       const { diff, usersTable } = buildDiff();
       const sql = generateMigrationSQL(diff, 'mssql', opts, [usersTable]);
-      expect(sql).toContain("sp_rename 'accounts', 'users'");
-      expect(sql).toContain('ADD COLUMN score');
+      expect(sql).toContain("sp_rename N'accounts', N'users'");
+      expect(sql).toContain('ALTER TABLE users ADD score');
       expect(sql).toContain('DROP COLUMN legacy');
       expect(sql).toContain('ALTER COLUMN bio');
     });
@@ -1247,18 +1249,23 @@ describe('generateMigrationSQL', () => {
       const { diff, usersTable } = buildDiff();
       const sql = generateMigrationSQL(diff, 'oracle', opts, [usersTable]);
       expect(sql).toContain('ALTER TABLE accounts RENAME TO users');
-      expect(sql).toContain('ADD COLUMN score');
+      expect(sql).toContain('ADD (score');
       expect(sql).toContain('DROP COLUMN legacy');
-      expect(sql).toContain('MODIFY (bio');
+      // VARCHAR2 → CLOB cannot be MODIFYed: the values go through a new column
+      expect(sql).toContain('ALTER TABLE users ADD (bio__new CLOB);');
+      expect(sql).toContain('UPDATE users SET bio__new = bio;');
+      expect(sql).toContain('ALTER TABLE users RENAME COLUMN bio__new TO bio;');
     });
 
     it('SQLite: ALTER TABLE RENAME, ADD COLUMN, recreate-table for DROP+ALTER', () => {
       const { diff, usersTable } = buildDiff();
       const sql = generateMigrationSQL(diff, 'sqlite', opts, [usersTable]);
+      // a rebuilt table is created under its new name, with the added column
       expect(sql).toContain('RENAME TO users');
-      expect(sql).toContain('ADD COLUMN score');
+      expect(sql).toContain('score');
+      expect(sql).toContain('FROM accounts;');
       expect(sql).toContain('PRAGMA foreign_keys=off');
-      expect(sql).toContain('_temp_users');
+      expect(sql).toContain('_new_users');
     });
 
     it('H2: ALTER TABLE RENAME, ALTER COLUMN, ADD COLUMN, DROP COLUMN', () => {
@@ -1326,8 +1333,8 @@ describe('generateMigrationSQL', () => {
       expect(dropTableIdx).toBeLessThan(addFkIdx);
 
       // Verify both drop and add FK
-      expect(sql).toContain('DROP CONSTRAINT fk_orders_customer_id');
-      expect(sql).toContain('DROP CONSTRAINT fk_old_comments_user_id');
+      expect(sql).toContain("c.conrelid = 'orders'::regclass AND c.contype = 'f'");
+      expect(sql).toContain("c.conrelid = 'old_comments'::regclass AND c.contype = 'f'");
       expect(sql).toContain('DROP TABLE old_comments');
       expect(sql).toContain('ADD CONSTRAINT fk_orders_customer_id');
       expect(sql).toContain('ON DELETE SET NULL');
@@ -1410,8 +1417,8 @@ describe('generateMigrationSQL', () => {
 
       // Test MySQL
       const sqlMySQL = generateMigrationSQL(diff, 'mysql', opts, [productsTable]);
-      expect(sqlMySQL).toContain('DROP FOREIGN KEY fk_product_tags_product_id');
-      expect(sqlMySQL).toContain('DROP FOREIGN KEY fk_product_tags_tag_id');
+      expect(sqlMySQL).toContain("table_name = 'product_tags' AND referenced_table_name = 'products'");
+      expect(sqlMySQL).toContain("referenced_table_name = 'tags'");
       expect(sqlMySQL).toContain('DROP TABLE product_tags');
       expect(sqlMySQL).toContain('DROP TABLE tags');
       expect(sqlMySQL).toContain('CREATE TABLE categories');

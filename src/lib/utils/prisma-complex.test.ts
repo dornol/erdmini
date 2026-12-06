@@ -604,7 +604,7 @@ model ApiKey {
     expect(roleCol.enumValues).toContain('super_admin');
     expect(roleCol.enumValues).toContain('USER');
     expect(roleCol.enumValues).toContain('ADMIN');
-    expect(roleCol.defaultValue).toBe('USER');
+    expect(roleCol.defaultValue).toBe("'USER'");
   });
 
   it('Plan enum is mapped as ENUM type with 3 values', () => {
@@ -612,7 +612,7 @@ model ApiKey {
     const planCol = findCol(user, 'plan');
     expect(planCol.type).toBe('ENUM');
     expect(planCol.enumValues).toEqual(['FREE', 'PRO', 'ENTERPRISE']);
-    expect(planCol.defaultValue).toBe('FREE');
+    expect(planCol.defaultValue).toBe("'FREE'");
   });
 
   it('WorkspaceMember has composite unique + index + 2 FKs', () => {
@@ -647,6 +647,6 @@ model ApiKey {
 
   it('String default works (WorkspaceMember.role = "member")', () => {
     const wm = findTable(result.tables, 'WorkspaceMember');
-    expect(findCol(wm, 'role').defaultValue).toBe('member');
+    expect(findCol(wm, 'role').defaultValue).toBe("'member'");
   });
 });

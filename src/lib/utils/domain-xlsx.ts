@@ -1,6 +1,8 @@
 import { parseDomainDimension, DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from './domain-dimensions';
 import * as XLSX from 'xlsx';
-import type { ColumnDomain, ColumnType } from '$lib/types/erd';
+import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
+import { UNSIGNED_TYPES } from '$lib/types/erd';
+import { supportsMaxLength } from './column-length';
 import { normalizeType } from '$lib/utils/ddl-import';
 import { downloadXlsx } from './xlsx-download';
 
@@ -32,6 +34,7 @@ export function exportDomainsToXlsx(domains: ColumnDomain[]) {
     PrimaryKey: boolToY(d.primaryKey),
     Unique: boolToY(d.unique),
     AutoIncrement: boolToY(d.autoIncrement),
+    Unsigned: boolToY(!!d.unsigned),
     Default: d.defaultValue ?? '',
     Check: d.check ?? '',
     EnumValues: d.enumValues?.join(', ') ?? '',
@@ -53,10 +56,10 @@ export function exportDomainsToXlsx(domains: ColumnDomain[]) {
 
 export function exportDomainTemplate() {
   const example = [
-    { Group: 'User', Name: 'user_id', Type: 'INT', Length: '', Scale: '', Nullable: '', PrimaryKey: 'Y', Unique: 'Y', AutoIncrement: 'Y', Default: '', Check: '', EnumValues: '', Comment: 'User PK', Description: '', Alias: '', DataStandard: '', Example: '1', ValidRange: '', Owner: '', Tags: '' },
-    { Group: 'User', Name: 'username', Type: 'VARCHAR', Length: 50, Scale: '', Nullable: '', PrimaryKey: '', Unique: 'Y', AutoIncrement: '', Default: '', Check: '', EnumValues: '', Comment: '', Description: 'Login username', Alias: 'User Name', DataStandard: '', Example: 'john_doe', ValidRange: '1-50 chars', Owner: 'Auth Team', Tags: 'auth, identity' },
-    { Group: '', Name: 'price', Type: 'DECIMAL', Length: 10, Scale: 2, Nullable: '', PrimaryKey: '', Unique: '', AutoIncrement: '', Default: '', Check: 'price >= 0', EnumValues: '', Comment: '', Description: '', Alias: '', DataStandard: '', Example: '29.99', ValidRange: '0-999999.99', Owner: '', Tags: '' },
-    { Group: '', Name: 'status', Type: 'ENUM', Length: '', Scale: '', Nullable: 'Y', PrimaryKey: '', Unique: '', AutoIncrement: '', Default: '', Check: '', EnumValues: 'active, inactive, pending', Comment: '', Description: '', Alias: '', DataStandard: '', Example: 'active', ValidRange: '', Owner: '', Tags: '' },
+    { Group: 'User', Name: 'user_id', Type: 'INT', Length: '', Scale: '', Nullable: '', PrimaryKey: 'Y', Unique: 'Y', AutoIncrement: 'Y', Unsigned: 'Y', Default: '', Check: '', EnumValues: '', Comment: 'User PK', Description: '', Alias: '', DataStandard: '', Example: '1', ValidRange: '', Owner: '', Tags: '' },
+    { Group: 'User', Name: 'username', Type: 'VARCHAR', Length: 50, Scale: '', Nullable: '', PrimaryKey: '', Unique: 'Y', AutoIncrement: '', Unsigned: '', Default: '', Check: '', EnumValues: '', Comment: '', Description: 'Login username', Alias: 'User Name', DataStandard: '', Example: 'john_doe', ValidRange: '1-50 chars', Owner: 'Auth Team', Tags: 'auth, identity' },
+    { Group: '', Name: 'price', Type: 'DECIMAL', Length: 10, Scale: 2, Nullable: '', PrimaryKey: '', Unique: '', AutoIncrement: '', Unsigned: '', Default: '', Check: 'price >= 0', EnumValues: '', Comment: '', Description: '', Alias: '', DataStandard: '', Example: '29.99', ValidRange: '0-999999.99', Owner: '', Tags: '' },
+    { Group: '', Name: 'status', Type: 'ENUM', Length: '', Scale: '', Nullable: 'Y', PrimaryKey: '', Unique: '', AutoIncrement: '', Unsigned: '', Default: '', Check: '', EnumValues: 'active, inactive, pending', Comment: '', Description: '', Alias: '', DataStandard: '', Example: 'active', ValidRange: '', Owner: '', Tags: '' },
   ];
 
   const ws = XLSX.utils.json_to_sheet(example);
@@ -81,7 +84,9 @@ export async function importDomainsFromXlsx(
 
     const rawType = String(row.Type ?? 'VARCHAR').trim();
     const type: ColumnType = normalizeType(rawType);
-    const length = parseDomainDimension(row.Length, DOMAIN_LENGTH_RANGE);
+    const length: ColumnLength | undefined = typeof row.Length === 'string' && /^\s*max\s*$/i.test(row.Length) && supportsMaxLength(type)
+      ? 'MAX'
+      : parseDomainDimension(row.Length, DOMAIN_LENGTH_RANGE);
     const scale = parseDomainDimension(row.Scale, DOMAIN_SCALE_RANGE);
 
     const group = cellText(row.Group, true);
@@ -102,6 +107,8 @@ export async function importDomainsFromXlsx(
       primaryKey: yToBool(row.PrimaryKey),
       unique: yToBool(row.Unique),
       autoIncrement: yToBool(row.AutoIncrement),
+      // an older sheet has no Unsigned column
+      ...(yToBool(row.Unsigned) && UNSIGNED_TYPES.has(type) ? { unsigned: true } : {}),
       defaultValue: cellText(row.Default),
       check: cellText(row.Check, true),
       enumValues,

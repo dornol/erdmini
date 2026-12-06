@@ -1,4 +1,4 @@
-import type { Column, ColumnDomain, ColumnType, DbObject, ERDSchema, ForeignKey, Memo, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { Column, ColumnDomain, ColumnLength, ColumnType, DbObject, ERDSchema, ForeignKey, Memo, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
 import { DOMAIN_FIELDS } from '$lib/types/erd';
 import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
 import { generateId } from '$lib/utils/common';
@@ -113,13 +113,15 @@ export function addColumn(
   column?: {
     name?: string;
     type?: ColumnType;
-    length?: number;
+    length?: ColumnLength;
     scale?: number;
     nullable?: boolean;
     primaryKey?: boolean;
     unique?: boolean;
     autoIncrement?: boolean;
+    unsigned?: boolean;
     defaultValue?: string;
+    onUpdate?: string;
     comment?: string;
     enumValues?: string[];
     check?: string;
@@ -140,7 +142,9 @@ export function addColumn(
     primaryKey: column?.primaryKey ?? false,
     unique: column?.unique ?? false,
     autoIncrement: column?.autoIncrement ?? false,
+    ...(column?.unsigned ? { unsigned: true } : {}),
     defaultValue: column?.defaultValue,
+    ...(column?.onUpdate ? { onUpdate: column.onUpdate } : {}),
     comment: column?.comment,
     enumValues: column?.enumValues,
     check: column?.check,
@@ -168,7 +172,7 @@ export function updateColumn(
   columnId: string,
   patch: Partial<Omit<Column, 'id'>>,
 ): ERDSchema {
-  const fields = { ...patch, ...(patch.domainId === '' ? { domainId: undefined } : {}) };
+  const fields = { ...patch, ...(patch.domainId === '' ? { domainId: undefined } : {}), ...(patch.onUpdate === '' ? { onUpdate: undefined } : {}) };
   // PK implies NOT NULL without mutating the caller's patch.
   if (fields.primaryKey) fields.nullable = false;
 
@@ -221,6 +225,7 @@ export function addForeignKey(
     referencedColumnIds: string[];
     onDelete?: ReferentialAction;
     onUpdate?: ReferentialAction;
+    name?: string;
   },
 ): { schema: ERDSchema; fkId: string } | null {
   const table = schema.tables.find(t => t.id === tableId);
@@ -237,6 +242,7 @@ export function addForeignKey(
     referencedColumnIds: fk.referencedColumnIds,
     onDelete: fk.onDelete || 'RESTRICT',
     onUpdate: fk.onUpdate || 'RESTRICT',
+    ...(fk.name?.trim() ? { name: fk.name.trim() } : {}),
   };
 
   return {
@@ -377,7 +383,7 @@ export function deleteDomain(schema: ERDSchema, domainId: string): ERDSchema {
 export interface DomainSuggestion {
   suggestedName: string;
   type: ColumnType;
-  length?: number;
+  length?: ColumnLength;
   scale?: number;
   columns: { tableName: string; columnName: string }[];
 }
@@ -387,7 +393,7 @@ export function suggestDomains(schema: ERDSchema): DomainSuggestion[] {
 
   // Group unlinked columns by (type, length, scale, baseName)
   type Key = string;
-  const groups = new Map<Key, { type: ColumnType; length?: number; scale?: number; baseName: string; columns: { tableName: string; columnName: string }[] }>();
+  const groups = new Map<Key, { type: ColumnType; length?: ColumnLength; scale?: number; baseName: string; columns: { tableName: string; columnName: string }[] }>();
 
   for (const table of schema.tables) {
     for (const col of table.columns) {
@@ -438,6 +444,8 @@ export function updateForeignKey(
     onDelete?: ReferentialAction;
     onUpdate?: ReferentialAction;
     label?: string;
+    /** '' clears the name: the exports name the constraint fk_<table>_<columns> again */
+    name?: string;
   },
 ): ERDSchema | null {
   const table = schema.tables.find(t => t.id === tableId);
@@ -453,9 +461,13 @@ export function updateForeignKey(
       if (t.id !== tableId) return t;
       return {
         ...t,
-        foreignKeys: t.foreignKeys.map(f =>
-          f.id === fkId ? { ...f, ...patch } : f
-        ),
+        foreignKeys: t.foreignKeys.map(f => {
+          if (f.id !== fkId) return f;
+          const next: ForeignKey = { ...f, ...patch };
+          if (patch.name !== undefined && !patch.name.trim()) delete next.name;
+          else if (next.name) next.name = next.name.trim();
+          return next;
+        }),
       };
     }),
     updatedAt: now(),

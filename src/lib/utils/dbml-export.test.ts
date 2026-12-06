@@ -214,7 +214,8 @@ describe('exportDBML', () => {
           ],
         }),
       ]);
-      expect(exportDBML(schema)).toContain("default: '\\'\\'");
+      // '' is the empty SQL string: the empty DBML string
+      expect(exportDBML(schema)).toContain("default: ''");
     });
 
     it('should output note', () => {
@@ -331,10 +332,11 @@ describe('exportDBML', () => {
         }),
       ]);
       const out = exportDBML(schema);
-      expect(out).toContain('Enum status_enum {');
+      // named after table and column: two tables' status enums differ
+      expect(out).toContain('Enum users_status_enum {');
       expect(out).toContain('  active');
       expect(out).toContain('  inactive');
-      expect(out).toContain('status status_enum');
+      expect(out).toContain('status users_status_enum');
     });
   });
 
@@ -401,7 +403,8 @@ describe('exportDBML', () => {
         }),
       ]);
       const out = exportDBML(schema);
-      expect(out).toContain('// User accounts');
+      // a Note in the table, which the import reads back (a // comment is dropped)
+      expect(out).toContain("  Note: 'User accounts'\n}");
     });
 
     it('should not output comments when includeComments is false', () => {

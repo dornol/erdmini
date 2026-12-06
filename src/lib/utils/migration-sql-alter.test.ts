@@ -91,7 +91,10 @@ describe('generateMigrationSQL', () => {
       })];
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
       expect(sql).toContain('NOT NULL');
-      expect(sql).toContain('DEFAULT true');
+      expect(sql).toContain('DEFAULT TRUE');
+      // SQL Server has no TRUE; Oracle wants DEFAULT before NOT NULL
+      expect(generateMigrationSQL(diff, 'mssql', opts, [currTable])).toContain('NOT NULL DEFAULT (1)');
+      expect(generateMigrationSQL(diff, 'oracle', opts, [currTable])).toMatch(/DEFAULT 1 NOT NULL/);
     });
 
     it('adds column with MSSQL DEFAULT wrapping', () => {
@@ -173,10 +176,10 @@ describe('generateMigrationSQL', () => {
       const sql = generateMigrationSQL(diff, 'sqlite', opts, [currTable]);
       expect(sql).toContain('PRAGMA foreign_keys=off;');
       expect(sql).toContain('BEGIN TRANSACTION;');
-      expect(sql).toContain('CREATE TABLE _temp_users');
-      expect(sql).toContain('INSERT INTO _temp_users');
+      expect(sql).toContain('CREATE TABLE _new_users');
+      expect(sql).toContain('INSERT INTO _new_users');
       expect(sql).toContain('DROP TABLE users;');
-      expect(sql).toContain('ALTER TABLE _temp_users RENAME TO users;');
+      expect(sql).toContain('ALTER TABLE _new_users RENAME TO users;');
       expect(sql).toContain('COMMIT;');
       expect(sql).toContain('PRAGMA foreign_keys=on;');
     });
@@ -233,7 +236,8 @@ describe('generateMigrationSQL', () => {
           }],
         })];
         const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
-        expect(sql).toContain('ALTER TABLE users ALTER COLUMN age TYPE BIGINT;');
+        // USING converts the values where no implicit cast exists
+        expect(sql).toContain('ALTER TABLE users ALTER COLUMN age TYPE BIGINT USING age::BIGINT;');
       });
 
       it('sets NOT NULL', () => {
@@ -313,7 +317,7 @@ describe('generateMigrationSQL', () => {
           }],
         })];
         const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
-        expect(sql).toContain('ALTER COLUMN age TYPE BIGINT;');
+        expect(sql).toContain('ALTER COLUMN age TYPE BIGINT USING age::BIGINT;');
         expect(sql).toContain('ALTER COLUMN age SET NOT NULL;');
       });
     });
@@ -401,7 +405,7 @@ describe('generateMigrationSQL', () => {
           }],
         })];
         const sql = generateMigrationSQL(diff, 'h2', opts, [currTable]);
-        expect(sql).toContain('ALTER TABLE users ALTER COLUMN name VARCHAR(500);');
+        expect(sql).toContain('ALTER TABLE users ALTER COLUMN name SET DATA TYPE VARCHAR(500);');
       });
     });
 
@@ -427,7 +431,7 @@ describe('generateMigrationSQL', () => {
         })];
         const sql = generateMigrationSQL(diff, 'sqlite', opts, [currTable]);
         expect(sql).toContain('PRAGMA foreign_keys=off;');
-        expect(sql).toContain('_temp_users');
+        expect(sql).toContain('_new_users');
         expect(sql).toContain('PRAGMA foreign_keys=on;');
       });
     });
@@ -462,7 +466,7 @@ describe('generateMigrationSQL', () => {
           }],
         })];
         const sql = generateMigrationSQL(diff, 'mssql', opts, [currTable]);
-        expect(sql).toContain("EXEC sp_rename 'users.email', 'email_address', 'COLUMN';");
+        expect(sql).toContain("EXEC sp_rename N'users.email', N'email_address', N'COLUMN';");
       });
     });
   });

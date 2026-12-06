@@ -169,8 +169,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'sqlite', true)).toBe('TEXT');
     });
 
-    it('Oracle → VARCHAR2(255) (fallback)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('VARCHAR2(255)');
+    it('Oracle → NVARCHAR2(255) (fallback)', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NVARCHAR2(255)');
     });
 
     it('H2 → VARCHAR(255) (fallback)', () => {
@@ -193,8 +193,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'postgresql', true)).toBe('VARCHAR(100)');
     });
 
-    it('Oracle → VARCHAR2(100)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('VARCHAR2(100)');
+    it('Oracle → NVARCHAR2(100)', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NVARCHAR2(100)');
     });
 
     it('H2 → VARCHAR(100)', () => {
@@ -225,8 +225,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'sqlite', true)).toBe('TEXT');
     });
 
-    it('Oracle → CHAR(255) (fallback)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('CHAR(255)');
+    it('Oracle → NCHAR(255) (fallback)', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NCHAR(255)');
     });
 
     it('H2 → CHAR(255) (fallback)', () => {
@@ -273,8 +273,8 @@ describe('columnTypeSql per dialect — NVARCHAR/NCHAR/NTEXT', () => {
       expect(columnTypeSql(col, 'sqlite', true)).toBe('TEXT');
     });
 
-    it('Oracle → CLOB (fallback)', () => {
-      expect(columnTypeSql(col, 'oracle', true)).toBe('CLOB');
+    it('Oracle → NCLOB', () => {
+      expect(columnTypeSql(col, 'oracle', true)).toBe('NCLOB');
     });
 
     it('H2 → CLOB (fallback)', () => {
@@ -323,7 +323,7 @@ describe('DDL import round-trip — NVARCHAR/NCHAR/NTEXT', () => {
     expect(col.length).toBe(10);
   });
 
-  it('MSSQL: imports NVARCHAR(MAX) as NVARCHAR (preprocessor converts MAX→4000)', async () => {
+  it('MSSQL: imports NVARCHAR(MAX) as NVARCHAR with length MAX', async () => {
     const sql = `
       CREATE TABLE [dbo].[t] (
         [id] INT NOT NULL,
@@ -334,8 +334,7 @@ describe('DDL import round-trip — NVARCHAR/NCHAR/NTEXT', () => {
     `;
     const result = await importDDL(sql, 'mssql');
     const col = result.tables[0].columns.find(c => c.name === 'bio')!;
-    // cleanMSSQLSyntax converts nvarchar(max) → nvarchar(4000)
-    expect(col.type).toBe('NVARCHAR');
+    expect(col).toMatchObject({ type: 'NVARCHAR', length: 'MAX' });
   });
 
   it('MSSQL: imports mixed NVARCHAR, NCHAR, VARCHAR in one table', async () => {
@@ -761,7 +760,7 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'name', type: 'NVARCHAR', length: 200 }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NVarChar(200)');
   });
 
@@ -770,7 +769,7 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'name', type: 'NVARCHAR', length: 255 }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NVarChar(255)');
   });
 
@@ -779,17 +778,17 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'code', type: 'NCHAR', length: 10 }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NChar(10)');
   });
 
-  it('NTEXT exports with @db.NText hint', () => {
+  it('NTEXT exports as the NVARCHAR(MAX) the DDL export writes', () => {
     const schema = makeSchema([
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'bio', type: 'NTEXT' }),
     ]);
-    const prisma = exportPrisma(schema);
-    expect(prisma).toContain('@db.NText');
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
+    expect(prisma).toContain('@db.NVarChar(Max)');
   });
 
   it('all NVARCHAR types map to Prisma String', () => {
@@ -799,7 +798,7 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c3', name: 'b', type: 'NCHAR' }),
       makeCol({ id: 'c4', name: 'c', type: 'NTEXT' }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     // All should be String type (3 String fields + 1 Int)
     const stringCount = (prisma.match(/String/g) || []).length;
     expect(stringCount).toBe(3);

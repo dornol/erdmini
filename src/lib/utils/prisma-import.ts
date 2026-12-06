@@ -23,7 +23,7 @@ import type {
   SchemaExpression,
   CommentBlock,
 } from '@loancrate/prisma-schema-parser';
-import type { Column, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
 import type { ImportResult } from '$lib/utils/ddl-import-types';
 import { generateId } from '$lib/utils/common';
 import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
@@ -42,7 +42,12 @@ const PRISMA_TYPE_MAP: Record<string, ColumnType> = {
 };
 
 // Prisma @db.* native type → override
-const NATIVE_TYPE_MAP: Record<string, { type: ColumnType; length?: number; scale?: number }> = {
+const NATIVE_TYPE_MAP: Record<string, { type: ColumnType; length?: number; scale?: number; unsigned?: boolean }> = {
+  UnsignedInt: { type: 'INT', unsigned: true },
+  UnsignedBigInt: { type: 'BIGINT', unsigned: true },
+  UnsignedSmallInt: { type: 'SMALLINT', unsigned: true },
+  UnsignedTinyInt: { type: 'TINYINT', unsigned: true },
+  UnsignedMediumInt: { type: 'MEDIUMINT', unsigned: true },
   Text: { type: 'TEXT' },
   SmallInt: { type: 'SMALLINT' },
   DoublePrecision: { type: 'DOUBLE' },
@@ -50,8 +55,8 @@ const NATIVE_TYPE_MAP: Record<string, { type: ColumnType; length?: number; scale
   Char: { type: 'CHAR' },
   Date: { type: 'DATE' },
   Timestamp: { type: 'TIMESTAMP' },
-  TinyInt: { type: 'SMALLINT' },
-  MediumInt: { type: 'INT' },
+  TinyInt: { type: 'TINYINT' },
+  MediumInt: { type: 'MEDIUMINT' },
   Real: { type: 'FLOAT' },
 };
 
@@ -136,6 +141,17 @@ function hasUpdatedAt(field: FieldDeclaration): boolean {
   return !!findFirstAttribute(field.attributes, 'updatedAt');
 }
 
+/** @relation(map: "...") — the FK constraint's name (the parser's helper leaves it out). */
+function findRelationMap(field: FieldDeclaration): string | undefined {
+  for (const attr of field.attributes ?? []) {
+    if (attr.kind !== 'fieldAttribute' || attr.path.value.join('.') !== 'relation') continue;
+    for (const arg of attr.args ?? []) {
+      if (arg.kind === 'namedArgument' && arg.name.value === 'map' && arg.expression.kind === 'literal' && typeof arg.expression.value === 'string') return arg.expression.value;
+    }
+  }
+  return undefined;
+}
+
 function findDbAttribute(field: FieldDeclaration): { nativeType: string; args: SchemaExpression[] } | undefined {
   if (!field.attributes) return undefined;
   for (const attr of field.attributes) {
@@ -168,17 +184,22 @@ export function importPrisma(
 
   // Collect enums (use @map name if present on individual values)
   const enumMap = new Map<string, string[]>();
+  const enumValueOf = new Map<string, Map<string, string>>(); // enum → identifier → database value
   for (const decl of schema.declarations) {
     if (decl.kind === 'enum') {
       const enumDecl = decl as EnumDeclaration;
+      const byIdent = new Map<string, string>();
       const values = enumDecl.members
         .filter(m => m.kind === 'enumValue')
         .map(m => {
           const ev = m as EnumValue;
           const mapAttr = findMapFieldAttribute(ev);
-          return mapAttr?.name ?? ev.name.value;
+          const value = mapAttr?.name ?? ev.name.value;
+          byIdent.set(ev.name.value, value);
+          return value;
         });
       enumMap.set(enumDecl.name.value, values);
+      enumValueOf.set(enumDecl.name.value, byIdent);
     }
   }
 
@@ -210,6 +231,7 @@ export function importPrisma(
     references?: string[];
     onDelete?: string;
     onUpdate?: string;
+    map?: string;
     isList: boolean;
   }
   const relations: RelationInfo[] = [];
@@ -271,6 +293,7 @@ export function importPrisma(
           references: relAttr?.references,
           onDelete: relAttr?.onDelete,
           onUpdate: relAttr?.onUpdate,
+          map: findRelationMap(field),
           isList,
         });
         continue;
@@ -285,7 +308,7 @@ export function importPrisma(
 
       // Determine type
       let colType: ColumnType = 'VARCHAR';
-      let length: number | undefined;
+      let length: ColumnLength | undefined;
       let scale: number | undefined;
       let enumValues: string[] | undefined;
 
@@ -297,16 +320,28 @@ export function importPrisma(
       }
 
       // Check @db.* native type override
+      let unsigned = false;
       const dbAttr = findDbAttribute(field);
       if (dbAttr) {
         const override = NATIVE_TYPE_MAP[dbAttr.nativeType];
         if (override) {
           colType = override.type;
+          if (override.unsigned) unsigned = true;
           if (override.length) length = override.length;
           if (override.scale !== undefined) scale = override.scale;
         }
+        // SQL Server (MAX) lengths: @db.NVarChar(Max), @db.VarChar(Max), @db.VarBinary(Max)
+        const maxType = ({ VarChar: 'VARCHAR', NVarChar: 'NVARCHAR', VarBinary: 'VARBINARY' } as const)[dbAttr.nativeType as 'VarChar'];
+        const firstArg = dbAttr.args[0];
+        if (maxType && firstArg && firstArg.kind === 'path' && String(firstArg.value).toLowerCase() === 'max') {
+          colType = maxType;
+          length = 'MAX';
+        } else if (dbAttr.nativeType === 'NVarChar' && firstArg?.kind === 'literal') {
+          colType = 'NVARCHAR';
+          length = Number(firstArg.value);
+        }
         // Handle VarChar(N), Char(N), Decimal(P,S) with args
-        if (dbAttr.nativeType === 'VarChar' || dbAttr.nativeType === 'Char') {
+        if ((dbAttr.nativeType === 'VarChar' || dbAttr.nativeType === 'Char') && length !== 'MAX') {
           colType = dbAttr.nativeType === 'VarChar' ? 'VARCHAR' : 'CHAR';
           if (dbAttr.args.length > 0 && dbAttr.args[0].kind === 'literal') {
             length = Number(dbAttr.args[0].value);
@@ -360,6 +395,12 @@ export function importPrisma(
           } else {
             defaultValue = `${fname.toUpperCase()}()`;
           }
+        } else if (expr.kind === 'literal' && typeof expr.value === 'string') {
+          // the model keeps defaults as SQL: a string is a string literal
+          defaultValue = `'${expr.value.replace(/'/g, "''")}'`;
+        } else if (expr.kind === 'path' && enumValueOf.has(typeName)) {
+          const ident = expr.value.join('.');
+          defaultValue = `'${(enumValueOf.get(typeName)!.get(ident) ?? ident).replace(/'/g, "''")}'`;
         } else {
           const val = expressionToString(expr);
           if (val !== '') defaultValue = val;
@@ -388,7 +429,9 @@ export function importPrisma(
         primaryKey: isPk,
         unique: isUnique,
         autoIncrement,
+        ...(unsigned ? { unsigned } : {}),
         defaultValue,
+        ...(hasUpdatedAt(field) ? { onUpdate: 'CURRENT_TIMESTAMP' } : {}),
         enumValues,
         comment,
       });
@@ -500,6 +543,7 @@ export function importPrisma(
       referencedColumnIds: refColIds,
       onDelete: mapReferentialAction(rel.onDelete),
       onUpdate: mapReferentialAction(rel.onUpdate),
+      ...(rel.map ? { name: rel.map } : {}),
     });
   }
 

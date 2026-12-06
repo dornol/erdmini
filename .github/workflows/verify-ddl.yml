@@ -1,0 +1,86 @@
+name: Verify DDL on real databases
+
+# scripts/verify-ddl.sh: the generated DDL, migrations, dumps read back and the
+# Prisma / Drizzle / DBML output, run on PostgreSQL, MySQL, MariaDB, SQL Server,
+# Oracle XE (Docker), SQLite and H2. Long (the Oracle image alone is ~2 GB), so
+# like Manual E2E it runs only when asked: Actions > Verify DDL > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: Checks to run (space-separated; empty = all)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-ddl-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  H2_VERSION: 2.3.232
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Compile paraglide messages
+        run: npx paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
+
+      - name: SQLite CLI and H2 jar
+        run: |
+          command -v sqlite3 || (sudo apt-get update && sudo apt-get install -y sqlite3)
+          mkdir -p "$RUNNER_TEMP/h2"
+          curl -fsSL -o "$RUNNER_TEMP/h2/h2.jar" "https://repo1.maven.org/maven2/com/h2database/h2/$H2_VERSION/h2-$H2_VERSION.jar"
+          echo "H2_JAR=$RUNNER_TEMP/h2/h2.jar" >> "$GITHUB_ENV"
+
+      - name: Pull database images
+        run: |
+          for image in postgres:16-alpine mysql:8.4 mariadb:11.8 mcr.microsoft.com/mssql/server:2022-latest gvenzl/oracle-xe:21-slim-faststart; do
+            docker pull -q "$image" &
+          done
+          wait
+
+      - name: Verify
+        id: verify
+        env:
+          ORM_TOOLS: ${{ runner.temp }}/orm-tools
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          set +e # report the failures, then fail the step with the script's status
+          # --keep: the generated scripts and dumps stay for the artifact below
+          scripts/verify-ddl.sh --keep $CHECKS 2>&1 | tee "$RUNNER_TEMP/verify.log"
+          status=${PIPESTATUS[0]}
+          echo "out=$(sed -n 's/^· output in //p' "$RUNNER_TEMP/verify.log" | head -1)" >> "$GITHUB_OUTPUT"
+          exit $status
+
+      - name: Upload scripts, dumps and log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: verify-ddl-output
+          path: |
+            ${{ runner.temp }}/verify.log
+            ${{ steps.verify.outputs.out }}
+          if-no-files-found: ignore
+          retention-days: 7

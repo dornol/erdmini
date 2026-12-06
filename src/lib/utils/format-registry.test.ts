@@ -81,10 +81,10 @@ describe('EXPORT_FORMATS registry', () => {
     }
   });
 
-  it('DDL and Drizzle support dialect selection', () => {
+  it('DDL, Drizzle and Prisma support dialect selection', () => {
     const supportsDialect = EXPORT_FORMATS.filter(f => f.supportsDialect);
     const ids = supportsDialect.map(s => s.id).sort();
-    expect(ids).toEqual(['ddl', 'drizzle']);
+    expect(ids).toEqual(['ddl', 'drizzle', 'prisma']);
   });
 
   it('only DDL supports DDL options', () => {
@@ -171,10 +171,15 @@ describe('EXPORT_FORMATS — functional output', () => {
     expect(plantuml).toContain('@startuml');
   });
 
-  it('non-DDL formats ignore dialect parameter (produce same output)', () => {
-    const mysqlOut = getExportFormat('prisma')!.export(schema, { dialect: 'mysql' });
-    const mssqlOut = getExportFormat('prisma')!.export(schema, { dialect: 'mssql' });
-    expect(mysqlOut).toBe(mssqlOut);
+  it('Prisma takes its datasource provider from the dialect', () => {
+    expect(getExportFormat('prisma')!.export(schema, { dialect: 'mariadb' })).toContain('provider = "mysql"');
+    expect(getExportFormat('prisma')!.export(schema, { dialect: 'mssql' })).toContain('provider = "sqlserver"');
+    // no Prisma connector for Oracle: PostgreSQL
+    expect(getExportFormat('prisma')!.export(schema, { dialect: 'oracle' })).toContain('provider = "postgresql"');
+  });
+
+  it('DBML ignores the dialect parameter (produces the same output)', () => {
+    expect(getExportFormat('dbml')!.export(schema, { dialect: 'mysql' })).toBe(getExportFormat('dbml')!.export(schema, { dialect: 'mssql' }));
   });
 });
 

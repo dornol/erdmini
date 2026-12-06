@@ -650,7 +650,7 @@ CREATE TABLE [AspNetUserTokens] (
 		expect(findCol(users, 'Id').type).toBe('NVARCHAR');
 		expect(findCol(users, 'UserName').type).toBe('NVARCHAR');
 		expect(findCol(users, 'Email').type).toBe('NVARCHAR');
-		// nvarchar(max) → NVARCHAR (preprocessor converts max→4000)
+		// nvarchar(max) → NVARCHAR with length MAX
 		expect(findCol(users, 'PasswordHash').type).toBe('NVARCHAR');
 		expect(findCol(users, 'SecurityStamp').type).toBe('NVARCHAR');
 		// BIT preserved
@@ -690,14 +690,13 @@ CREATE TABLE [AspNetUserTokens] (
 		expect(pkNames(tokens).length).toBe(3);
 	});
 
-	it('nvarchar(max) → NVARCHAR (MSSQL preprocessor converts max to fixed length)', async () => {
+	it('nvarchar(max) → NVARCHAR with length MAX (not the 4000 the parser workaround uses)', async () => {
 		const { tables } = await importDDL(ASPNET_IDENTITY, 'mssql');
 		const users = findTable(tables, 'AspNetUsers');
-		// cleanMSSQLSyntax converts nvarchar(max) → nvarchar(4000) for parser compatibility
-		expect(findCol(users, 'PasswordHash').type).toBe('NVARCHAR');
-		expect(findCol(users, 'SecurityStamp').type).toBe('NVARCHAR');
-		expect(findCol(users, 'ConcurrencyStamp').type).toBe('NVARCHAR');
-		expect(findCol(users, 'PhoneNumber').type).toBe('NVARCHAR');
+		for (const name of ['PasswordHash', 'SecurityStamp', 'ConcurrencyStamp', 'PhoneNumber']) {
+			expect(findCol(users, name)).toMatchObject({ type: 'NVARCHAR', length: 'MAX' });
+		}
+		expect(findCol(users, 'UserName')).toMatchObject({ type: 'NVARCHAR', length: 256 });
 	});
 });
 

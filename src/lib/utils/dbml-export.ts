@@ -1,4 +1,5 @@
 import type { ERDSchema, Column, Table, ReferentialAction } from '$lib/types/erd';
+import { UNSIGNED_TYPES } from '$lib/types/erd';
 
 export interface DBMLExportOptions {
   includeComments: boolean;
@@ -13,36 +14,48 @@ const DEFAULT_OPTIONS: DBMLExportOptions = {
 };
 
 /** Map ERD ColumnType to DBML type string */
+/** The DBML type name: one per model type, read back by the DBML import. */
 function toDbmlType(col: Column): string {
-  const t = col.type;
-  switch (t) {
-    case 'INT': return col.length ? `int(${col.length})` : 'int';
+  const n = col.length === 'MAX' ? 'MAX' : col.length;
+  const sized = (name: string) => (n !== undefined ? `${name}(${n})` : name);
+  switch (col.type) {
+    case 'INT': return 'int';
     case 'BIGINT': return 'bigint';
     case 'SMALLINT': return 'smallint';
-    case 'VARCHAR': return col.length ? `varchar(${col.length})` : 'varchar';
-    case 'NVARCHAR': return col.length ? `nvarchar(${col.length})` : 'nvarchar';
-    case 'CHAR': return col.length ? `char(${col.length})` : 'char';
-    case 'NCHAR': return col.length ? `nchar(${col.length})` : 'nchar';
+    case 'TINYINT': return 'tinyint';
+    case 'MEDIUMINT': return 'mediumint';
+    case 'VARCHAR': return sized('varchar');
+    case 'NVARCHAR': return sized('nvarchar');
+    case 'CHAR': return sized('char');
+    case 'NCHAR': return sized('nchar');
     case 'TEXT': return 'text';
     case 'NTEXT': return 'ntext';
-    case 'JSONB': return 'jsonb';
-    case 'MONEY': return 'money';
-    case 'DATETIMEOFFSET': return col.length ? `datetimeoffset(${col.length})` : 'datetimeoffset';
+    case 'BOOLEAN': return 'boolean';
+    case 'BIT': return 'bit';
+    case 'DATE': return 'date';
+    case 'TIME': return sized('time');
+    case 'DATETIME': return sized('datetime');
+    case 'TIMESTAMP': return sized('timestamp');
+    // the PostgreSQL name: DBML tools (dbdiagram) read it
+    case 'DATETIMEOFFSET': return sized('timestamptz');
     case 'YEAR': return 'year';
     case 'INTERVAL': return 'interval';
-    case 'BOOLEAN': return 'boolean';
-    case 'DATE': return 'date';
-    case 'DATETIME': return 'datetime';
-    case 'TIMESTAMP': return 'timestamp';
     case 'DECIMAL':
-      if (col.length && col.scale) return `decimal(${col.length},${col.scale})`;
-      if (col.length) return `decimal(${col.length})`;
-      return 'decimal';
+    case 'NUMERIC': {
+      const name = col.type.toLowerCase();
+      if (col.length && col.scale) return `${name}(${col.length},${col.scale})`;
+      return col.length ? `${name}(${col.length})` : name;
+    }
     case 'FLOAT': return 'float';
     case 'DOUBLE': return 'double';
+    case 'REAL': return 'real';
+    case 'MONEY': return 'money';
+    case 'BINARY': return sized('binary');
+    case 'VARBINARY': return sized('varbinary');
+    case 'BLOB': return 'blob';
     case 'JSON': return 'json';
+    case 'JSONB': return 'jsonb';
     case 'UUID': return 'uuid';
-    case 'ENUM': return 'varchar'; // will use enum name if available
     default: return 'varchar';
   }
 }
@@ -57,8 +70,26 @@ function formatRefAction(action: ReferentialAction): string {
   }
 }
 
+/** A DBML name: bare when a plain word, else in double quotes. */
+const ident = (name: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+/** A DBML string: single quotes, \ and ' escaped. */
+const dbmlString = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+
 function qualifiedName(table: Table): string {
-  return table.schema ? `${table.schema}.${table.name}` : table.name;
+  return table.schema ? `${ident(table.schema)}.${ident(table.name)}` : ident(table.name);
+}
+
+/**
+ * A model default in DBML: numbers, true/false/null bare; a SQL string
+ * literal ('x', '' doubled) or bare text a DBML string; a function call or
+ * keyword an expression in backticks.
+ */
+function dbmlDefault(dv: string): string {
+  if (/^-?\d+(\.\d+)?$/.test(dv) || /^(true|false|null)$/i.test(dv)) return dv;
+  if (/^'(?:[^']|'')*'$/.test(dv)) return dbmlString(dv.slice(1, -1).replace(/''/g, "'"));
+  // a function call or a keyword (CURRENT_TIMESTAMP, SYSDATE …) is evaluated; any other bare text is a string
+  if (/\(|^(?:current_\w+|localtime\w*|sysdate|systimestamp)$/i.test(dv)) return `\`${dv.replace(/`/g, '')}\``;
+  return dbmlString(dv);
 }
 
 export function exportDBML(
@@ -70,35 +101,26 @@ export function exportDBML(
   const tableById = new Map<string, Table>();
   for (const t of schema.tables) tableById.set(t.id, t);
 
-  // Collect ENUM types from columns
-  const enumBlocks = new Map<string, string[]>(); // enumName → values
+  // One enum per ENUM column, named after table and column (two tables' status columns differ)
+  const enumNameOf = new Map<string, string>();
+  const takenEnums = new Set<string>();
   for (const table of schema.tables) {
     for (const col of table.columns) {
-      if (col.type === 'ENUM' && col.enumValues && col.enumValues.length > 0) {
-        const enumName = `${col.name}_enum`;
-        if (!enumBlocks.has(enumName)) {
-          enumBlocks.set(enumName, col.enumValues);
-        }
-      }
+      if (col.type !== 'ENUM' || !col.enumValues?.length) continue;
+      let name = `${table.name}_${col.name}_enum`;
+      for (let i = 2; takenEnums.has(name.toLowerCase()); i++) name = `${table.name}_${col.name}_enum${i}`;
+      takenEnums.add(name.toLowerCase());
+      enumNameOf.set(col.id, name);
+      lines.push(`Enum ${ident(name)} {`);
+      for (const v of new Set(col.enumValues)) lines.push(`  ${/^[A-Za-z_][A-Za-z0-9_]*$/.test(v) ? v : `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`}`);
+      lines.push('}');
+      lines.push('');
     }
-  }
-
-  // Output enums
-  for (const [name, values] of enumBlocks) {
-    lines.push(`Enum ${name} {`);
-    for (const v of values) {
-      lines.push(`  ${v}`);
-    }
-    lines.push('}');
-    lines.push('');
   }
 
   // Output tables
   for (const table of schema.tables) {
     const qName = qualifiedName(table);
-    if (opts.includeComments && table.comment) {
-      lines.push(`// ${table.comment}`);
-    }
     lines.push(`Table ${qName} {`);
 
     for (const col of table.columns) {
@@ -107,29 +129,21 @@ export function exportDBML(
       if (!col.nullable && !col.primaryKey) settings.push('not null');
       if (col.unique) settings.push('unique');
       if (col.autoIncrement) settings.push('increment');
-      if (col.defaultValue !== undefined && col.defaultValue !== '') {
-        const dv = col.defaultValue;
-        // Quote non-numeric, non-keyword defaults
-        if (/^\d+(\.\d+)?$/.test(dv) || /^(true|false|null)$/i.test(dv)) {
-          settings.push(`default: ${dv}`);
-        } else {
-          settings.push(`default: '${dv.replace(/'/g, "\\'")}'`);
-        }
-      }
-      if (opts.includeComments && col.comment) {
-        settings.push(`note: '${col.comment.replace(/'/g, "\\'")}'`);
-      }
+      if (col.defaultValue !== undefined && col.defaultValue !== '') settings.push(`default: ${dbmlDefault(col.defaultValue)}`);
+      if (opts.includeComments && col.comment) settings.push(`note: ${dbmlString(col.comment)}`);
 
       // Determine type
       let typeName: string;
-      if (col.type === 'ENUM' && col.enumValues && col.enumValues.length > 0) {
-        typeName = `${col.name}_enum`;
+      if (enumNameOf.has(col.id)) {
+        typeName = ident(enumNameOf.get(col.id)!);
       } else {
         typeName = toDbmlType(col);
+        // MySQL's UNSIGNED: a type of two words, quoted
+        if (col.unsigned && UNSIGNED_TYPES.has(col.type)) typeName = `"${typeName} unsigned"`;
       }
 
       const settingsStr = settings.length > 0 ? ` [${settings.join(', ')}]` : '';
-      lines.push(`  ${col.name} ${typeName}${settingsStr}`);
+      lines.push(`  ${ident(col.name)} ${typeName}${settingsStr}`);
     }
 
     // Indexes
@@ -144,25 +158,27 @@ export function exportDBML(
         for (const uk of table.uniqueKeys || []) {
           const colNames = uk.columnIds
             .map((id) => table.columns.find((c) => c.id === id)?.name)
-            .filter(Boolean);
+            .filter((n): n is string => !!n)
+            .map(ident);
           if (colNames.length === 0) continue;
 
           const colStr = colNames.length === 1 ? colNames[0] : `(${colNames.join(', ')})`;
           const settings: string[] = ['unique'];
-          if (uk.name) settings.push(`name: '${uk.name}'`);
+          if (uk.name) settings.push(`name: ${dbmlString(uk.name)}`);
           lines.push(`    ${colStr} [${settings.join(', ')}]`);
         }
 
         for (const idx of table.indexes || []) {
           const colNames = idx.columnIds
             .map((id) => table.columns.find((c) => c.id === id)?.name)
-            .filter(Boolean);
+            .filter((n): n is string => !!n)
+            .map(ident);
           if (colNames.length === 0) continue;
 
           const colStr = colNames.length === 1 ? colNames[0] : `(${colNames.join(', ')})`;
           const settings: string[] = [];
           if (idx.unique) settings.push('unique');
-          if (idx.name) settings.push(`name: '${idx.name}'`);
+          if (idx.name) settings.push(`name: ${dbmlString(idx.name)}`);
           if (settings.length > 0) {
             lines.push(`    ${colStr} [${settings.join(', ')}]`);
           } else {
@@ -174,6 +190,8 @@ export function exportDBML(
       }
     }
 
+    // the table's comment: a Note, which DBML tools show and the import reads back
+    if (opts.includeComments && table.comment) lines.push(`  Note: ${dbmlString(table.comment)}`);
     lines.push('}');
     lines.push('');
   }
@@ -187,10 +205,12 @@ export function exportDBML(
 
         const fromCols = fk.columnIds
           .map((id) => table.columns.find((c) => c.id === id)?.name)
-          .filter(Boolean);
+          .filter((n): n is string => !!n)
+          .map(ident);
         const toCols = fk.referencedColumnIds
           .map((id) => refTable.columns.find((c) => c.id === id)?.name)
-          .filter(Boolean);
+          .filter((n): n is string => !!n)
+          .map(ident);
 
         if (fromCols.length === 0 || toCols.length === 0) continue;
 
@@ -206,7 +226,7 @@ export function exportDBML(
         if (fk.onUpdate !== 'NO ACTION') settings.push(`update: ${formatRefAction(fk.onUpdate)}`);
 
         const settingsStr = settings.length > 0 ? ` [${settings.join(', ')}]` : '';
-        lines.push(`Ref: ${fromStr} > ${toStr}${settingsStr}`);
+        lines.push(`Ref${fk.name ? ` ${ident(fk.name)}` : ''}: ${fromStr} > ${toStr}${settingsStr}`);
       }
     }
   }

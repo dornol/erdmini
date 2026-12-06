@@ -198,7 +198,7 @@ model Config {
       const t = result.tables[0];
       expect(t.columns.find(c => c.name === 'active')!.defaultValue).toBe('true');
       expect(t.columns.find(c => c.name === 'count')!.defaultValue).toBe('0');
-      expect(t.columns.find(c => c.name === 'name')!.defaultValue).toBe('unnamed');
+      expect(t.columns.find(c => c.name === 'name')!.defaultValue).toBe("'unnamed'");
     });
 
     it('handles @default(now())', () => {

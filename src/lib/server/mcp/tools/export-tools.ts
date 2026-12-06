@@ -3,7 +3,7 @@ import type { Dialect } from '$lib/types/erd';
 import type { DDLExportOptions } from '$lib/utils/ddl-export';
 import type { RegisterFn } from './types';
 import { exportDDL } from '$lib/utils/ddl-export';
-import { exportPrisma } from '$lib/utils/prisma-export';
+import { exportPrisma, type PrismaExportOptions } from '$lib/utils/prisma-export';
 import { exportDBML } from '$lib/utils/dbml-export';
 import { exportMermaid, exportPlantUML } from '$lib/utils/diagram-export';
 
@@ -45,11 +45,12 @@ export const registerExportTools: RegisterFn = (server, ctx) => {
       includeComments: z.boolean().optional().describe('Include comments as /// doc comments'),
       includeForeignKeys: z.boolean().optional().describe('Include relation fields'),
       includeIndexes: z.boolean().optional().describe('Include @@index declarations'),
+      provider: z.enum(['postgresql', 'mysql', 'sqlserver', 'sqlite']).optional().describe('Datasource provider: decides native types (@db.*) and enum/Json support (default: postgresql)'),
     },
-    async ({ projectId, ...opts }) => {
+    async ({ projectId, provider, ...opts }) => {
       requireAccess(projectId, 'viewer');
       const schema = getSchemaOrFail(projectId);
-      const options: Record<string, boolean> = {};
+      const options: Partial<PrismaExportOptions> = provider ? { provider } : {};
       if (opts.includeComments !== undefined) options.includeComments = opts.includeComments;
       if (opts.includeForeignKeys !== undefined) options.includeForeignKeys = opts.includeForeignKeys;
       if (opts.includeIndexes !== undefined) options.includeIndexes = opts.includeIndexes;

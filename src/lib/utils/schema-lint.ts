@@ -1,7 +1,8 @@
-import type { ColumnType, ERDSchema } from '$lib/types/erd';
-import { DIALECT_COLUMN_TYPES } from '$lib/types/erd';
+import type { Column, ColumnType, ERDSchema } from '$lib/types/erd';
+import { DIALECT_COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
 import type { EffectiveNamingRules, NamingConvention } from '$lib/types/naming-rules';
 import { validateHierarchy } from '$lib/utils/domain-hierarchy';
+import { defaultConstraintName, IDENTIFIER_LIMIT, isForeignDefaultSchema } from '$lib/utils/ddl-export';
 
 // Naming convention matchers
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -341,17 +342,43 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
       for (let i = 0; i < fk.columnIds.length; i++) {
         const srcCol = colById.get(fk.columnIds[i]);
         const refCol = refColById.get(fk.referencedColumnIds[i]);
-        if (srcCol && refCol && typeGroup(srcCol.type) !== typeGroup(refCol.type)) {
+        // MySQL refuses an FK between a signed and an UNSIGNED column as well
+        const sign = (c: Column) => (c.unsigned && UNSIGNED_TYPES.has(c.type) ? ' UNSIGNED' : '');
+        if (srcCol && refCol && (typeGroup(srcCol.type) !== typeGroup(refCol.type) || sign(srcCol) !== sign(refCol))) {
           issues.push({
             id: nextId(),
             severity: 'warning',
             ruleId: 'fk-type-mismatch',
             tableId: table.id,
             columnId: srcCol.id,
-            message: `${table.name}.${srcCol.name}(${srcCol.type}) → ${refTable.name}.${refCol.name}(${refCol.type})`,
+            message: `${table.name}.${srcCol.name}(${srcCol.type}${sign(srcCol)}) → ${refTable.name}.${refCol.name}(${refCol.type}${sign(refCol)})`,
           });
         }
       }
+    }
+  }
+
+  // duplicate-fk-name — two FK constraints of one schema with the same name
+  // (MySQL, MariaDB, Oracle, SQL Server and H2 refuse it). Unnamed FKs get fk_<table>_<columns>.
+  const fkNames = new Map<string, { table: string; tableId: string; name: string }[]>();
+  for (const table of schema.tables) {
+    for (const fk of table.foreignKeys) {
+      const cols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
+      const name = fk.name || defaultConstraintName('fk', table.name, cols, schema.dialect);
+      const key = `${(table.schema ?? '').toLowerCase()}|${name.toLowerCase()}`;
+      fkNames.set(key, [...(fkNames.get(key) ?? []), { table: table.name, tableId: table.id, name }]);
+    }
+  }
+  for (const uses of fkNames.values()) {
+    if (uses.length < 2) continue;
+    for (const use of uses) {
+      issues.push({
+        id: nextId(),
+        severity: 'warning',
+        ruleId: 'duplicate-fk-name',
+        tableId: use.tableId,
+        message: `${use.name}: ${uses.map((u) => u.table).join(', ')}`,
+      });
     }
   }
 
@@ -519,6 +546,56 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
         ruleId: 'domain-circular-hierarchy',
         message: domainNames.join(' → '),
       });
+    }
+  }
+
+  // identifier-too-long — a name the model gives is longer than the dialect takes
+  // (names the export makes up are shortened to fit; these are written as they are)
+  if (schema.dialect) {
+    const limit = IDENTIFIER_LIMIT[schema.dialect];
+    const label = schema.dialect === 'mssql' ? 'SQL Server' : schema.dialect === 'postgresql' ? 'PostgreSQL' : schema.dialect === 'mariadb' ? 'MariaDB' : schema.dialect === 'mysql' ? 'MySQL' : schema.dialect.toUpperCase();
+    const bytes = (s: string) => new TextEncoder().encode(s).length;
+    for (const table of schema.tables) {
+      const named: { what: string; name: string; columnId?: string }[] = [
+        { what: 'table', name: table.name },
+        ...table.columns.map((c) => ({ what: 'column', name: c.name, columnId: c.id })),
+        ...table.foreignKeys.flatMap((fk) => (fk.name ? [{ what: 'FK', name: fk.name }] : [])),
+        ...(table.uniqueKeys ?? []).flatMap((k) => (k.name ? [{ what: 'unique key', name: k.name }] : [])),
+        ...(table.indexes ?? []).flatMap((k) => (k.name ? [{ what: 'index', name: k.name }] : [])),
+      ];
+      for (const n of named) {
+        if (bytes(n.name) <= limit) continue;
+        issues.push({
+          id: nextId(),
+          severity: 'warning',
+          ruleId: 'identifier-too-long',
+          tableId: table.id,
+          ...(n.columnId ? { columnId: n.columnId } : {}),
+          message: `${table.name}: ${n.what} ${n.name} is ${bytes(n.name)} bytes; ${label} takes at most ${limit}`,
+        });
+      }
+    }
+  }
+
+  // mysql-unqualified-fk-target — MySQL looks an unqualified referenced table up in the
+  // referencing table's database, so an FK from a table with a schema to one without fails
+  if (schema.dialect === 'mysql' || schema.dialect === 'mariadb') {
+    const dialect = schema.dialect;
+    const named = (t: { schema?: string }) => !!t.schema && !isForeignDefaultSchema(t.schema, dialect);
+    const byId = new Map(schema.tables.map((t) => [t.id, t]));
+    for (const table of schema.tables) {
+      if (!named(table)) continue;
+      for (const fk of table.foreignKeys) {
+        const ref = byId.get(fk.referencedTableId);
+        if (!ref || named(ref)) continue;
+        issues.push({
+          id: nextId(),
+          severity: 'warning',
+          ruleId: 'mysql-unqualified-fk-target',
+          tableId: table.id,
+          message: `${table.schema}.${table.name} → ${ref.name}: ${dialect === 'mysql' ? 'MySQL' : 'MariaDB'} looks ${ref.name} up in ${table.schema}; put ${ref.name} in a schema`,
+        });
+      }
     }
   }
 

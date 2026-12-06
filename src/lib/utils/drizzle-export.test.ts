@@ -369,10 +369,13 @@ describe('exportDrizzle — relations', () => {
     expect(ts).toContain('references: [users.id]');
   });
 
-  it('does not generate relations block for parent-only tables', () => {
+  it('gives the referenced table the back-relation, and writes the FK itself', () => {
     const ts = exportDrizzle(schemaWithFk(), { dialect: 'postgresql' });
-    // users has no outgoing FK, so no relations block
-    expect(ts).not.toContain('usersRelations');
+    // users is referenced: many(posts) for the query API
+    expect(ts).toContain('usersRelations = relations(users, ({ many }) => ({');
+    expect(ts).toContain('many(posts)');
+    // the FK constraint drizzle-kit creates
+    expect(ts).toContain('.references((): AnyPgColumn => users.id');
   });
 
   it('includeRelations: false omits relations blocks entirely', () => {
@@ -399,7 +402,7 @@ describe('exportDrizzle — constraints', () => {
     ]);
     const ts = exportDrizzle(schema, { dialect: 'postgresql' });
     expect(ts).toContain('primaryKey({ columns: [t.a, t.b] })');
-    expect(ts).toContain('}, (t) => ({');
+    expect(ts).toContain('}, (t) => [');
   });
 
   it('unique key generates unique() in table block', () => {
@@ -568,8 +571,10 @@ describe('exportDrizzle — ENUM', () => {
         ],
       }),
     ]);
+    // a pgEnum named as the DDL export names the type
     const ts = exportDrizzle(schema, { dialect: 'postgresql' });
-    expect(ts).toContain('varchar');
+    expect(ts).toContain(`export const tStatusEnum = pgEnum('t_status_enum', ['a', 'b']);`);
+    expect(ts).toContain(`status: tStatusEnum('status')`);
   });
 });
 
@@ -674,14 +679,15 @@ describe('exportDrizzle — autoIncrement', () => {
     ]);
   }
 
-  it('PostgreSQL autoIncrement → generatedAlwaysAsIdentity()', () => {
+  it('PostgreSQL autoIncrement → generatedByDefaultAsIdentity()', () => {
     const ts = exportDrizzle(schemaWithAutoInc(), { dialect: 'postgresql' });
-    expect(ts).toContain('.generatedAlwaysAsIdentity()');
+    expect(ts).toContain('.generatedByDefaultAsIdentity()');
   });
 
-  it('MySQL autoIncrement → generatedAlwaysAsIdentity()', () => {
+  it('MySQL autoIncrement → autoincrement() (MySQL has no identity columns)', () => {
     const ts = exportDrizzle(schemaWithAutoInc(), { dialect: 'mysql' });
-    expect(ts).toContain('.generatedAlwaysAsIdentity()');
+    expect(ts).toContain('.autoincrement()');
+    expect(ts).not.toContain('Identity');
   });
 
   it('SQLite autoIncrement does NOT use generatedAlwaysAsIdentity', () => {
@@ -699,8 +705,8 @@ describe('exportDrizzle — autoIncrement', () => {
         ],
       }),
     ]);
-    expect(exportDrizzle(schema, { dialect: 'postgresql' })).toContain('generatedAlwaysAsIdentity');
-    expect(exportDrizzle(schema, { dialect: 'mysql' })).toContain('generatedAlwaysAsIdentity');
+    expect(exportDrizzle(schema, { dialect: 'postgresql' })).toContain('generatedByDefaultAsIdentity');
+    expect(exportDrizzle(schema, { dialect: 'mysql' })).toContain('autoincrement()');
     const sqliteTs = exportDrizzle(schema, { dialect: 'sqlite' });
     expect(sqliteTs).toContain('primaryKey({ autoIncrement: true })');
   });
@@ -726,7 +732,7 @@ describe('exportDrizzle — integer type family', () => {
       BIGINT: 'bigint',
       SMALLINT: 'smallint',
       TINYINT: 'tinyint',
-      MEDIUMINT: 'int',
+      MEDIUMINT: 'mediumint',
     },
     sqlite: {
       INT: 'integer',
@@ -790,7 +796,7 @@ describe('exportDrizzle — DECIMAL precision/scale', () => {
     expect(ts).toContain(`decimal('amount', { precision: 8, scale: 4 })`);
   });
 
-  it('DECIMAL with no length uses default (10, 2)', () => {
+  it('DECIMAL with no length is written without one, as the DDL export writes it', () => {
     const schema = makeSchema([
       makeTable({
         name: 't',
@@ -801,8 +807,7 @@ describe('exportDrizzle — DECIMAL precision/scale', () => {
       }),
     ]);
     const ts = exportDrizzle(schema, { dialect: 'postgresql' });
-    expect(ts).toContain('precision: 10');
-    expect(ts).toContain('scale: 2');
+    expect(ts).toContain(`amount: numeric('amount')`);
   });
 
   it('NUMERIC is treated same as DECIMAL', () => {

@@ -4,6 +4,7 @@ import {
   addForeignKeyOp,
   updateForeignKeyOp,
   updateFkLabelOp,
+  updateFkNameOp,
   deleteForeignKeyOp,
   addUniqueKeyOp,
   deleteUniqueKeyOp,
@@ -625,5 +626,36 @@ describe('deleteIndexOp', () => {
     const schema = makeSchema([t1]);
 
     expect(() => deleteIndexOp(schema, 't1', 'idx1')).not.toThrow();
+  });
+});
+
+describe('updateFkNameOp', () => {
+  function withFk(): ERDSchema {
+    const fk: ForeignKey = { id: 'f', columnIds: ['c2'], referencedTableId: 'u', referencedColumnIds: ['c1'], onDelete: 'CASCADE', onUpdate: 'NO ACTION' };
+    const users = { id: 'u', name: 'users', columns: [], foreignKeys: [], uniqueKeys: [], indexes: [], position: { x: 0, y: 0 } } as Table;
+    const posts = { id: 'p', name: 'posts', columns: [], foreignKeys: [fk], uniqueKeys: [], indexes: [], position: { x: 0, y: 0 } } as Table;
+    return makeSchema([users, posts]);
+  }
+
+  it('sets the trimmed name and bumps updatedAt', () => {
+    const s = withFk();
+    updateFkNameOp(s, 'p', 'f', '  fk_posts_owner  ');
+    expect(s.tables[1].foreignKeys[0].name).toBe('fk_posts_owner');
+    expect(s.updatedAt).not.toBe('2024-01-01');
+  });
+
+  it('an empty or blank name removes it (back to the default fk_<table>_<columns>)', () => {
+    const s = withFk();
+    updateFkNameOp(s, 'p', 'f', 'x');
+    updateFkNameOp(s, 'p', 'f', '   ');
+    expect('name' in s.tables[1].foreignKeys[0]).toBe(false);
+  });
+
+  it('an unknown table or FK changes nothing', () => {
+    const s = withFk();
+    updateFkNameOp(s, 'nope', 'f', 'x');
+    updateFkNameOp(s, 'p', 'nope', 'x');
+    expect(s.tables[1].foreignKeys[0].name).toBeUndefined();
+    expect(s.updatedAt).toBe('2024-01-01');
   });
 });

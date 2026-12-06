@@ -1,9 +1,11 @@
 <script lang="ts">
   import { DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '$lib/utils/domain-dimensions';
+  import { supportsMaxLength } from '$lib/utils/column-length';
+  import { resolveEffectiveDomain } from '$lib/utils/domain-hierarchy';
   import { erdStore } from '$lib/store/erd.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
-  import { COLUMN_TYPES, DOMAIN_FIELDS, getColumnTypesForDialect } from '$lib/types/erd';
-  import type { Column } from '$lib/types/erd';
+  import { COLUMN_TYPES, DOMAIN_FIELDS, UNSIGNED_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
+  import type { Column, ColumnType } from '$lib/types/erd';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
   import { confirmColumnDeletion } from './confirm-column-deletion';
@@ -26,6 +28,17 @@
     if (!col || permissionStore.isReadOnly) return;
     const patch: Partial<Column> = { [field]: value };
     if (col.domainId && DOMAIN_FIELDS.includes(field)) patch.domainId = undefined;
+    erdStore.updateColumn(tableId, columnId, patch);
+  }
+
+  function onTypeChange(type: ColumnType) {
+    if (!col || permissionStore.isReadOnly) return;
+    const patch: Partial<Column> = { type };
+    // MAX is only a length for VARCHAR / NVARCHAR / VARBINARY
+    if (col.length === 'MAX' && !supportsMaxLength(type)) patch.length = undefined;
+    // UNSIGNED is only for numeric types
+    if (col.unsigned && !UNSIGNED_TYPES.has(type)) patch.unsigned = undefined;
+    if (col.domainId) patch.domainId = undefined;
     erdStore.updateColumn(tableId, columnId, patch);
   }
 
@@ -122,17 +135,12 @@
 
   function applyDomain(domainId: string) {
     if (permissionStore.isReadOnly) return;
-    const domain = erdStore.schema.domains.find((d) => d.id === domainId);
+    // every propagated field, with what the domain inherits from its parents
+    const domain = resolveEffectiveDomain(domainId, erdStore.schema.domains);
     if (!domain) return;
     erdStore.updateColumn(tableId, columnId, {
       domainId,
-      type: domain.type,
-      length: domain.length,
-      nullable: domain.nullable,
-      primaryKey: domain.primaryKey,
-      unique: domain.unique,
-      autoIncrement: domain.autoIncrement,
-      defaultValue: domain.defaultValue,
+      ...Object.fromEntries(DOMAIN_FIELDS.map((field) => [field, domain[field as keyof typeof domain]])),
     });
   }
 
@@ -219,22 +227,37 @@
             <SearchableSelect
               options={columnTypes.map((t) => ({ value: t, label: t }))}
               value={col.type}
-              onchange={(v) => onChange('type', v)}
+              onchange={(v) => onTypeChange(v as ColumnType)}
               size="md"
             />
           </div>
           {#if hasLength}
             <div class="field-row">
               <label for="ce-length" class="field-label">{isDecimal ? 'P' : m.column_length()}</label>
-              <input
-                id="ce-length"
-                class="field-input"
-                type="number"
-                value={col.length ?? ''}
-                oninput={(e) => onDimensionInput('length', e)}
-                min={DOMAIN_LENGTH_RANGE[0]}
-                max={DOMAIN_LENGTH_RANGE[1]}
-              />
+              <div class="length-row">
+                <input
+                  id="ce-length"
+                  class="field-input"
+                  type="number"
+                  value={col.length === 'MAX' ? '' : (col.length ?? '')}
+                  placeholder={col.length === 'MAX' ? 'MAX' : undefined}
+                  disabled={col.length === 'MAX'}
+                  oninput={(e) => onDimensionInput('length', e)}
+                  min={DOMAIN_LENGTH_RANGE[0]}
+                  max={DOMAIN_LENGTH_RANGE[1]}
+                />
+                {#if supportsMaxLength(col.type)}
+                  <button
+                    type="button"
+                    class="max-toggle"
+                    class:active={col.length === 'MAX'}
+                    aria-pressed={col.length === 'MAX'}
+                    title={m.column_length_max_hint()}
+                    disabled={permissionStore.isReadOnly}
+                    onclick={() => onChange('length', col.length === 'MAX' ? undefined : 'MAX')}
+                  >MAX</button>
+                {/if}
+              </div>
             </div>
           {/if}
           {#if isDecimal}
@@ -287,6 +310,17 @@
             />
             AI
           </label>
+          {#if UNSIGNED_TYPES.has(col.type)}
+            <label class="flag-label" title={m.column_unsigned_hint()}>
+              <input
+                type="checkbox"
+                data-testid="column-unsigned"
+                checked={!!col.unsigned}
+                onchange={(e) => onChange('unsigned', (e.target as HTMLInputElement).checked || undefined)}
+              />
+              UN
+            </label>
+          {/if}
         </div>
 
         <!-- Default value -->
@@ -336,6 +370,21 @@
                 onChange('enumValues', values.length > 0 ? values : undefined);
               }}
               placeholder={m.label_enum_placeholder()}
+            />
+          </div>
+        {/if}
+
+        <!-- ON UPDATE (MySQL / MariaDB date-time columns) -->
+        {#if col.onUpdate || ((erdStore.schema.dialect === 'mysql' || erdStore.schema.dialect === 'mariadb') && (col.type === 'DATETIME' || col.type === 'TIMESTAMP'))}
+          <div class="field-row">
+            <label for="ce-on-update" class="field-label" title={m.column_on_update_hint()}>{m.column_on_update()}</label>
+            <input
+              id="ce-on-update"
+              class="field-input field-check"
+              value={col.onUpdate ?? ''}
+              oninput={(e) => onChange('onUpdate', (e.target as HTMLInputElement).value || undefined)}
+              placeholder="CURRENT_TIMESTAMP"
+              title={m.column_on_update_hint()}
             />
           </div>
         {/if}
@@ -533,6 +582,40 @@
 
   .field-input:focus {
     border-color: #3b82f6;
+  }
+
+  .length-row {
+    display: flex;
+    gap: 4px;
+  }
+
+  .field-input:disabled::placeholder {
+    color: var(--app-text, #1e293b);
+    font-weight: 600;
+  }
+
+  .max-toggle {
+    flex-shrink: 0;
+    border: 1px solid var(--app-input-border, #e2e8f0);
+    border-radius: 5px;
+    padding: 0 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--app-text-muted, #64748b);
+    background: var(--app-input-bg, white);
+    cursor: pointer;
+  }
+
+  .max-toggle.active {
+    border-color: #3b82f6;
+    color: #fff;
+    background: #3b82f6;
+  }
+
+  .max-toggle:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
 
   .field-check {

@@ -554,7 +554,7 @@ describe('Prisma export — tier-1 types', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'ts', type: 'DATETIMEOFFSET' }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('DateTime');
     expect(prisma).toContain('@db.DateTimeOffset');
   });
@@ -564,7 +564,7 @@ describe('Prisma export — tier-1 types', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'birth_year', type: 'YEAR' }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'mysql' });
     expect(prisma).toContain('Int');
     expect(prisma).toContain('@db.Year');
   });
@@ -607,8 +607,9 @@ describe('DBML export — tier-1 types', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'ts', type: 'DATETIMEOFFSET' }),
     ]);
+    // PostgreSQL's name, which DBML tools read
     const dbml = exportDBML(schema);
-    expect(dbml).toContain('datetimeoffset');
+    expect(dbml).toContain('ts timestamptz');
   });
 
   it('DATETIMEOFFSET(3) exports with precision', () => {
@@ -617,7 +618,7 @@ describe('DBML export — tier-1 types', () => {
       makeCol({ id: 'c2', name: 'ts', type: 'DATETIMEOFFSET', length: 3 }),
     ]);
     const dbml = exportDBML(schema);
-    expect(dbml).toContain('datetimeoffset(3)');
+    expect(dbml).toContain('timestamptz(3)');
   });
 
   it('YEAR exports as year', () => {
@@ -1029,10 +1030,12 @@ describe('Prisma export — native hints present for tier-1 types', () => {
       makeCol({ id: 'c4', name: 'c', type: 'DATETIMEOFFSET' }),
       makeCol({ id: 'c5', name: 'd', type: 'YEAR' }),
     ]);
+    // native types belong to a provider: each is written for the one that has it
     const prisma = exportPrisma(schema);
     expect(prisma).toContain('@db.JsonB');
     expect(prisma).toContain('@db.Money');
-    expect(prisma).toContain('@db.DateTimeOffset');
-    expect(prisma).toContain('@db.Year');
+    expect(prisma).toContain('@db.Timestamptz');
+    expect(exportPrisma(schema, { provider: 'sqlserver' })).toContain('@db.DateTimeOffset');
+    expect(exportPrisma(schema, { provider: 'mysql' })).toContain('@db.Year');
   });
 });
