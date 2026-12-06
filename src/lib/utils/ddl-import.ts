@@ -229,7 +229,6 @@ function stripNamedColumnConstraintPrefixes(sql: string): string {
 
 // ─── AST helpers ─────────────────────────────────────────────────────
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function extractColumnName(col: any): string {
   if (typeof col === 'string') return col;
   if (col?.expr?.value) return col.expr.value;
@@ -1199,6 +1198,8 @@ function normalizeMysqlColumn(column: Column) {
   if (d && /^curtime\(\s*\)$/i.test(d)) column.defaultValue = 'CURRENT_TIME';
 }
 
+type Prepared = ReturnType<typeof prepareSql>;
+
 export async function importDDL(sql: string, dialect: Dialect = 'mysql', messages?: DDLImportMessages): Promise<ImportResult> {
   const msg = messages ?? DEFAULT_MESSAGES;
   const errors: string[] = [];
@@ -1206,6 +1207,61 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   const tables: Table[] = [];
   const existingNames: string[] = [];
 
+  const prep = prepareSql(sql, dialect, warnings);
+  const { identifiers } = prep;
+  const result = () => ({ tables, errors: errors.map(identifiers.restoreName), warnings: warnings.map(identifiers.restoreName) });
+
+  // Step 1: Parse SQL to AST
+  const parseResult = await parseSqlToAst(prep.sql, dialect, errors);
+  if (!parseResult) return result();
+  const { stmts, preprocessed } = parseResult;
+  if (stmts.length === 0 && errors.length === 0) {
+    errors.push(msg.noCreateTable());
+    return result();
+  }
+
+  // Step 2: Collect ALTER TABLE FK/UQ and COMMENT ON
+  const alterConstraints = collectAlterConstraints(stmts);
+  resolveTypeAliases(stmts, prep.nativeBinary);
+
+  // Step 3: Process CREATE TABLE statements
+  for (const stmt of stmts) {
+    if (stmt.type !== 'create' || stmt.keyword !== 'table') continue;
+    try {
+      tables.push(buildTableFromCreateStmt(stmt, dialect, tables.length, existingNames, alterConstraints, prep.checkConstraints, warnings));
+    } catch (e) {
+      errors.push(msg.tableParseError({ error: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+  if (tables.length === 0) {
+    errors.push(msg.noCreateTable());
+    return result();
+  }
+
+  // Step 4: Resolve foreign keys (second pass)
+  resolveParsedForeignKeys(tables, errors, msg);
+
+  // Step 5: Apply external constraints
+  applyMssqlAlterFKs(tables, preprocessed.mssqlAlterFKs);
+  applyMssqlAlterUQs(tables, preprocessed.mssqlAlterUQs);
+  applyIndexStatements(tables, prep.parsedIndexes, warnings);
+  applyRawConstraints(tables, prep.rawConstraints, warnings);
+  applyNationalTypes(tables, prep.nationalTypes);
+  applyInherits(tables, prep.inherits);
+  applyMssqlTypes(tables, preprocessed, warnings);
+  // MSSQL sp_addextendedproperty comments; Oracle/H2 comments and identity columns
+  applyPreprocessedComments(tables, preprocessed.mssqlComments, null);
+  applyPreprocessedComments(tables, preprocessed.preprocessedComments, preprocessed.preprocessedIdentity);
+
+  for (const table of tables) finishTable(table, tables, dialect, prep);
+  return result();
+}
+
+/**
+ * The DDL as the parser can read it, with what the rewrites would lose read beforehand:
+ * constraints, CHECKs, index statements, national types, INHERITS, escaped names.
+ */
+function prepareSql(sql: string, dialect: Dialect, warnings: string[]) {
   // client meta-commands are no SQL: psql's \restrict / \unrestrict (pg_dump 16.10+), \connect, \set …
   sql = sql.replace(/^[ \t]*\\[a-z!?][^\n]*$/gim, '');
   if (dialect === 'postgresql' || dialect === 'h2') sql = decodeUnicodeStrings(sql);
@@ -1249,49 +1305,34 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
   if (dialect === 'h2') sql = replaceUnknownColumnTypes(normalizeH2Types(sql), warnings, ['varchar_ignorecase', 'identity', 'binary', 'tinyint', 'character', 'bool']);
 
   // Strip bracket identifiers (MSSQL preprocessor handles this separately)
-  if (dialect !== 'mssql') {
-    sql = sql.replace(/\[([^\]]+)\]/g, '$1');
-  }
-
+  if (dialect !== 'mssql') sql = sql.replace(/\[([^\]]+)\]/g, '$1');
   // MySQL/MariaDB: convert `charset` shorthand to `CHARACTER SET` (parser only accepts full form)
-  if (dialect === 'mysql' || dialect === 'mariadb') {
-    sql = sql.replace(/\bcharset\s+/gi, 'CHARACTER SET ');
-  }
-
-  // SQLite: strip "main." default database prefix + fix inline REFERENCES without column list
-  if (dialect === 'sqlite') {
-    // Skip sqlite system tables
-    sql = sql.replace(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:main\.)?["`]?sqlite_\w+["`]?\s*\([^)]*\)\s*;/gi, '');
-    sql = sql.replace(/\bmain\./gi, '');
-    sql = normalizeSqliteColumnTypes(sql);
-    sql = sql.replace(/\breferences\s+(\w+)\b(?!\s*\()/gi, 'references $1(id)');
-    // DB Browser for SQLite writes PRIMARY KEY("id" AUTOINCREMENT); identity is read by extractRawConstraints
-    sql = sql.replace(/(\bprimary\s+key\s*\([^)]*?)\s+autoincrement\b/gi, '$1');
-    // SQLite allows any type name — normalize ones the parser doesn't recognize
-    sql = normalizeSqliteTypes(sql);
-  }
-
+  if (dialect === 'mysql' || dialect === 'mariadb') sql = sql.replace(/\bcharset\s+/gi, 'CHARACTER SET ');
+  if (dialect === 'sqlite') sql = prepareSqlite(sql);
   // The PostgreSQL parser reads fixed-length `character(n)` as CHARACTER VARYING
   sql = sql.replace(/\bcharacter(?!\s+varying)(\s*\()/gi, 'char$1');
 
   const nativeBinary = protectNativeBinaryTypes(dialect === 'oracle' || dialect === 'h2' ? sql : '');
   if (dialect === 'oracle' || dialect === 'h2') sql = nativeBinary.sql;
 
-  // Step 1: Parse SQL to AST
-  const parseResult = await parseSqlToAst(sql, dialect, errors);
-  if (!parseResult) {
-    return { tables, errors: errors.map(identifiers.restoreName), warnings: warnings.map(identifiers.restoreName) };
-  }
-  const { stmts, preprocessed } = parseResult;
+  return { sql, identifiers, fkNames, fkIndexNames, rawConstraints, checkConstraints, parsedIndexes, nationalTypes, inherits, nativeBinary };
+}
 
-  if (stmts.length === 0 && errors.length === 0) {
-    errors.push(msg.noCreateTable());
-    return { tables, errors: errors.map(identifiers.restoreName), warnings: warnings.map(identifiers.restoreName) };
-  }
+/** SQLite: no system tables, no "main." prefix, REFERENCES with a column list, type names the parser knows. */
+function prepareSqlite(sql: string): string {
+  sql = sql.replace(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:main\.)?["`]?sqlite_\w+["`]?\s*\([^)]*\)\s*;/gi, '');
+  sql = sql.replace(/\bmain\./gi, '');
+  sql = normalizeSqliteColumnTypes(sql);
+  sql = sql.replace(/\breferences\s+(\w+)\b(?!\s*\()/gi, 'references $1(id)');
+  // DB Browser for SQLite writes PRIMARY KEY("id" AUTOINCREMENT); identity is read by extractRawConstraints
+  sql = sql.replace(/(\bprimary\s+key\s*\([^)]*?)\s+autoincrement\b/gi, '$1');
+  // SQLite allows any type name — normalize ones the parser doesn't recognize
+  return normalizeSqliteTypes(sql);
+}
 
-  // Step 2: Collect ALTER TABLE FK/UQ and COMMENT ON
-  const alterConstraints = collectAlterConstraints(stmts);
-
+/** Columns of a CREATE TYPE … AS ENUM type, and native binary types protected from the parser. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function resolveTypeAliases(stmts: any[], nativeBinary: Prepared['nativeBinary']): void {
   const enumTypes = new Map(stmts.filter(stmt => stmt.type === 'create' && stmt.keyword === 'type' && stmt.resource === 'enum').map(stmt => [stmt.name.name, stmt.create_definitions]));
   for (const stmt of stmts) {
     if (stmt.type !== 'create' || stmt.keyword !== 'table') continue;
@@ -1302,33 +1343,10 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
       if (native) def.definition = { ...def.definition, dataType: native.type, length: native.length };
     }
   }
+}
 
-  // Step 3: Process CREATE TABLE statements
-  let tableIdx = 0;
-  for (const stmt of stmts) {
-    if (stmt.type !== 'create' || stmt.keyword !== 'table') continue;
-    try {
-      const table = buildTableFromCreateStmt(stmt, dialect, tableIdx, existingNames, alterConstraints, checkConstraints, warnings);
-      tables.push(table);
-      tableIdx++;
-    } catch (e) {
-      errors.push(msg.tableParseError({ error: e instanceof Error ? e.message : String(e) }));
-    }
-  }
-
-  if (tables.length === 0) {
-    errors.push(msg.noCreateTable());
-    return { tables, errors: errors.map(identifiers.restoreName), warnings: warnings.map(identifiers.restoreName) };
-  }
-
-  // Step 4: Resolve foreign keys (second pass)
-  resolveParsedForeignKeys(tables, errors, msg);
-
-  // Step 5: Apply external constraints
-  applyMssqlAlterFKs(tables, preprocessed.mssqlAlterFKs);
-  applyMssqlAlterUQs(tables, preprocessed.mssqlAlterUQs);
-  applyIndexStatements(tables, parsedIndexes, warnings);
-  applyRawConstraints(tables, rawConstraints, warnings);
+/** Oracle / H2 national character types the parser reads as plain ones. */
+function applyNationalTypes(tables: Table[], nationalTypes: Prepared['nationalTypes']): void {
   for (const [tableName, cols] of nationalTypes) {
     const table = tables.find((t) => t.name === tableName);
     for (const col of table?.columns ?? []) {
@@ -1338,7 +1356,10 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
       if (type === 'NTEXT') col.length = undefined;
     }
   }
-  // PostgreSQL INHERITS: the child also has the parent's columns (keys are not inherited)
+}
+
+/** PostgreSQL INHERITS: the child also has the parent's columns (keys are not inherited). */
+function applyInherits(tables: Table[], inherits: Prepared['inherits']): void {
   for (const [childName, parents] of inherits) {
     const child = tables.find((t) => t.name === childName);
     if (!child) continue;
@@ -1347,97 +1368,76 @@ export async function importDDL(sql: string, dialect: Dialect = 'mysql', message
       .map((c) => ({ ...c, id: generateId(), primaryKey: false, unique: false, autoIncrement: false }));
     child.columns.unshift(...inherited);
   }
+}
 
-  // Apply MSSQL datetime2(N) precision to column length
-  for (const [tableName, colMap] of preprocessed.mssqlDt2Precisions) {
-    const table = tables.find((t) => t.name === tableName);
-    if (!table) continue;
-    for (const [colName, precision] of colMap) {
-      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
-      if (col && (col.type === 'DATETIME' || col.type === 'TIMESTAMP')) {
-        col.length = precision;
+/** SQL Server types the preprocessor rewrote for the parser, restored on the columns. */
+function applyMssqlTypes(tables: Table[], preprocessed: PreprocessedData, warnings: string[]): void {
+  const columnsOf = function* <V>(byTable: Map<string, Map<string, V> | Set<string>>) {
+    for (const [tableName, cols] of byTable) {
+      const table = tables.find((t) => t.name === tableName);
+      if (!table) continue;
+      for (const entry of cols) {
+        const [colName, value] = (typeof entry === 'string' ? [entry, undefined] : entry) as [string, V];
+        const col = table.columns.find((c) => c.name.toLowerCase() === colName);
+        if (col) yield [col, value] as const;
       }
     }
+  };
+  // datetime2(N): the precision as the column's length
+  for (const [col, precision] of columnsOf(preprocessed.mssqlDt2Precisions)) {
+    if (col.type === 'DATETIME' || col.type === 'TIMESTAMP') col.length = precision;
   }
-
-  // Apply MSSQL DATETIMEOFFSET — restore original type (preprocessor mapped to DATETIME)
-  for (const [tableName, colMap] of preprocessed.mssqlDatetimeoffsetCols) {
-    const table = tables.find((t) => t.name === tableName);
-    if (!table) continue;
-    for (const [colName, precision] of colMap) {
-      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
-      if (col) {
-        col.type = 'DATETIMEOFFSET';
-        if (precision !== undefined) col.length = precision;
-        else col.length = undefined;
-      }
-    }
+  // DATETIMEOFFSET (mapped to DATETIME)
+  for (const [col, precision] of columnsOf(preprocessed.mssqlDatetimeoffsetCols)) {
+    col.type = 'DATETIMEOFFSET';
+    col.length = precision;
   }
-
-  // Apply MSSQL MONEY/SMALLMONEY — restore original type (preprocessor mapped to DECIMAL)
-  for (const [tableName, colSet] of preprocessed.mssqlMoneyCols) {
-    const table = tables.find((t) => t.name === tableName);
-    if (!table) continue;
-    for (const colName of colSet) {
-      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
-      if (col) {
-        col.type = 'MONEY';
-        col.length = undefined;
-        col.scale = undefined;
-      }
-    }
+  // MONEY / SMALLMONEY (mapped to DECIMAL)
+  for (const [col] of columnsOf(preprocessed.mssqlMoneyCols)) {
+    col.type = 'MONEY';
+    col.length = undefined;
+    col.scale = undefined;
   }
-
   warnings.push(...preprocessed.mssqlTypeWarnings);
-  // Apply MSSQL uniqueidentifier / (max) — restore what the preprocessor rewrote for the parser
-  for (const [tableName, colMap] of preprocessed.mssqlRestoredTypes) {
-    const table = tables.find((t) => t.name === tableName);
-    if (!table) continue;
-    for (const [colName, restored] of colMap) {
-      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
-      if (col) {
-        col.type = restored.type;
-        col.length = restored.length;
-      }
-    }
+  // uniqueidentifier / (max)
+  for (const [col, restored] of columnsOf(preprocessed.mssqlRestoredTypes)) {
+    col.type = restored.type;
+    col.length = restored.length;
   }
+}
 
-  // Apply MSSQL sp_addextendedproperty comments
-  applyPreprocessedComments(tables, preprocessed.mssqlComments, null);
-
-  // Apply Oracle/H2 preprocessed comments and identity columns
-  applyPreprocessedComments(tables, preprocessed.preprocessedComments, preprocessed.preprocessedIdentity);
-
-  for (const table of tables) {
-    table.name = identifiers.restoreName(table.name);
-    if (table.schema) table.schema = identifiers.restoreName(table.schema);
-    for (const column of table.columns) {
-      column.name = identifiers.restoreName(column.name);
-      if (column.check) column.check = identifiers.restoreSql(column.check);
-      // PostgreSQL casts in a CHECK ((amount >= (0)::numeric)) only PostgreSQL reads
-      if (column.check && dialect === 'postgresql') column.check = stripOuterParens(stripPostgresCasts(column.check));
-      if (dialect === 'postgresql') unquoteNumericDefault(column);
-      // MariaDB's JSON alias adds CHECK (json_valid(col)): the type already says it
-      if (column.check && (dialect === 'mysql' || dialect === 'mariadb') && isJsonValidCheck(column.check)) {
-        delete column.check;
-        if (column.type === 'TEXT') column.type = 'JSON';
-      }
-      if (column.defaultValue) column.defaultValue = identifiers.restoreSql(column.defaultValue);
-      if (dialect === 'mysql' || dialect === 'mariadb') normalizeMysqlColumn(column);
-      // Oracle FLOAT is FLOAT(126)
-      if (dialect === 'oracle' && column.type === 'FLOAT' && column.length === 126) column.length = undefined;
-      // H2 SCRIPT writes literals in a CHECK as CAST(0 AS NUMERIC(1))
-      if (column.check && dialect === 'h2') column.check = column.check.replace(/\bCAST\s*\(\s*(-?\d+(?:\.\d+)?)\s+AS\s+\w+(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?\s*\)/gi, '$1');
-    }
-    for (const key of [...table.uniqueKeys, ...table.indexes]) {
-      if (key.name) key.name = identifiers.restoreName(key.name);
-    }
-    nameForeignKeys(table, tables, fkNames, dialect);
-    // the index InnoDB made for an FK says nothing the FK does not
-    if (fkIndexNames.size) {
-      table.indexes = table.indexes.filter((ix) => ix.unique || !ix.name || !fkIndexNames.has(ix.name.toLowerCase())
-        || !table.foreignKeys.some((fk) => fk.columnIds.join() === ix.columnIds.join()));
-    }
+/** Names restored, dialect quirks undone, FKs named, InnoDB's FK indexes dropped. */
+function finishTable(table: Table, tables: Table[], dialect: Dialect, prep: Prepared): void {
+  const { identifiers, fkIndexNames } = prep;
+  table.name = identifiers.restoreName(table.name);
+  if (table.schema) table.schema = identifiers.restoreName(table.schema);
+  for (const column of table.columns) finishColumn(column, dialect, identifiers);
+  for (const key of [...table.uniqueKeys, ...table.indexes]) {
+    if (key.name) key.name = identifiers.restoreName(key.name);
   }
-  return { tables, errors: errors.map(identifiers.restoreName), warnings: warnings.map(identifiers.restoreName) };
+  nameForeignKeys(table, tables, prep.fkNames, dialect);
+  // the index InnoDB made for an FK says nothing the FK does not
+  if (fkIndexNames.size) {
+    table.indexes = table.indexes.filter((ix) => ix.unique || !ix.name || !fkIndexNames.has(ix.name.toLowerCase())
+      || !table.foreignKeys.some((fk) => fk.columnIds.join() === ix.columnIds.join()));
+  }
+}
+
+function finishColumn(column: Column, dialect: Dialect, identifiers: Prepared['identifiers']): void {
+  column.name = identifiers.restoreName(column.name);
+  if (column.check) column.check = identifiers.restoreSql(column.check);
+  // PostgreSQL casts in a CHECK ((amount >= (0)::numeric)) only PostgreSQL reads
+  if (column.check && dialect === 'postgresql') column.check = stripOuterParens(stripPostgresCasts(column.check));
+  if (dialect === 'postgresql') unquoteNumericDefault(column);
+  // MariaDB's JSON alias adds CHECK (json_valid(col)): the type already says it
+  if (column.check && (dialect === 'mysql' || dialect === 'mariadb') && isJsonValidCheck(column.check)) {
+    delete column.check;
+    if (column.type === 'TEXT') column.type = 'JSON';
+  }
+  if (column.defaultValue) column.defaultValue = identifiers.restoreSql(column.defaultValue);
+  if (dialect === 'mysql' || dialect === 'mariadb') normalizeMysqlColumn(column);
+  // Oracle FLOAT is FLOAT(126)
+  if (dialect === 'oracle' && column.type === 'FLOAT' && column.length === 126) column.length = undefined;
+  // H2 SCRIPT writes literals in a CHECK as CAST(0 AS NUMERIC(1))
+  if (column.check && dialect === 'h2') column.check = column.check.replace(/\bCAST\s*\(\s*(-?\d+(?:\.\d+)?)\s+AS\s+\w+(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?\s*\)/gi, '$1');
 }
