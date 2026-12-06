@@ -460,3 +460,17 @@ describe('prisma-export', () => {
     });
   });
 });
+
+describe('enum values with a quote', () => {
+  it('notes that prisma migrate writes them unescaped, only where a value has one', () => {
+    const s = schema([table({ id: 't', name: 'items', columns: [
+      col({ id: 'a', name: 'kind', type: 'ENUM', enumValues: ["it's", 'plain'] }),
+      col({ id: 'b', name: 'state', type: 'ENUM', enumValues: ['on', 'off'] }),
+    ] })]);
+    const out = exportPrisma(s, { provider: 'postgresql' });
+    const note = "// NOTE: a value here has a ' in it";
+    expect(out.split(note)).toHaveLength(2);
+    expect(out).toMatch(new RegExp(`${note.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*\\nenum ItemsKind \\{`));
+    expect(out).toContain('@map("it\'s")');
+  });
+});

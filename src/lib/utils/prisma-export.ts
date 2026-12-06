@@ -253,6 +253,10 @@ export function exportPrisma(schema: ERDSchema, options?: Partial<PrismaExportOp
         for (const v of c.enumValues) if (!values.has(v)) values.set(v, unique(identifier(v, 'v'), taken));
         enumOf.set(c.id, { name, values });
         const lines = [`enum ${name} {`];
+        // Prisma writes enum values into its migration SQL without escaping quotes (as of Prisma 6/7)
+        if ([...values.keys()].some((v) => v.includes("'"))) {
+          lines.unshift("// NOTE: a value here has a ' in it, which `prisma migrate` writes into the SQL unescaped: check the migration");
+        }
         for (const [value, id] of values) lines.push(`  ${id}${id !== value ? ` @map(${str(value)})` : ''}`);
         // the type name the DDL export gives it (PostgreSQL)
         if (provider === 'postgresql') lines.push('', `  @@map(${str(`${t.name}_${c.name}_enum`)})`);

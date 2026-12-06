@@ -2,6 +2,7 @@ import type { Column, ColumnType, ERDSchema } from '$lib/types/erd';
 import { DIALECT_COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
 import type { EffectiveNamingRules, NamingConvention } from '$lib/types/naming-rules';
 import { validateHierarchy } from '$lib/utils/domain-hierarchy';
+import { isForeignDefaultSchema } from '$lib/utils/ddl-export';
 
 // Naming convention matchers
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -545,6 +546,28 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
         ruleId: 'domain-circular-hierarchy',
         message: domainNames.join(' → '),
       });
+    }
+  }
+
+  // mysql-unqualified-fk-target — MySQL looks an unqualified referenced table up in the
+  // referencing table's database, so an FK from a table with a schema to one without fails
+  if (schema.dialect === 'mysql' || schema.dialect === 'mariadb') {
+    const dialect = schema.dialect;
+    const named = (t: { schema?: string }) => !!t.schema && !isForeignDefaultSchema(t.schema, dialect);
+    const byId = new Map(schema.tables.map((t) => [t.id, t]));
+    for (const table of schema.tables) {
+      if (!named(table)) continue;
+      for (const fk of table.foreignKeys) {
+        const ref = byId.get(fk.referencedTableId);
+        if (!ref || named(ref)) continue;
+        issues.push({
+          id: nextId(),
+          severity: 'warning',
+          ruleId: 'mysql-unqualified-fk-target',
+          tableId: table.id,
+          message: `${table.schema}.${table.name} → ${ref.name}: ${dialect === 'mysql' ? 'MySQL' : 'MariaDB'} looks ${ref.name} up in ${table.schema}; put ${ref.name} in a schema`,
+        });
+      }
     }
   }
 

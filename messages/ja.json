@@ -273,6 +273,7 @@
   "lint_empty_table": "空テーブル（カラムなし）",
   "lint_fk_type_mismatch": "FKカラム型の不一致",
   "lint_duplicate_fk_name": "FK制約名の重複",
+  "lint_mysql_unqualified_fk_target": "スキーマのないテーブルへのFK (MySQL)",
   "lint_nullable_pk": "NULL許容のPKカラム",
   "lint_fk_column_count_mismatch": "FKカラム数の不一致",
   "lint_fk_references_non_unique": "FKが非ユニークカラムを参照",

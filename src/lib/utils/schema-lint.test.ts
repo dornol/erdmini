@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { lintSchema, matchesNamingConvention, splitNameToWords } from './schema-lint';
 import type { EffectiveNamingRules } from '$lib/types/naming-rules';
+import type { Dialect as ERDSchemaDialect } from '$lib/types/erd';
 import { makeColumn, makeTable, makeSchema, resetIdCounter } from './test-helpers';
 
 beforeEach(() => resetIdCounter());
@@ -1054,5 +1055,33 @@ describe('matchesNamingConvention', () => {
     ])('%s → %s', (name, expected) => {
       expect(matchesNamingConvention(name, 'UPPER_SNAKE_CASE')).toBe(expected);
     });
+  });
+});
+
+describe('mysql-unqualified-fk-target', () => {
+  function crossing(dialect: ERDSchemaDialect, fromSchema?: string, toSchema?: string) {
+    const id = makeColumn({ name: 'id', type: 'INT', primaryKey: true, nullable: false });
+    const users = makeTable({ name: 'users', columns: [id], schema: toSchema });
+    const ref = makeColumn({ name: 'user_id', type: 'INT' });
+    const invoices = makeTable({ name: 'invoices', columns: [ref], schema: fromSchema, foreignKeys: [
+      { id: 'fk1', columnIds: [ref.id], referencedTableId: users.id, referencedColumnIds: [id.id], onDelete: 'NO ACTION', onUpdate: 'NO ACTION' },
+    ] });
+    const s = makeSchema([users, invoices]);
+    s.dialect = dialect;
+    return lintSchema(s).filter((i) => i.ruleId === 'mysql-unqualified-fk-target');
+  }
+
+  it('warns on MySQL and MariaDB when a table with a schema references one without', () => {
+    expect(crossing('mysql', 'sales').map((i) => i.message)).toEqual(['sales.invoices → users: MySQL looks users up in sales; put users in a schema']);
+    expect(crossing('mariadb', 'sales')).toHaveLength(1);
+  });
+
+  it('is quiet when both or neither have a schema, for other dialects, and for another database\'s default schema', () => {
+    expect(crossing('mysql', 'sales', 'app')).toEqual([]);
+    expect(crossing('mysql')).toEqual([]);
+    expect(crossing('mysql', undefined, 'app')).toEqual([]);
+    expect(crossing('postgresql', 'sales')).toEqual([]);
+    // public / dbo are written unqualified on MySQL, so both sides are unqualified
+    expect(crossing('mysql', 'public')).toEqual([]);
   });
 });

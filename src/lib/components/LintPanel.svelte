@@ -28,6 +28,7 @@
     'fk-column-count-mismatch': () => m.lint_fk_column_count_mismatch(),
     'fk-references-non-unique': () => m.lint_fk_references_non_unique(),
     'duplicate-fk-name': () => m.lint_duplicate_fk_name(),
+    'mysql-unqualified-fk-target': () => m.lint_mysql_unqualified_fk_target(),
     'domain-circular-hierarchy': () => m.lint_domain_circular_hierarchy(),
     'dialect-type-mismatch': () => m.lint_dialect_type_mismatch(),
     'naming-table-case': () => m.lint_naming_table_case(),
