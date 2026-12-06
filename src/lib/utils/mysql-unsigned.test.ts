@@ -126,3 +126,42 @@ describe('MySQL UNSIGNED — domains', () => {
     expect(colOf(own.tables, 'posts', 'user_id').unsigned).toBe(false);
   });
 });
+
+describe('MySQL UNSIGNED — domain XLSX and MCP', () => {
+  async function readSheet(rows: Record<string, unknown>[]) {
+    const XLSX = await import('xlsx');
+    const { importDomainsFromXlsx } = await import('./domain-xlsx');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Domains');
+    const buf: ArrayBuffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    return importDomainsFromXlsx(new File([buf], 'domains.xlsx'));
+  }
+
+  it('XLSX: Unsigned Y on a numeric type; ignored on others; an older sheet without the column reads', async () => {
+    const domains = await readSheet([
+      { Name: 'counter', Type: 'INT', Unsigned: 'Y' },
+      { Name: 'amount', Type: 'DECIMAL', Length: 10, Scale: 2, Unsigned: 'y' },
+      { Name: 'label', Type: 'VARCHAR', Length: 20, Unsigned: 'Y' },
+      { Name: 'signed_int', Type: 'INT', Unsigned: '' },
+    ]);
+    expect(domains.map((d) => [d.name, d.unsigned])).toEqual([['counter', true], ['amount', true], ['label', undefined], ['signed_int', undefined]]);
+    const older = await readSheet([{ Name: 'id', Type: 'BIGINT', PrimaryKey: 'Y' }]);
+    expect(older[0]).toMatchObject({ name: 'id', type: 'BIGINT', primaryKey: true });
+    expect(older[0].unsigned).toBeUndefined();
+  });
+
+  it('MCP: add_domain stores unsigned; update_domain carries it to linked columns', async () => {
+    const { addDomain, updateDomain } = await import('$lib/server/mcp/schema-ops');
+    const base = schema();
+    const added = addDomain(base, { name: 'counter', type: 'INT', nullable: true, primaryKey: false, unique: false, autoIncrement: false, unsigned: true });
+    expect(added.schema.domains!.find((d) => d.id === added.domainId)!.unsigned).toBe(true);
+    const s = addDomain(base, { name: 'fk', type: 'BIGINT', nullable: false, primaryKey: false, unique: false, autoIncrement: false });
+    s.schema.tables[1].columns[1] = { ...s.schema.tables[1].columns[1], domainId: s.domainId, unsigned: undefined };
+    const on = updateDomain(s.schema, s.domainId, { unsigned: true });
+    expect(colOf(on.tables, 'posts', 'user_id').unsigned).toBe(true);
+    const off = updateDomain(on, s.domainId, { unsigned: false });
+    expect(colOf(off.tables, 'posts', 'user_id').unsigned).toBe(false);
+    // columns not linked to the domain keep theirs
+    expect(colOf(off.tables, 'users', 'age').unsigned).toBe(true);
+  });
+});

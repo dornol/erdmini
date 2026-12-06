@@ -514,7 +514,7 @@ async function parseSqlToAst(sql: string, dialect: Dialect, errors: string[]): P
       stmts = Array.isArray(parsed) ? parsed : [parsed];
     } catch {
       stmts = [];
-      const rawStmts = splitSqlStatements(sql, dialect === 'mysql' || dialect === 'mariadb');
+      const rawStmts = splitSqlStatements(sql, dialect === 'mysql' || dialect === 'mariadb', dialect === 'postgresql');
       for (const rawStmt of rawStmts) {
         const trimmed = rawStmt.trim();
         if (!trimmed) continue;

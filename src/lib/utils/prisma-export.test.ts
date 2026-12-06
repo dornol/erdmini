@@ -474,3 +474,13 @@ describe('enum values with a quote', () => {
     expect(out).toContain('@map("it\'s")');
   });
 });
+
+describe('enum values with a quote — providers', () => {
+  it('mysql has the note too; sqlserver (no enums) and quote-free enums have none', () => {
+    const s = schema([table({ id: 't', name: 'items', columns: [col({ id: 'a', name: 'kind', type: 'ENUM', enumValues: ["it's"] })] })]);
+    expect(exportPrisma(s, { provider: 'mysql' })).toContain("// NOTE: a value here has a ' in it");
+    expect(exportPrisma(s, { provider: 'sqlserver' })).not.toContain('// NOTE: a value here');
+    const plain = schema([table({ id: 't', name: 'items', columns: [col({ id: 'a', name: 'kind', type: 'ENUM', enumValues: ['a', 'b'] })] })]);
+    expect(exportPrisma(plain, { provider: 'postgresql' })).not.toContain('// NOTE');
+  });
+});

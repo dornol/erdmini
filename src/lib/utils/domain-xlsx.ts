@@ -56,10 +56,10 @@ export function exportDomainsToXlsx(domains: ColumnDomain[]) {
 
 export function exportDomainTemplate() {
   const example = [
-    { Group: 'User', Name: 'user_id', Type: 'INT', Length: '', Scale: '', Nullable: '', PrimaryKey: 'Y', Unique: 'Y', AutoIncrement: 'Y', Default: '', Check: '', EnumValues: '', Comment: 'User PK', Description: '', Alias: '', DataStandard: '', Example: '1', ValidRange: '', Owner: '', Tags: '' },
-    { Group: 'User', Name: 'username', Type: 'VARCHAR', Length: 50, Scale: '', Nullable: '', PrimaryKey: '', Unique: 'Y', AutoIncrement: '', Default: '', Check: '', EnumValues: '', Comment: '', Description: 'Login username', Alias: 'User Name', DataStandard: '', Example: 'john_doe', ValidRange: '1-50 chars', Owner: 'Auth Team', Tags: 'auth, identity' },
-    { Group: '', Name: 'price', Type: 'DECIMAL', Length: 10, Scale: 2, Nullable: '', PrimaryKey: '', Unique: '', AutoIncrement: '', Default: '', Check: 'price >= 0', EnumValues: '', Comment: '', Description: '', Alias: '', DataStandard: '', Example: '29.99', ValidRange: '0-999999.99', Owner: '', Tags: '' },
-    { Group: '', Name: 'status', Type: 'ENUM', Length: '', Scale: '', Nullable: 'Y', PrimaryKey: '', Unique: '', AutoIncrement: '', Default: '', Check: '', EnumValues: 'active, inactive, pending', Comment: '', Description: '', Alias: '', DataStandard: '', Example: 'active', ValidRange: '', Owner: '', Tags: '' },
+    { Group: 'User', Name: 'user_id', Type: 'INT', Length: '', Scale: '', Nullable: '', PrimaryKey: 'Y', Unique: 'Y', AutoIncrement: 'Y', Unsigned: 'Y', Default: '', Check: '', EnumValues: '', Comment: 'User PK', Description: '', Alias: '', DataStandard: '', Example: '1', ValidRange: '', Owner: '', Tags: '' },
+    { Group: 'User', Name: 'username', Type: 'VARCHAR', Length: 50, Scale: '', Nullable: '', PrimaryKey: '', Unique: 'Y', AutoIncrement: '', Unsigned: '', Default: '', Check: '', EnumValues: '', Comment: '', Description: 'Login username', Alias: 'User Name', DataStandard: '', Example: 'john_doe', ValidRange: '1-50 chars', Owner: 'Auth Team', Tags: 'auth, identity' },
+    { Group: '', Name: 'price', Type: 'DECIMAL', Length: 10, Scale: 2, Nullable: '', PrimaryKey: '', Unique: '', AutoIncrement: '', Unsigned: '', Default: '', Check: 'price >= 0', EnumValues: '', Comment: '', Description: '', Alias: '', DataStandard: '', Example: '29.99', ValidRange: '0-999999.99', Owner: '', Tags: '' },
+    { Group: '', Name: 'status', Type: 'ENUM', Length: '', Scale: '', Nullable: 'Y', PrimaryKey: '', Unique: '', AutoIncrement: '', Unsigned: '', Default: '', Check: '', EnumValues: 'active, inactive, pending', Comment: '', Description: '', Alias: '', DataStandard: '', Example: 'active', ValidRange: '', Owner: '', Tags: '' },
   ];
 
   const ws = XLSX.utils.json_to_sheet(example);

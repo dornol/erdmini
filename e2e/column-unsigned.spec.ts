@@ -66,3 +66,53 @@ test('a domain with UNSIGNED: set in the domain form, carried to its linked colu
   await expect.poll(async () => (await hits())?.unsigned).toBe(true);
   await expect(dialog.locator('tr.display-row').filter({ hasText: 'counter' })).toContainText('INT UN');
 });
+
+test('applying a domain in the column popup copies every propagated field, inherited ones too', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('create-project').click();
+  const flags = { nullable: true, primaryKey: false, unique: false, autoIncrement: false };
+  await importSchema(page, {
+    version: '1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), memos: [],
+    domains: [
+      { id: 'money', name: 'money', type: 'DECIMAL', length: 12, scale: 3, check: 'amount >= 0', unsigned: true, defaultValue: '0', ...flags, nullable: false },
+      // the child sets only its name and comment; the rest comes from money
+      { id: 'price', name: 'price', parentId: 'money', comment: 'sale price' } as never,
+    ],
+    tables: [{ id: 't', name: 'orders', position: { x: 100, y: 100 }, foreignKeys: [], uniqueKeys: [], indexes: [], columns: [
+      { id: 'c1', name: 'id', type: 'INT', ...flags, nullable: false, primaryKey: true },
+      { id: 'c2', name: 'amount', type: 'VARCHAR', length: 20, ...flags },
+    ] }],
+  });
+  const amount = () => savedSchema(page).then((s) => s?.tables[0]?.columns.find((c) => c.name === 'amount'));
+  await expect.poll(async () => (await amount())?.type).toBe('VARCHAR');
+
+  await page.locator('.column-row[data-column-id="c2"]').dblclick();
+  const popup = page.getByTestId('column-edit-popup');
+  await popup.locator('.ss-trigger').filter({ hasText: /select|domain/i }).first().click();
+  await page.locator('.ss-dropdown .ss-item').filter({ hasText: /^price$/ }).click();
+  await expect.poll(amount).toMatchObject({
+    domainId: 'price', type: 'DECIMAL', length: 12, scale: 3, check: 'amount >= 0', unsigned: true, defaultValue: '0', nullable: false,
+  });
+});
+
+test('the domain form shows UN only for numeric types and drops it when the type changes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('create-project').click();
+  await importSchema(page, {
+    version: '1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), memos: [], tables: [],
+    domains: [{ id: 'd1', name: 'counter', type: 'INT', unsigned: true, nullable: true, primaryKey: false, unique: false, autoIncrement: false }],
+  });
+  await expect.poll(async () => (await savedSchema(page))?.domains[0]?.unsigned).toBe(true);
+  await page.locator('.btn-tools').click();
+  await page.getByRole('menuitem', { name: 'Domains', exact: true }).click();
+  const dialog = page.locator('.backdrop[role="dialog"]');
+  await dialog.locator('tr.display-row').filter({ hasText: 'counter' }).click();
+  const form = dialog.locator('.edit-card');
+  await expect(form.getByTestId('domain-unsigned')).toBeChecked();
+  await form.locator('.ss-trigger').filter({ hasText: /^INT/ }).click();
+  await page.locator('.ss-dropdown .ss-item').filter({ hasText: /^VARCHAR$/ }).click();
+  await expect(form.getByTestId('domain-unsigned')).toHaveCount(0);
+  await form.locator('.edit-btn-save').click();
+  await expect.poll(async () => (await savedSchema(page))?.domains[0]).toMatchObject({ type: 'VARCHAR' });
+  expect((await savedSchema(page))?.domains[0]?.unsigned).toBeUndefined();
+});
