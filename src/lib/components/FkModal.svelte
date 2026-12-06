@@ -6,7 +6,8 @@
   import type { ReferentialAction } from '$lib/types/erd';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
-  import ModalBackdrop from './ModalBackdrop.svelte';
+  import ColumnRowsPicker from './ColumnRowsPicker.svelte';
+  import FormModal from './FormModal.svelte';
 
   interface Props {
     tableId: string;
@@ -58,14 +59,6 @@
     erdStore.schema.tables.find((t) => t.id === fkRefTableId)?.columns ?? [],
   );
 
-  function addPair() {
-    columnPairs = [...columnPairs, { srcColId: '', refColId: '' }];
-  }
-
-  function removePair(idx: number) {
-    columnPairs = columnPairs.filter((_, i) => i !== idx);
-  }
-
   function changeReferencedTable(id: string) {
     if (id === fkRefTableId) return;
     fkRefTableId = id;
@@ -114,171 +107,103 @@
 
 </script>
 
-<ModalBackdrop {onclose}>
-  <div class="modal" data-testid="fk-modal" role="dialog" aria-modal="true" aria-label={m.fk_add()}>
-    <div class="modal-header">
-      <span class="modal-title">{isEditMode ? m.fk_edit_title({ name: selectedTable?.name ?? '' }) : m.fk_modal_title({ name: selectedTable?.name ?? '' })}</span>
-      <button class="close-btn" onclick={onclose} aria-label={m.action_close()}>✕</button>
+<FormModal title={isEditMode ? m.fk_edit_title({ name: selectedTable?.name ?? '' }) : m.fk_modal_title({ name: selectedTable?.name ?? '' })} ariaLabel={m.fk_add()} width={480} testid="fk-modal" submitLabel={isEditMode ? m.action_confirm() : m.action_add_submit()} submitDisabled={!canSubmit || permissionStore.isReadOnly} submitTestid="fk-submit" onsubmit={submit} {onclose}>
+  <div class="modal-body">
+    <div class="form-row">
+      <label for="fkm-ref-table">{m.fk_ref_table()}</label>
+      <SearchableSelect
+        options={allTables.map((t) => ({ value: t.id, label: t.name }))}
+        value={fkRefTableId}
+        onchange={changeReferencedTable}
+        placeholder={m.select_placeholder()}
+        size="md"
+      />
     </div>
 
-    <div class="modal-body">
+    <!-- Column pairs -->
+    <ColumnRowsPicker bind:rows={columnPairs} kind="pair" label="{m.fk_column_label()} / {m.fk_ref_column()}" addLabel={m.fk_add_pair()} newRow={() => ({ srcColId: '', refColId: '' })}>
+      {#snippet row(pair)}
+        <div class="pair-select">
+          <SearchableSelect
+            options={(selectedTable?.columns ?? [])
+              .filter((c) => c.id === pair.srcColId || !columnPairs.some((p) => p.srcColId === c.id))
+              .map((c) => ({ value: c.id, label: c.name }))}
+            value={pair.srcColId}
+            onchange={(v) => (pair.srcColId = v)}
+            placeholder={m.fk_source_column()}
+            size="md"
+          />
+        </div>
+        <span class="pair-arrow">→</span>
+        <div class="pair-select">
+          <SearchableSelect
+            options={refTableColumns
+              .filter((c) => c.id === pair.refColId || !columnPairs.some((p) => p.refColId === c.id))
+              .map((c) => ({ value: c.id, label: c.name }))}
+            value={pair.refColId}
+            onchange={(v) => (pair.refColId = v)}
+            placeholder={m.fk_ref_column()}
+            disabled={!fkRefTableId}
+            size="md"
+          />
+        </div>
+      {/snippet}
+    </ColumnRowsPicker>
+
+    <div class="form-row-2col">
       <div class="form-row">
-        <label for="fkm-ref-table">{m.fk_ref_table()}</label>
+        <span class="form-label">ON DELETE</span>
         <SearchableSelect
-          options={allTables.map((t) => ({ value: t.id, label: t.name }))}
-          value={fkRefTableId}
-          onchange={changeReferencedTable}
-          placeholder={m.select_placeholder()}
+          options={REFERENTIAL_ACTIONS.map((a) => ({ value: a, label: a }))}
+          value={fkOnDelete}
+          onchange={(v) => (fkOnDelete = v as ReferentialAction)}
           size="md"
         />
       </div>
-
-      <!-- Column pairs -->
-      <div class="pairs-section">
-        <div class="pairs-header">
-          <span class="pairs-label">{m.fk_column_label()} / {m.fk_ref_column()}</span>
-          <button class="btn-add-pair" onclick={addPair}>{m.fk_add_pair()}</button>
-        </div>
-        {#each columnPairs as pair, idx}
-          <div class="pair-row">
-            <div class="pair-select">
-              <SearchableSelect
-                options={(selectedTable?.columns ?? [])
-                  .filter((c) => c.id === pair.srcColId || !columnPairs.some((p) => p.srcColId === c.id))
-                  .map((c) => ({ value: c.id, label: c.name }))}
-                value={pair.srcColId}
-                onchange={(v) => (pair.srcColId = v)}
-                placeholder={m.fk_source_column()}
-                size="md"
-              />
-            </div>
-            <span class="pair-arrow">→</span>
-            <div class="pair-select">
-              <SearchableSelect
-                options={refTableColumns
-                  .filter((c) => c.id === pair.refColId || !columnPairs.some((p) => p.refColId === c.id))
-                  .map((c) => ({ value: c.id, label: c.name }))}
-                value={pair.refColId}
-                onchange={(v) => (pair.refColId = v)}
-                placeholder={m.fk_ref_column()}
-                disabled={!fkRefTableId}
-                size="md"
-              />
-            </div>
-            {#if columnPairs.length > 1}
-              <button class="btn-remove-pair" onclick={() => removePair(idx)}>✕</button>
-            {/if}
-          </div>
-        {/each}
-      </div>
-
-      <div class="form-row-2col">
-        <div class="form-row">
-          <span class="form-label">ON DELETE</span>
-          <SearchableSelect
-            options={REFERENTIAL_ACTIONS.map((a) => ({ value: a, label: a }))}
-            value={fkOnDelete}
-            onchange={(v) => (fkOnDelete = v as ReferentialAction)}
-            size="md"
-          />
-        </div>
-        <div class="form-row">
-          <span class="form-label">ON UPDATE</span>
-          <SearchableSelect
-            options={REFERENTIAL_ACTIONS.map((a) => ({ value: a, label: a }))}
-            value={fkOnUpdate}
-            onchange={(v) => (fkOnUpdate = v as ReferentialAction)}
-            size="md"
-          />
-        </div>
-      </div>
-
       <div class="form-row">
-        <label for="fkm-label">{m.fk_label()}</label>
-        <input
-          id="fkm-label"
-          type="text"
-          class="label-input"
-          bind:value={fkLabel}
-          placeholder={m.fk_label_placeholder()}
-        />
-      </div>
-
-      <div class="form-row">
-        <label for="fkm-name">{m.fk_constraint_name()}</label>
-        <input
-          id="fkm-name"
-          type="text"
-          class="label-input"
-          data-testid="fk-name-input"
-          maxlength="128"
-          bind:value={fkName}
-          placeholder={defaultFkName}
+        <span class="form-label">ON UPDATE</span>
+        <SearchableSelect
+          options={REFERENTIAL_ACTIONS.map((a) => ({ value: a, label: a }))}
+          value={fkOnUpdate}
+          onchange={(v) => (fkOnUpdate = v as ReferentialAction)}
+          size="md"
         />
       </div>
     </div>
 
-    {#if setNullWarning}
-      <div class="set-null-warning">
-        ⚠ {m.fk_warn_set_null_not_nullable()}
-      </div>
-    {/if}
+    <div class="form-row">
+      <label for="fkm-label">{m.fk_label()}</label>
+      <input
+        id="fkm-label"
+        type="text"
+        class="label-input"
+        bind:value={fkLabel}
+        placeholder={m.fk_label_placeholder()}
+      />
+    </div>
 
-    <div class="modal-footer">
-      <button class="btn-cancel" onclick={onclose}>{m.action_cancel()}</button>
-      <button
-        class="btn-submit"
-        data-testid="fk-submit"
-        onclick={submit}
-        disabled={!canSubmit || permissionStore.isReadOnly}
-      >
-        {isEditMode ? m.action_confirm() : m.action_add_submit()}
-      </button>
+    <div class="form-row">
+      <label for="fkm-name">{m.fk_constraint_name()}</label>
+      <input
+        id="fkm-name"
+        type="text"
+        class="label-input"
+        data-testid="fk-name-input"
+        maxlength="128"
+        bind:value={fkName}
+        placeholder={defaultFkName}
+      />
     </div>
   </div>
-</ModalBackdrop>
+
+  {#if setNullWarning}
+    <div class="set-null-warning">
+      ⚠ {m.fk_warn_set_null_not_nullable()}
+    </div>
+  {/if}
+</FormModal>
 
 <style>
-  .modal {
-    background: white;
-    border-radius: 10px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-    width: 480px;
-    max-width: 90vw;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .modal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 18px;
-    border-bottom: 1px solid #e2e8f0;
-  }
-
-  .modal-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: #1e293b;
-  }
-
-  .close-btn {
-    background: none;
-    border: none;
-    font-size: 14px;
-    color: #94a3b8;
-    cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 4px;
-    line-height: 1;
-  }
-
-  .close-btn:hover {
-    color: #ef4444;
-    background: #fee2e2;
-  }
-
   .modal-body {
     padding: 18px;
     display: flex;
@@ -307,49 +232,6 @@
     letter-spacing: 0.05em;
   }
 
-
-  /* Column pairs section */
-  .pairs-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .pairs-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .pairs-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: #64748b;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .btn-add-pair {
-    font-size: 11px;
-    color: #3b82f6;
-    background: none;
-    border: 1px solid #3b82f6;
-    border-radius: 4px;
-    padding: 2px 8px;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-
-  .btn-add-pair:hover {
-    background: #eff6ff;
-  }
-
-  .pair-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
   .pair-select {
     flex: 1;
     min-width: 0;
@@ -361,23 +243,6 @@
     flex-shrink: 0;
   }
 
-  .btn-remove-pair {
-    background: none;
-    border: 1px solid #e2e8f0;
-    border-radius: 4px;
-    padding: 2px 7px;
-    font-size: 11px;
-    color: #94a3b8;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-
-  .btn-remove-pair:hover {
-    background: #fee2e2;
-    color: #ef4444;
-    border-color: #fca5a5;
-  }
-
   .set-null-warning {
     margin: 0 18px;
     padding: 8px 12px;
@@ -387,48 +252,6 @@
     font-size: 12px;
     color: #92400e;
     line-height: 1.4;
-  }
-
-  .modal-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 14px 18px;
-    border-top: 1px solid #e2e8f0;
-  }
-
-  .btn-cancel {
-    background: none;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    padding: 6px 16px;
-    font-size: 13px;
-    color: #64748b;
-    cursor: pointer;
-  }
-
-  .btn-cancel:hover {
-    background: #f1f5f9;
-  }
-
-  .btn-submit {
-    background: #3b82f6;
-    color: white;
-    border: none;
-    border-radius: 6px;
-    padding: 6px 16px;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .btn-submit:disabled {
-    background: #93c5fd;
-    cursor: not-allowed;
-  }
-
-  .btn-submit:not(:disabled):hover {
-    background: #2563eb;
   }
 
   .label-input {

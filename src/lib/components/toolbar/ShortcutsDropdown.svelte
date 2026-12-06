@@ -85,3 +85,111 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .btn-help {
+    background: transparent;
+    color: #94a3b8;
+    border: 1px solid #475569;
+    border-radius: 50%;
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, color 0.15s;
+    flex-shrink: 0;
+  }
+
+  .btn-help:hover {
+    background: #334155;
+    color: white;
+  }
+
+  .shortcuts-panel {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    background: #1e293b;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    z-index: 200;
+    min-width: 260px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    padding: 12px 0;
+  }
+
+  .shortcuts-header {
+    padding: 0 14px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: white;
+    border-bottom: 1px solid #334155;
+    margin-bottom: 4px;
+  }
+
+  .shortcuts-group {
+    padding: 6px 14px;
+  }
+
+  .shortcuts-group-title {
+    font-size: 10px;
+    font-weight: 600;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+
+  .shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 0;
+    font-size: 12px;
+    color: #cbd5e1;
+  }
+
+  .shortcut-row kbd {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .shortcuts-links {
+    border-top: 1px solid #334155;
+    margin-top: 4px;
+    padding: 8px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .shortcuts-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #94a3b8;
+    text-decoration: none;
+    font-size: 12px;
+    transition: color 0.15s;
+  }
+
+  .shortcuts-link:hover {
+    color: #e2e8f0;
+  }
+
+  .shortcuts-version {
+    color: #64748b;
+    font-size: 11px;
+    margin-top: 2px;
+  }
+</style>

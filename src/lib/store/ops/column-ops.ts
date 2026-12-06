@@ -24,9 +24,10 @@ export function addColumnOp(schema: ERDSchema, tableId: string): Column | undefi
 export function updateColumnOp(schema: ERDSchema, tableId: string, columnId: string, patch: Partial<Column>): void {
   const table = schema.tables.find((t) => t.id === tableId);
   if (!table) return;
-  if (patch.primaryKey) patch.nullable = false;
+  // a primary key is NOT NULL (the caller's patch is left as it is)
+  const fields = patch.primaryKey ? { ...patch, nullable: false } : patch;
   table.columns = table.columns.map((c) =>
-    c.id === columnId ? { ...c, ...patch } : c
+    c.id === columnId ? { ...c, ...fields } : c
   );
   schema.updatedAt = now();
 }

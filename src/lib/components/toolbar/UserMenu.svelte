@@ -74,3 +74,48 @@
     {/if}
   </div>
 {/if}
+
+<style>
+  .btn-user {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: #334155;
+    color: #cbd5e1;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .btn-user:hover {
+    background: #475569;
+    color: #f1f5f9;
+  }
+
+  .dropdown-user-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #475569;
+  }
+
+  .dropdown-user-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #f1f5f9;
+  }
+
+  .dropdown-user-role {
+    font-size: 11px;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+</style>

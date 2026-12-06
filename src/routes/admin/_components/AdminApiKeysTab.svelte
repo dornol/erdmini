@@ -2,7 +2,7 @@
   import type { ApiKeyRow, ApiKeyScopeRow } from '$lib/types/auth';
   import * as m from '$lib/paraglide/messages';
   import { dialogStore } from '$lib/store/dialog.svelte';
-  import { SNIPPET_TABS, getSnippet, getSnippetHint } from '$lib/utils/mcp-snippets';
+  import ApiKeyReveal from '$lib/components/ApiKeyReveal.svelte';
   import { appPath } from '$lib/utils/paths';
 
   export type ApiKeyInfo = Omit<ApiKeyRow, 'key_hash'> & { user_display_name: string; username: string | null; scopes: ApiKeyScopeRow[] };
@@ -66,19 +66,6 @@
   let newApiKeyScopes = $state<{ projectId: string; permission: 'viewer' | 'editor' }[]>([]);
   let apiKeyScopeMode = $state<'all' | 'scoped'>('all');
   let createdKey = $state<string | null>(null);
-  let keyCopied = $state(false);
-
-  let activeSnippet = $state<string>('claude-code');
-  let snippetCopied = $state(false);
-
-  async function copySnippet() {
-    if (!createdKey) return;
-    const text = getSnippet(activeSnippet, createdKey);
-    await navigator.clipboard.writeText(text);
-    snippetCopied = true;
-    setTimeout(() => (snippetCopied = false), 2000);
-  }
-
   let editingKeyId = $state<string | null>(null);
   let editKeyForm = $state({ name: '', expiresAt: '' });
   let editKeyScopes = $state<{ projectId: string; permission: 'viewer' | 'editor' }[]>([]);
@@ -164,12 +151,6 @@
     await onreload();
   }
 
-  async function copyKey() {
-    if (!createdKey) return;
-    await navigator.clipboard.writeText(createdKey);
-    keyCopied = true;
-    setTimeout(() => (keyCopied = false), 2000);
-  }
 </script>
 
 <section class="section">
@@ -178,35 +159,7 @@
 
   {#if createdKey}
     <div class="key-reveal">
-      <p class="key-reveal-warning">{m.admin_api_keys_copy_warning()}</p>
-      <div class="key-reveal-row">
-        <code class="key-value">{createdKey}</code>
-        <button class="btn-sm btn-copy" onclick={copyKey}>
-          {keyCopied ? m.admin_api_keys_copied() : m.admin_api_keys_copy()}
-        </button>
-      </div>
-
-      <div class="snippet-section">
-        <p class="snippet-title">MCP Setup — Copy & Paste</p>
-        <div class="snippet-tabs">
-          {#each SNIPPET_TABS as tab}
-            <button
-              class="snippet-tab"
-              class:active={activeSnippet === tab.id}
-              onclick={() => { activeSnippet = tab.id; snippetCopied = false; }}
-            >{tab.label}</button>
-          {/each}
-        </div>
-        <div class="snippet-hint">{getSnippetHint(activeSnippet)}</div>
-        <div class="snippet-code-wrap">
-          <pre class="snippet-code thin-scrollbar" style="--sb-thumb:#475569;--sb-thumb-hover:#64748b">{getSnippet(activeSnippet, createdKey)}</pre>
-          <button class="btn-sm btn-copy snippet-copy-btn" onclick={copySnippet}>
-            {snippetCopied ? m.admin_api_keys_copied() : m.admin_api_keys_copy()}
-          </button>
-        </div>
-      </div>
-
-      <button class="btn-sm" onclick={() => (createdKey = null)}>{m.action_dismiss()}</button>
+      <ApiKeyReveal apiKey={createdKey} warning={m.admin_api_keys_copy_warning()} copyLabel={m.admin_api_keys_copy()} copiedLabel={m.admin_api_keys_copied()} dismissLabel={m.action_dismiss()} ondismiss={() => (createdKey = null)} />
     </div>
   {/if}
 
@@ -378,6 +331,13 @@
 </section>
 
 <style>
+  /* the admin page's colors for ApiKeyReveal */
+  .key-reveal {
+    --reveal-tab-border: var(--app-border);
+    --reveal-hint-color: var(--app-text-muted);
+    --reveal-code-border: var(--app-input-border);
+  }
+
   .user-picker {
     position: relative;
     min-width: 180px;
@@ -480,76 +440,5 @@
     color: var(--app-text-muted);
   }
 
-  /* MCP snippet section */
-  .snippet-section {
-    margin-top: 12px;
-    border-top: 1px solid var(--app-border);
-    padding-top: 12px;
-  }
 
-  .snippet-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--app-text);
-    margin: 0 0 8px 0;
-  }
-
-  .snippet-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-bottom: 8px;
-  }
-
-  .snippet-tab {
-    padding: 4px 10px;
-    font-size: 11px;
-    border: 1px solid var(--app-border);
-    border-radius: 4px;
-    background: transparent;
-    color: var(--app-text-muted);
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-
-  .snippet-tab:hover {
-    background: var(--app-hover-bg);
-    color: var(--app-text);
-  }
-
-  .snippet-tab.active {
-    background: var(--app-accent);
-    border-color: var(--app-accent);
-    color: #fff;
-  }
-
-  .snippet-hint {
-    font-size: 11px;
-    color: var(--app-text-muted);
-    margin-bottom: 6px;
-    font-family: monospace;
-  }
-
-  .snippet-code-wrap {
-    position: relative;
-  }
-
-  .snippet-code {
-    background: var(--app-input-bg);
-    border: 1px solid var(--app-input-border);
-    border-radius: 6px;
-    padding: 10px 12px;
-    font-size: 12px;
-    color: var(--app-text);
-    overflow-x: auto;
-    white-space: pre;
-    margin: 0;
-    line-height: 1.5;
-  }
-
-  .snippet-copy-btn {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-  }
 </style>

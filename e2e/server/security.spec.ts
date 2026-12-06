@@ -5671,9 +5671,10 @@ for (const scenario of mcpMutationCases) {
           expect(minimal.text).toMatch(/create table/); expect(minimal.text).not.toMatch(/FOREIGN KEY/i); expect(minimal.text).not.toContain('keep_index'); expect(minimal.text).not.toContain('Keep source metadata'); expect(minimal.text).not.toContain('label_domain');
         }
         if (scenario.tool === 'export_prisma') {
-          expect(result.text).toContain('model Users'); expect(result.text).toContain('@relation('); expect(result.text).toContain('@@index('); expect(result.text).toContain('Keep source metadata');
+          // the FK models have no unique key, so Prisma would refuse a relation: it is named in a comment
+          expect(result.text).toContain('model Users'); expect(result.text).toContain('// relation to users (id, tenant) left out'); expect(result.text).toContain('@@index('); expect(result.text).toContain('Keep source metadata');
           const minimal = await call({ includeComments: false, includeForeignKeys: false, includeIndexes: false });
-          expect(minimal.text).not.toContain('@relation('); expect(minimal.text).not.toContain('@@index('); expect(minimal.text).not.toContain('Keep source metadata'); expect(minimal.text).toContain('model Users');
+          expect(minimal.text).not.toContain('relation to users'); expect(minimal.text).not.toContain('@@index('); expect(minimal.text).not.toContain('Keep source metadata'); expect(minimal.text).toContain('model Users');
         }
         if (scenario.tool === 'export_dbml') {
           expect(result.text).toContain('Table core.users'); expect(result.text).toContain('Ref:'); expect(result.text).toContain('Indexes {'); expect(result.text).toContain('Keep source metadata');
@@ -5716,7 +5717,8 @@ for (const scenario of mcpMutationCases) {
       }
       if (scenario.tool === 'delete_domain') {
         expect(after.domains).toEqual([{ ...before.domains[1], parentId: undefined }]);
-        const expected = structuredClone(before.tables); delete expected[0].columns[2].domainId; expect(after.tables).toEqual(expected);
+        // as in the editor: what the deleted parent gave (length 40) leaves the child's columns too
+        const expected = structuredClone(before.tables); delete expected[0].columns[2].domainId; delete expected[1].columns[2].length; expect(after.tables).toEqual(expected);
       }
       if (scenario.tool === 'suggest_domains') expect(result.value).toEqual([{ suggestedName: 'id', type: 'INT', columns: [{ tableName: 'users', columnName: 'id' }, { tableName: 'orders', columnName: 'id' }] }]);
       if (scenario.tool === 'domain_coverage') expect(result.value).toEqual({ totalColumns: 7, linkedColumns: 1, coveragePercent: 14, groupBreakdown: [{ group: 'core', totalColumns: 6, linkedColumns: 1, percent: 17 }, { group: 'stable', totalColumns: 1, linkedColumns: 0, percent: 0 }] });
@@ -5914,7 +5916,11 @@ for (const scenario of mcpMutationCases) {
       if (scenario.tool === 'update_memo') { expect(after.memos[0]).toEqual({ ...before.memos[0], content: 'Updated 메모', color: undefined, position: { x: 0, y: 350 }, width: 240, locked: true }); await browser(); await call({ memoId: 'attached', locked: false }); expect((await get()).memos[0].locked).toBeUndefined(); }
       if (scenario.tool === 'delete_memo') expect(after.memos).toEqual([before.memos[1]]);
       if (scenario.tool === 'attach_memo') expect(after.memos[1]).toEqual({ ...before.memos[1], attachedTableId: 'orders' });
-      if (scenario.tool === 'detach_memo') { const expected = { ...before.memos[0] }; delete expected.attachedTableId; expect(after.memos[0]).toEqual(expected); }
+      if (scenario.tool === 'detach_memo') {
+        // as in the editor: a detached memo goes just above the table it was on
+        const table = before.tables.find((t: { id: string }) => t.id === before.memos[0].attachedTableId)!;
+        const expected = { ...before.memos[0], position: { x: table.position.x, y: table.position.y - before.memos[0].height - 12 } }; delete expected.attachedTableId; expect(after.memos[0]).toEqual(expected);
+      }
       await browser(); await page.reload(); await browser();
       if (scenario.variant === 'move-category') {
         for (let attempt = 0; attempt < 2; attempt++) {

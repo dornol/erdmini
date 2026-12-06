@@ -17,6 +17,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
 		"test:watch": "vitest",
+		"test:coverage": "vitest run --coverage",
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
 		"test:e2e:server": "playwright test --config=playwright.server.config.ts"
@@ -31,6 +32,7 @@
 		"@types/better-sqlite3": "^7.6.13",
 		"@types/d3-force": "^3.0.10",
 		"@types/ws": "^8.18.1",
+		"@vitest/coverage-v8": "4.1.12",
 		"cross-env": "^10.1.0",
 		"happy-dom": "^20.10.6",
 		"playwright": "^1.61.1",

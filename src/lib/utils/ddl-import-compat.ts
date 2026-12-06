@@ -1,5 +1,5 @@
 import type { Dialect } from '$lib/types/erd';
-import { maskStrings, rewriteColumnDefs, unquoteIdent, type RawConstraints } from './ddl-import-raw';
+import { maskStrings, matchParen, rewriteColumnDefs, unquoteIdent, type RawConstraints } from './ddl-import-raw';
 
 /**
  * Clauses the node-sql-parser grammars reject although they say nothing the
@@ -74,5 +74,31 @@ export function stripUnsupportedClauses(sql: string, dialect: Dialect, raw: RawC
       rest = rest.slice(0, kw.index) + rest.slice(kw.index! + kw[0].length);
     }
     return head + rest;
+  });
+}
+
+/**
+ * Computed columns: SQL Server's `col AS (expr) [PERSISTED]` has no declared
+ * type and fails the table, so it becomes a TEXT column; MySQL and PostgreSQL
+ * keep their declared type. The expression has no place in the ERD model, so
+ * each one is reported.
+ */
+export function rewriteComputedColumns(sql: string, dialect: Dialect, warnings: string[]): string {
+  return rewriteColumnDefs(sql, (def, table) => {
+    const name = def.match(/^\s*(\[[^\]]+\]|"[^"]+"|`[^`]+`|[\w$]+)/)?.[1];
+    if (!name || /^(constraint|primary|foreign|unique|check|key|index)$/i.test(name)) return def;
+    const masked = maskStrings(def);
+    const gen = masked.match(/\s(?:generated\s+always\s+)?as\s*\(/i);
+    if (!gen || /\bas\s+identity\b/i.test(masked)) return def;
+    warnings.push(`Generated column ${table}.${unquoteIdent(name)} imported without its expression`);
+    // a column with no declared type (`c AS (expr)`) becomes TEXT; the MySQL,
+    // PostgreSQL and SQLite grammars accept the expression after a type
+    const typeless = /^\s*(?:"[^"]*"|\S+)\s+as\s*\(/i.test(masked);
+    if (!typeless && dialect !== 'oracle' && dialect !== 'h2') return def;
+    const open = gen.index! + gen[0].length - 1;
+    const close = matchParen(masked, open);
+    if (close === -1) return def;
+    const after = def.slice(close + 1).replace(/^\s*(?:persisted|virtual|stored)\b/i, '');
+    return def.slice(0, gen.index!) + (typeless ? ' text' : '') + after;
   });
 }

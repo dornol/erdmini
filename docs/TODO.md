@@ -374,6 +374,16 @@
 - 73 test files, 2329 tests total, svelte-check 0 errors
 - Difficulty: Large
 
+### Phase R2 — Second Refactoring Round (branch `refactor/phase-r2`)
+Baseline (2026-12-06): ~59k source lines, 0.76% duplication (jscpd), no import cycles, 57 `any`; coverage 75% of `.ts` lines (`pnpm test:coverage`).
+- **R2-1 — One implementation per schema mutation**: 27 mutations exist both in `server/mcp/schema-ops.ts` (immutable) and `store/ops/*` (in place) and have drifted (MCP `deleteColumn` leaves a self-FK to the deleted column). Equivalence tests, then MCP delegates to the store ops on a cloned schema.
+- **R2-2 — Giant functions**: `lintSchema` (555 lines → rule registry), `generateMigrationSQL` (402 → stages), `importPrisma`/`exportPrisma` (381/255), `applyRemoteOperation` (311 → handler map; 0% covered: tests first), `preprocessMSSQL`, `importDDL`, `exportDrizzle`, `importDBML`
+- **R2-3 — Large files**: `auto-layout.ts` (1,504) per algorithm, `ddl-import.ts` (1,443) shared helpers vs dialect code
+- **R2-4 — Duplicated UI**: column-pair picker (ConstraintModal / FkModal / BulkEditModal), API key UI (ApiKeysModal / ShareProjectModal / AdminApiKeysTab)
+- **R2-5 — Shared CSS**: dropdown / modal styles (Toolbar 827 style lines, Sidebar 672), screenshot-checked
+- Rule: behavior unchanged — tests green after every step, one commit per step
+- **Done (2026-12-06)**: R2-1 schema-ops delegate to `store/ops` (equivalence tests; MCP e2e expectations follow the store: delete_domain keeps the column length, export_prisma comments the relation it leaves out, detach_memo places the memo above its table). R2-2 `lint/` rule modules, `REMOTE_HANDLERS` map (+32 tests), migration-sql stages on `migration-context.ts`, prisma/drizzle/dbml/mssql/importDDL split into named steps (golden replay identical). R2-3 `layout-{grouping,radial,smart,place}.ts`, `ddl-import-{ast,parse,apply,sqlite,mysql}.ts`. R2-4 `ColumnRowsPicker`, `ApiKeyReveal` (BulkEditModal has no column pairs; ShareProjectModal has no API keys). R2-5 `FormModal` frame for the three form modals; single-child styles moved out of Toolbar/Sidebar into their children; screenshots pixel-identical. Left as is: the dark modals' 1–3 shared rules each (not worth a global class)
+
 ### Phase UX — UX Polish & Performance (Phase A/B/C)
 - **A1 — Toast Notifications**: `toast.svelte.ts` store + `Toast.svelte` component (fixed bottom-right, auto-dismiss 3s, 4 types: success/error/warning/info). Integrated with Toolbar (addTable/addMemo), CanvasBottomBar (layout), SnapshotPanel (save/restore), DdlModal (import)
 - **A2 — Table Flash Animation**: `@keyframes flash-new` on TableCard (scale pulse + blue glow, 600ms). `erdStore.lastAddedTableId` tracking

@@ -170,6 +170,7 @@ export const registerDbObjectTools: RegisterFn = (server, ctx) => {
         return { content: [{ type: 'text' as const, text: `Category "${newName}" already exists` }], isError: true };
       }
       const updated = renameDbObjectCategory(schema, oldName, newName);
+      if (!updated) return { content: [{ type: 'text' as const, text: `Category ${oldName} not found, or ${newName} is taken` }], isError: true };
       mcpAudit('rename_db_object_category', projectId, { oldName, newName });
       saveAndNotify(projectId, updated);
       return { content: [{ type: 'text' as const, text: 'OK' }] };

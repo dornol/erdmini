@@ -81,3 +81,103 @@
   {/if}
   <span class="group-count">{group.tables.length}</span>
 </div>
+
+<style>
+  .group-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 14px;
+    cursor: pointer;
+    background: var(--app-hover-bg, #f1f5f9);
+    border-bottom: 1px solid var(--app-border, #e2e8f0);
+    user-select: none;
+  }
+
+  .group-header:hover {
+    background: var(--app-badge-bg, #e2e8f0);
+  }
+
+  .group-chevron {
+    font-size: 10px;
+    color: var(--app-text-muted, #64748b);
+    transition: transform 0.15s;
+    display: inline-block;
+    transform: rotate(90deg);
+  }
+
+  .group-chevron.collapsed {
+    transform: rotate(0deg);
+  }
+
+  .group-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--app-text-secondary, #475569);
+    flex: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .group-count {
+    font-size: 10px;
+    background: var(--app-badge-bg, #e2e8f0);
+    color: var(--app-text-muted, #64748b);
+    border-radius: 8px;
+    padding: 0 6px;
+  }
+
+  .group-header.drag-target {
+    background: #dbeafe;
+    border-bottom-color: #3b82f6;
+    box-shadow: inset 0 0 0 1px #93c5fd;
+  }
+
+  .group-color-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: transform 0.1s;
+  }
+
+  .group-color-dot:hover {
+    transform: scale(1.3);
+  }
+
+  .group-edit-input {
+    flex: 1;
+    padding: 1px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border: 1px solid #93c5fd;
+    border-radius: 3px;
+    outline: none;
+    background: var(--app-input-bg, white);
+    color: var(--app-text-secondary, #475569);
+    min-width: 0;
+  }
+
+  .group-edit-btn {
+    background: none;
+    border: none;
+    color: var(--app-text-faint, #94a3b8);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 0 2px;
+    opacity: 0;
+    transition: opacity 0.15s, color 0.15s;
+    flex-shrink: 0;
+  }
+
+  .group-header:hover .group-edit-btn {
+    opacity: 1;
+  }
+
+  .group-edit-btn:hover {
+    color: #3b82f6;
+  }
+</style>

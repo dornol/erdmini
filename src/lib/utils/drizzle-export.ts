@@ -269,18 +269,59 @@ const DIALECT: Record<DrizzleDialect, Dialect> = { postgresql: 'postgresql', mys
 /** public / dbo / main of any database is the default schema: tables there need no schema object. */
 const isDefaultSchema = (schema?: string) => !schema || /^(?:public|dbo|main)$/i.test(schema);
 
+/** Names, imports and lookups shared by every part of the Drizzle file. */
+interface DrizzleContext {
+  opts: DrizzleExportOptions;
+  dialect: DrizzleDialect;
+  tables: Table[];
+  /** imports from the dialect's core module, from drizzle-orm, and type imports */
+  core: Set<string>;
+  orm: Set<string>;
+  types: Set<string>;
+  /** customType declarations, by function name */
+  customs: Map<string, string>;
+  /** top-level names taken so far */
+  taken: Set<string>;
+  varOf: Map<string, string>;
+  schemaVar: Map<string, string>;
+  enumVar: Map<string, { name: string; decl: string }>;
+  keyOf: Map<string, string>;
+  tableById: Map<string, Table>;
+  ref: (t: Table, colId: string) => string;
+  fkName: (t: Table, fk: ForeignKey) => string | undefined;
+  validFk: (t: Table, fk: ForeignKey) => boolean;
+}
+
 export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExportOptions>): string {
   const opts = { ...DEFAULT_OPTIONS, ...options };
   const { dialect } = opts;
-
   if (schema.tables.length === 0) {
     return `// Empty schema\nimport { ${tableFn(dialect)} } from '${modulePath(dialect)}';\n`;
   }
-  const tables = schema.tables;
+  const ctx = drizzleContext(schema.tables, opts);
+  const blocks = ctx.tables.map((table) => tableBlock(ctx, table));
+  const relationBlocks = opts.includeRelations ? drizzleRelations(ctx) : [];
+
+  const { core, orm, types, customs, schemaVar, enumVar } = ctx;
+  if (schemaVar.size) core.add('pgSchema');
+  const lines: string[] = [];
+  const coreImports = [...core].sort();
+  const typeImports = [...types].sort().map((n) => `type ${n}`);
+  lines.push(`import { ${[...coreImports, ...typeImports].join(', ')} } from '${modulePath(dialect)}';`);
+  if (orm.size) lines.push(`import { ${[...orm].sort().join(', ')} } from 'drizzle-orm';`);
+  lines.push('');
+  for (const decl of customs.values()) lines.push(decl);
+  for (const [name, v] of schemaVar) lines.push(`export const ${v} = pgSchema(${str(name)});`);
+  for (const { decl } of enumVar.values()) lines.push(decl);
+  if (customs.size || schemaVar.size || enumVar.size) lines.push('');
+  for (const b of blocks) lines.push(b, '');
+  for (const b of relationBlocks) lines.push(b, '');
+  return lines.join('\n').trimEnd() + '\n';
+}
+
+function drizzleContext(tables: Table[], opts: DrizzleExportOptions): DrizzleContext {
+  const { dialect } = opts;
   const core = new Set<string>([tableFn(dialect)]);
-  const orm = new Set<string>();
-  const types = new Set<string>();
-  const customs = new Map<string, string>();
 
   // Top-level names: tables, enums, schemas, customTypes — none may shadow an import or a reserved word
   const taken = new Set<string>([...JS_RESERVED, 'sql', 'relations', tableFn(dialect), 'index', 'uniqueIndex', 'unique', 'primaryKey', 'foreignKey', 'customType', 'pgEnum', 'pgSchema', ANY_COLUMN[dialect], EXTRA_CONFIG[dialect]]);
@@ -318,7 +359,6 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
     const keys = new Set<string>();
     for (const c of t.columns) keyOf.set(c.id, unique(safeIdent(c.name), keys));
   }
-  const ref = (t: Table, colId: string) => `${varOf.get(t.id)}.${keyOf.get(colId)}`;
   const tableById = new Map(tables.map((t) => [t.id, t]));
   // the FK name to write: the model's, or, when Drizzle's own <table>_<columns>_<parent>_<columns>_fk
   // would pass the database's limit, the shortened name the DDL export gives
@@ -338,156 +378,161 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
       && fk.referencedColumnIds.every((id) => parent.columns.some((c) => c.id === id));
   };
 
-  const blocks: string[] = [];
-  for (const table of tables) {
-    const v = varOf.get(table.id)!;
-    const owner = table.schema ? schemaVar.get(table.schema) : undefined;
-    const lines: string[] = [];
-    if (table.comment) for (const line of table.comment.split('\n')) lines.push(`/** ${line.replace(/\*\//g, '* /')} */`);
-    lines.push(`export const ${v} = ${owner ? `${owner}.table` : tableFn(dialect)}(${str(table.name)}, {`);
+  return {
+    opts, dialect, tables, core, orm: new Set(), types: new Set(), customs: new Map(), taken,
+    varOf, schemaVar, enumVar, keyOf, tableById,
+    ref: (t, colId) => `${varOf.get(t.id)}.${keyOf.get(colId)}`,
+    fkName, validFk,
+  };
+}
 
-    const pkCols = table.columns.filter((c) => c.primaryKey);
-    const singleFks = new Map<string, ForeignKey>();
-    for (const fk of table.foreignKeys ?? []) if (validFk(table, fk) && fk.columnIds.length === 1 && !fkName(table, fk) && !singleFks.has(fk.columnIds[0])) singleFks.set(fk.columnIds[0], fk);
-
-    for (const modelCol of table.columns) {
-      // the column as the DDL export writes it: keys on TEXT become VARCHAR(255) in MySQL,
-      // an identity NUMBER(p) (and FK columns referencing it) an integer
-      const col = writtenColumn(modelCol, table, tables, DIALECT[dialect]);
-      const info = mapColumnType(col, dialect, enumVar.get(col.id)?.name);
-      if (info.custom) { core.add('customType'); customs.set(info.fn, info.custom); }
-      else if (!enumVar.has(col.id)) core.add(info.fn);
-      let line = `${keyOf.get(col.id)}: ${info.fn}(${str(col.name)}${info.args ? `, ${info.args}` : ''})`;
-
-      const intType = info.kind === 'number' && /^(?:integer|int|bigint|smallint|tinyint|mediumint)$/.test(info.fn);
-      if (col.primaryKey && pkCols.length === 1) {
-        line += col.autoIncrement && dialect === 'sqlite' && info.fn === 'integer' ? '.primaryKey({ autoIncrement: true })' : '.primaryKey()';
-      }
-      if (col.autoIncrement && intType) {
-        if (dialect === 'postgresql') line += '.generatedByDefaultAsIdentity()';
-        else if (dialect === 'mysql') line += '.autoincrement()';
-      }
-      if (!col.nullable && !(col.primaryKey && pkCols.length === 1)) line += '.notNull()';
-      if (col.unique && !col.primaryKey) line += '.unique()';
-
-      const def = col.autoIncrement ? undefined : buildDefaultCall(col, info, dialect, (n) => orm.add(n));
-      if (def) line += def;
-      // ON UPDATE CURRENT_TIMESTAMP: MySQL's timestamp has it; elsewhere Drizzle sets the value on update
-      if (col.onUpdate && /^current_timestamp\b/i.test(col.onUpdate.trim()) && info.kind === 'date') {
-        if (dialect === 'mysql' && info.fn === 'timestamp') line += '.onUpdateNow()';
-        else line += '.$onUpdate(() => new Date())';
-      }
-
-      const fk = singleFks.get(col.id);
-      if (fk) {
-        const parent = tableById.get(fk.referencedTableId)!;
-        types.add(ANY_COLUMN[dialect]);
-        const actions = [fk.onDelete !== 'NO ACTION' && `onDelete: ${str(actionSql(fk.onDelete))}`, fk.onUpdate !== 'NO ACTION' && `onUpdate: ${str(actionSql(fk.onUpdate))}`].filter(Boolean);
-        line += `.references((): ${ANY_COLUMN[dialect]} => ${ref(parent, fk.referencedColumnIds[0])}${actions.length ? `, { ${actions.join(', ')} }` : ''})`;
-      }
-      if (modelCol.comment) lines.push(`  /** ${modelCol.comment.replace(/\*\//g, '* /').replace(/\n/g, ' ')} */`);
-      lines.push(`  ${line},`);
-    }
-
-    // Table-level: composite PK, unique keys, indexes, composite FKs
-    const extras: string[] = [];
-    const tcol = (id: string) => `t.${keyOf.get(id)}`;
-    const cols = (ids: string[]) => ids.filter((id) => table.columns.some((c) => c.id === id));
-    const names = (ids: string[]) => ids.map((id) => table.columns.find((c) => c.id === id)!.name);
-    if (pkCols.length > 1) {
-      core.add('primaryKey');
-      extras.push(`primaryKey({ columns: [${pkCols.map((c) => tcol(c.id)).join(', ')}] })`);
-    }
-    for (const uk of table.uniqueKeys ?? []) {
-      const ids = cols(uk.columnIds);
-      if (!ids.length) continue;
-      core.add('unique');
-      extras.push(`unique(${str(uk.name || defaultConstraintName('uq', table.name, names(ids), dialect))}).on(${ids.map(tcol).join(', ')})`);
-    }
-    for (const idx of table.indexes ?? []) {
-      const ids = cols(idx.columnIds);
-      if (!ids.length) continue;
-      const fn = idx.unique ? 'uniqueIndex' : 'index';
-      core.add(fn);
-      extras.push(`${fn}(${str(idx.name || defaultConstraintName(idx.unique ? 'uq' : 'idx', table.name, names(ids), dialect))}).on(${ids.map(tcol).join(', ')})`);
-    }
-    for (const fk of table.foreignKeys ?? []) {
-      // .references() takes no name: named and composite FKs are written here
-      if (!validFk(table, fk) || (fk.columnIds.length < 2 && !fkName(table, fk))) continue;
-      const name = fkName(table, fk);
-      const parent = tableById.get(fk.referencedTableId)!;
-      core.add('foreignKey');
-      let call = `foreignKey({ ${name ? `name: ${str(name)}, ` : ''}columns: [${fk.columnIds.map(tcol).join(', ')}], foreignColumns: [${fk.referencedColumnIds.map((id) => (parent.id === table.id ? tcol(id) : ref(parent, id))).join(', ')}] })`;
-      if (fk.onDelete !== 'NO ACTION') call += `.onDelete(${str(actionSql(fk.onDelete))})`;
-      if (fk.onUpdate !== 'NO ACTION') call += `.onUpdate(${str(actionSql(fk.onUpdate))})`;
-      extras.push(call);
-    }
-    if (extras.length) {
-      const cyclic = (table.foreignKeys ?? []).some((fk) => validFk(table, fk) && (fk.columnIds.length > 1 || fk.name) && fk.referencedTableId !== table.id);
-      if (cyclic) types.add(EXTRA_CONFIG[dialect]);
-      lines.push(cyclic ? `}, (t): ${EXTRA_CONFIG[dialect]}[] => [` : '}, (t) => [');
-      for (const e of extras) lines.push(`  ${e},`);
-      lines.push(']);');
-    } else {
-      lines.push('});');
-    }
-    blocks.push(lines.join('\n'));
-  }
-
-  // Relations (query API): one() on the referencing table, many() / one() back on the referenced one
-  const relationBlocks: string[] = [];
-  if (opts.includeRelations) {
-    interface Rel { line: string; kind: 'one' | 'many' }
-    const rels = new Map<string, Rel[]>();
-    const fieldNames = new Map(tables.map((t) => [t.id, new Set(t.columns.map((c) => keyOf.get(c.id)!))]));
-    const pairCount = new Map<string, number>();
-    const pair = (a: string, b: string) => [a, b].sort().join('|');
-    for (const t of tables) for (const fk of t.foreignKeys ?? []) if (validFk(t, fk)) pairCount.set(pair(t.id, fk.referencedTableId), (pairCount.get(pair(t.id, fk.referencedTableId)) ?? 0) + 1);
-    for (const t of tables) {
-      for (const fk of t.foreignKeys ?? []) {
-        if (!validFk(t, fk)) continue;
-        const parent = tableById.get(fk.referencedTableId)!;
-        const named = t.id === parent.id || (pairCount.get(pair(t.id, parent.id)) ?? 0) > 1;
-        const colNames = fk.columnIds.map((id) => t.columns.find((c) => c.id === id)!.name);
-        const relationName = named ? `${t.name}_${colNames.join('_')}` : undefined;
-        const fromColumn = colNames.length === 1 ? /^(.+?)_?(?:id|Id|ID)$/.exec(colNames[0])?.[1] : undefined;
-        const forward = unique(safeIdent(fromColumn || parent.name.toLowerCase()), fieldNames.get(t.id)!);
-        const oneToOne = (fk.columnIds.length === 1 && t.columns.find((c) => c.id === fk.columnIds[0])?.unique)
-          || (t.columns.filter((c) => c.primaryKey).length === fk.columnIds.length && fk.columnIds.every((id) => t.columns.find((c) => c.id === id)?.primaryKey));
-        const back = unique(safeIdent(`${toCamelCase(t.name)}${oneToOne || /s$/i.test(t.name) ? '' : 's'}${named ? `By${toPascalCase(colNames.join('_'))}` : ''}`), fieldNames.get(parent.id)!);
-        const nameArg = relationName ? `, relationName: ${str(relationName)}` : '';
-        const list = rels.get(t.id) ?? [];
-        list.push({ kind: 'one', line: `  ${forward}: one(${varOf.get(parent.id)}, { fields: [${fk.columnIds.map((id) => ref(t, id)).join(', ')}], references: [${fk.referencedColumnIds.map((id) => ref(parent, id)).join(', ')}]${nameArg} }),` });
-        rels.set(t.id, list);
-        const backList = rels.get(parent.id) ?? [];
-        backList.push(oneToOne
-          ? { kind: 'one', line: `  ${back}: one(${varOf.get(t.id)}${relationName ? `, { relationName: ${str(relationName)} }` : ''}),` }
-          : { kind: 'many', line: `  ${back}: many(${varOf.get(t.id)}${relationName ? `, { relationName: ${str(relationName)} }` : ''}),` });
-        rels.set(parent.id, backList);
-      }
-    }
-    for (const t of tables) {
-      const list = rels.get(t.id);
-      if (!list?.length) continue;
-      orm.add('relations');
-      const helpers = ['one', 'many'].filter((k) => list.some((r) => r.kind === k)).join(', ');
-      const v = varOf.get(t.id)!;
-      relationBlocks.push([`export const ${unique(`${v}Relations`, taken)} = relations(${v}, ({ ${helpers} }) => ({`, ...list.map((r) => r.line), '}));'].join('\n'));
-    }
-  }
-
-  if (schemaVar.size) core.add('pgSchema');
+function tableBlock(ctx: DrizzleContext, table: Table): string {
+  const { dialect } = ctx;
+  const v = ctx.varOf.get(table.id)!;
+  const owner = table.schema ? ctx.schemaVar.get(table.schema) : undefined;
   const lines: string[] = [];
-  const coreImports = [...core].sort();
-  const typeImports = [...types].sort().map((n) => `type ${n}`);
-  lines.push(`import { ${[...coreImports, ...typeImports].join(', ')} } from '${modulePath(dialect)}';`);
-  if (orm.size) lines.push(`import { ${[...orm].sort().join(', ')} } from 'drizzle-orm';`);
-  lines.push('');
-  for (const decl of customs.values()) lines.push(decl);
-  for (const [name, v] of schemaVar) lines.push(`export const ${v} = pgSchema(${str(name)});`);
-  for (const { decl } of enumVar.values()) lines.push(decl);
-  if (customs.size || schemaVar.size || enumVar.size) lines.push('');
-  for (const b of blocks) lines.push(b, '');
-  for (const b of relationBlocks) lines.push(b, '');
-  return lines.join('\n').trimEnd() + '\n';
+  if (table.comment) for (const line of table.comment.split('\n')) lines.push(`/** ${line.replace(/\*\//g, '* /')} */`);
+  lines.push(`export const ${v} = ${owner ? `${owner}.table` : tableFn(dialect)}(${str(table.name)}, {`);
+
+  const pkCols = table.columns.filter((c) => c.primaryKey);
+  // an unnamed single-column FK is written as .references() on its column
+  const singleFks = new Map<string, ForeignKey>();
+  for (const fk of table.foreignKeys ?? []) if (ctx.validFk(table, fk) && fk.columnIds.length === 1 && !ctx.fkName(table, fk) && !singleFks.has(fk.columnIds[0])) singleFks.set(fk.columnIds[0], fk);
+
+  for (const modelCol of table.columns) {
+    if (modelCol.comment) lines.push(`  /** ${modelCol.comment.replace(/\*\//g, '* /').replace(/\n/g, ' ')} */`);
+    lines.push(`  ${columnLine(ctx, table, modelCol, pkCols.length, singleFks.get(modelCol.id))},`);
+  }
+
+  const extras = tableExtras(ctx, table, pkCols);
+  if (extras.length) {
+    const cyclic = (table.foreignKeys ?? []).some((fk) => ctx.validFk(table, fk) && (fk.columnIds.length > 1 || fk.name) && fk.referencedTableId !== table.id);
+    if (cyclic) ctx.types.add(EXTRA_CONFIG[dialect]);
+    lines.push(cyclic ? `}, (t): ${EXTRA_CONFIG[dialect]}[] => [` : '}, (t) => [');
+    for (const e of extras) lines.push(`  ${e},`);
+    lines.push(']);');
+  } else {
+    lines.push('});');
+  }
+  return lines.join('\n');
+}
+
+function columnLine(ctx: DrizzleContext, table: Table, modelCol: Column, pkCount: number, fk: ForeignKey | undefined): string {
+  const { dialect } = ctx;
+  // the column as the DDL export writes it: keys on TEXT become VARCHAR(255) in MySQL,
+  // an identity NUMBER(p) (and FK columns referencing it) an integer
+  const col = writtenColumn(modelCol, table, ctx.tables, DIALECT[dialect]);
+  const info = mapColumnType(col, dialect, ctx.enumVar.get(col.id)?.name);
+  if (info.custom) { ctx.core.add('customType'); ctx.customs.set(info.fn, info.custom); }
+  else if (!ctx.enumVar.has(col.id)) ctx.core.add(info.fn);
+  let line = `${ctx.keyOf.get(col.id)}: ${info.fn}(${str(col.name)}${info.args ? `, ${info.args}` : ''})`;
+
+  const intType = info.kind === 'number' && /^(?:integer|int|bigint|smallint|tinyint|mediumint)$/.test(info.fn);
+  if (col.primaryKey && pkCount === 1) {
+    line += col.autoIncrement && dialect === 'sqlite' && info.fn === 'integer' ? '.primaryKey({ autoIncrement: true })' : '.primaryKey()';
+  }
+  if (col.autoIncrement && intType) {
+    if (dialect === 'postgresql') line += '.generatedByDefaultAsIdentity()';
+    else if (dialect === 'mysql') line += '.autoincrement()';
+  }
+  if (!col.nullable && !(col.primaryKey && pkCount === 1)) line += '.notNull()';
+  if (col.unique && !col.primaryKey) line += '.unique()';
+
+  const def = col.autoIncrement ? undefined : buildDefaultCall(col, info, dialect, (n) => ctx.orm.add(n));
+  if (def) line += def;
+  // ON UPDATE CURRENT_TIMESTAMP: MySQL's timestamp has it; elsewhere Drizzle sets the value on update
+  if (col.onUpdate && /^current_timestamp\b/i.test(col.onUpdate.trim()) && info.kind === 'date') {
+    if (dialect === 'mysql' && info.fn === 'timestamp') line += '.onUpdateNow()';
+    else line += '.$onUpdate(() => new Date())';
+  }
+
+  if (fk) {
+    const parent = ctx.tableById.get(fk.referencedTableId)!;
+    ctx.types.add(ANY_COLUMN[dialect]);
+    const actions = [fk.onDelete !== 'NO ACTION' && `onDelete: ${str(actionSql(fk.onDelete))}`, fk.onUpdate !== 'NO ACTION' && `onUpdate: ${str(actionSql(fk.onUpdate))}`].filter(Boolean);
+    line += `.references((): ${ANY_COLUMN[dialect]} => ${ctx.ref(parent, fk.referencedColumnIds[0])}${actions.length ? `, { ${actions.join(', ')} }` : ''})`;
+  }
+  return line;
+}
+
+/** Table-level: composite PK, unique keys, indexes, named and composite FKs. */
+function tableExtras(ctx: DrizzleContext, table: Table, pkCols: Column[]): string[] {
+  const { dialect, core } = ctx;
+  const extras: string[] = [];
+  const tcol = (id: string) => `t.${ctx.keyOf.get(id)}`;
+  const cols = (ids: string[]) => ids.filter((id) => table.columns.some((c) => c.id === id));
+  const names = (ids: string[]) => ids.map((id) => table.columns.find((c) => c.id === id)!.name);
+  if (pkCols.length > 1) {
+    core.add('primaryKey');
+    extras.push(`primaryKey({ columns: [${pkCols.map((c) => tcol(c.id)).join(', ')}] })`);
+  }
+  for (const uk of table.uniqueKeys ?? []) {
+    const ids = cols(uk.columnIds);
+    if (!ids.length) continue;
+    core.add('unique');
+    extras.push(`unique(${str(uk.name || defaultConstraintName('uq', table.name, names(ids), dialect))}).on(${ids.map(tcol).join(', ')})`);
+  }
+  for (const idx of table.indexes ?? []) {
+    const ids = cols(idx.columnIds);
+    if (!ids.length) continue;
+    const fn = idx.unique ? 'uniqueIndex' : 'index';
+    core.add(fn);
+    extras.push(`${fn}(${str(idx.name || defaultConstraintName(idx.unique ? 'uq' : 'idx', table.name, names(ids), dialect))}).on(${ids.map(tcol).join(', ')})`);
+  }
+  for (const fk of table.foreignKeys ?? []) {
+    // .references() takes no name: named and composite FKs are written here
+    if (!ctx.validFk(table, fk) || (fk.columnIds.length < 2 && !ctx.fkName(table, fk))) continue;
+    const name = ctx.fkName(table, fk);
+    const parent = ctx.tableById.get(fk.referencedTableId)!;
+    core.add('foreignKey');
+    let call = `foreignKey({ ${name ? `name: ${str(name)}, ` : ''}columns: [${fk.columnIds.map(tcol).join(', ')}], foreignColumns: [${fk.referencedColumnIds.map((id) => (parent.id === table.id ? tcol(id) : ctx.ref(parent, id))).join(', ')}] })`;
+    if (fk.onDelete !== 'NO ACTION') call += `.onDelete(${str(actionSql(fk.onDelete))})`;
+    if (fk.onUpdate !== 'NO ACTION') call += `.onUpdate(${str(actionSql(fk.onUpdate))})`;
+    extras.push(call);
+  }
+  return extras;
+}
+
+/** Relations (query API): one() on the referencing table, many() / one() back on the referenced one. */
+function drizzleRelations(ctx: DrizzleContext): string[] {
+  const { tables, varOf, keyOf, tableById, ref, validFk } = ctx;
+  interface Rel { line: string; kind: 'one' | 'many' }
+  const rels = new Map<string, Rel[]>();
+  const fieldNames = new Map(tables.map((t) => [t.id, new Set(t.columns.map((c) => keyOf.get(c.id)!))]));
+  const pairCount = new Map<string, number>();
+  const pair = (a: string, b: string) => [a, b].sort().join('|');
+  for (const t of tables) for (const fk of t.foreignKeys ?? []) if (validFk(t, fk)) pairCount.set(pair(t.id, fk.referencedTableId), (pairCount.get(pair(t.id, fk.referencedTableId)) ?? 0) + 1);
+  for (const t of tables) {
+    for (const fk of t.foreignKeys ?? []) {
+      if (!validFk(t, fk)) continue;
+      const parent = tableById.get(fk.referencedTableId)!;
+      const named = t.id === parent.id || (pairCount.get(pair(t.id, parent.id)) ?? 0) > 1;
+      const colNames = fk.columnIds.map((id) => t.columns.find((c) => c.id === id)!.name);
+      const relationName = named ? `${t.name}_${colNames.join('_')}` : undefined;
+      const fromColumn = colNames.length === 1 ? /^(.+?)_?(?:id|Id|ID)$/.exec(colNames[0])?.[1] : undefined;
+      const forward = unique(safeIdent(fromColumn || parent.name.toLowerCase()), fieldNames.get(t.id)!);
+      const oneToOne = (fk.columnIds.length === 1 && t.columns.find((c) => c.id === fk.columnIds[0])?.unique)
+        || (t.columns.filter((c) => c.primaryKey).length === fk.columnIds.length && fk.columnIds.every((id) => t.columns.find((c) => c.id === id)?.primaryKey));
+      const back = unique(safeIdent(`${toCamelCase(t.name)}${oneToOne || /s$/i.test(t.name) ? '' : 's'}${named ? `By${toPascalCase(colNames.join('_'))}` : ''}`), fieldNames.get(parent.id)!);
+      const nameArg = relationName ? `, relationName: ${str(relationName)}` : '';
+      const list = rels.get(t.id) ?? [];
+      list.push({ kind: 'one', line: `  ${forward}: one(${varOf.get(parent.id)}, { fields: [${fk.columnIds.map((id) => ref(t, id)).join(', ')}], references: [${fk.referencedColumnIds.map((id) => ref(parent, id)).join(', ')}]${nameArg} }),` });
+      rels.set(t.id, list);
+      const backList = rels.get(parent.id) ?? [];
+      backList.push(oneToOne
+        ? { kind: 'one', line: `  ${back}: one(${varOf.get(t.id)}${relationName ? `, { relationName: ${str(relationName)} }` : ''}),` }
+        : { kind: 'many', line: `  ${back}: many(${varOf.get(t.id)}${relationName ? `, { relationName: ${str(relationName)} }` : ''}),` });
+      rels.set(parent.id, backList);
+    }
+  }
+  const blocks: string[] = [];
+  for (const t of tables) {
+    const list = rels.get(t.id);
+    if (!list?.length) continue;
+    ctx.orm.add('relations');
+    const helpers = ['one', 'many'].filter((k) => list.some((r) => r.kind === k)).join(', ');
+    const v = varOf.get(t.id)!;
+    blocks.push([`export const ${unique(`${v}Relations`, ctx.taken)} = relations(${v}, ({ ${helpers} }) => ({`, ...list.map((r) => r.line), '}));'].join('\n'));
+  }
+  return blocks;
 }
