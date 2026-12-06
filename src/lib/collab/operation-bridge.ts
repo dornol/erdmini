@@ -9,7 +9,7 @@ import { collabClient } from './collab-client';
 import { applyMemoPatch } from './memo-patch';
 import { applyMemoState } from './memo-state';
 import type { CollabOperation, ServerMessage } from '$lib/types/collab';
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema, Table } from '$lib/types/erd';
 
 const acknowledgements = new OperationAcknowledgements();
 const domainOperations = new DomainOperationState();
@@ -52,313 +52,260 @@ export function sendOperation(op: CollabOperation) {
 }
 
 // ── Inbound: apply a remote operation to erdStore ──
+
+/** A table a peer added or duplicated: it comes whole, ids included. */
+function addRemoteTable(table: Table) {
+  erdStore.schema.tables = [...erdStore.schema.tables, table];
+  erdStore.schema.updatedAt = new Date().toISOString();
+}
+
+/** A table moved by a peer: its attached memos move with it. */
+function moveTableTo(tableId: string, x: number, y: number) {
+  const table = erdStore.schema.tables.find((t) => t.id === tableId);
+  if (!table) return;
+  const dx = x - table.position.x;
+  const dy = y - table.position.y;
+  table.position = { x, y };
+  erdStore.schema.updatedAt = new Date().toISOString();
+  for (const memo of erdStore.schema.memos) {
+    if (memo.attachedTableId === tableId) {
+      memo.position = { x: memo.position.x + dx, y: memo.position.y + dy };
+    }
+  }
+}
+
+type RemoteHandler<K extends CollabOperation['kind']> = (op: Extract<CollabOperation, { kind: K }>) => void;
+
+/** What each operation a peer sends does to this peer's schema: one handler per kind. */
+const REMOTE_HANDLERS: { [K in CollabOperation['kind']]: RemoteHandler<K> } = {
+  'add-table': (op) => addRemoteTable(op.table),
+  'duplicate-table': (op) => addRemoteTable(op.table),
+  'delete-table': (op) => {
+    erdStore.deleteTable(op.tableId);
+  },
+  'delete-tables': (op) => {
+    erdStore.deleteTables(op.tableIds);
+  },
+  'update-table-name': (op) => {
+    erdStore.updateTableName(op.tableId, op.name);
+  },
+  'update-table-comment': (op) => {
+    erdStore.updateTableComment(op.tableId, op.comment);
+  },
+  'update-table-color': (op) => {
+    erdStore.updateTableColor(op.tableId, op.color);
+  },
+  'update-table-group': (op) => {
+    erdStore.updateTableGroup(op.tableId, op.group);
+  },
+  'move-table': (op) => moveTableTo(op.tableId, op.x, op.y),
+  'move-tables': (op) => {
+    for (const move of op.moves) moveTableTo(move.tableId, move.x, move.y);
+  },
+  'add-column': (op) => {
+    const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
+    if (table) {
+      table.columns = [...table.columns, op.column];
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'update-column': (op) => {
+    erdStore.updateColumn(op.tableId, op.columnId, domainOperations.columnPatch(op));
+  },
+  'delete-column': (op) => {
+    erdStore.deleteColumn(op.tableId, op.columnId);
+  },
+  'move-column': (op) => {
+    if (op.columnIds) {
+      const table = erdStore.schema.tables.find(table => table.id === op.tableId);
+      if (table) {
+        table.columns = orderByIds(table.columns, op.columnIds);
+        erdStore.schema.updatedAt = new Date().toISOString();
+      }
+    } else erdStore.moveColumnToIndex(op.tableId, op.columnId, op.toIndex);
+  },
+  'add-fk': (op) => {
+    const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
+    if (table && hasForeignKeyReferences(erdStore.schema.tables, op.tableId, op.fk)) {
+      table.foreignKeys = [...table.foreignKeys, op.fk];
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'update-fk': (op) => {
+    const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
+    if (table && op.fk) {
+      // Remove the edited FK when one of its endpoints was deleted.
+      table.foreignKeys = hasForeignKeyReferences(erdStore.schema.tables, op.tableId, op.fk)
+        ? table.foreignKeys.map(fk => fk.id === op.fk.id ? op.fk : fk)
+        : table.foreignKeys.filter(fk => fk.id !== op.fk.id);
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'delete-fk': (op) => {
+    erdStore.deleteForeignKey(op.tableId, op.fkId);
+  },
+  'add-uk': (op) => {
+    const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
+    if (table && hasConstraintColumns(table, op.uk?.columnIds)) {
+      table.uniqueKeys = [...table.uniqueKeys, op.uk];
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'delete-uk': (op) => {
+    erdStore.deleteUniqueKey(op.tableId, op.ukId);
+  },
+  'add-index': (op) => {
+    const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
+    if (table && hasConstraintColumns(table, op.index?.columnIds)) {
+      table.indexes = [...(table.indexes ?? []), op.index];
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'delete-index': (op) => {
+    erdStore.deleteIndex(op.tableId, op.indexId);
+  },
+  'add-domain': (op) => {
+    erdStore.schema.domains = [...erdStore.schema.domains, op.domain];
+    erdStore.schema.updatedAt = new Date().toISOString();
+  },
+  'update-domain': (op) => {
+    domainOperations.applyDomainUpdate(erdStore.schema, () => erdStore.updateDomain(op.domainId, op.patch));
+  },
+  'delete-domain': (op) => {
+    erdStore.deleteDomain(op.domainId);
+  },
+  'update-group-color': (op) => {
+    erdStore.updateGroupColor(op.group, op.color);
+  },
+  'rename-group': (op) => {
+    erdStore.renameGroup(op.oldName, op.newName);
+  },
+  'apply-layout': (op) => {
+    const positions = new Map(op.positions.map((p) => [p.tableId, { x: p.x, y: p.y }]));
+    erdStore.applyLayout(positions);
+  },
+  'add-memo': (op) => {
+    erdStore.schema.memos = [...erdStore.schema.memos, op.memo];
+    erdStore.schema.updatedAt = new Date().toISOString();
+  },
+  'delete-memo': (op) => {
+    erdStore.deleteMemo(op.memoId);
+  },
+  'delete-memos': (op) => {
+    erdStore.deleteMemos(op.memoIds);
+  },
+  'move-memo': (op) => {
+    const memo = erdStore.schema.memos.find((m) => m.id === op.memoId);
+    if (memo) {
+      memo.position = { x: op.x, y: op.y };
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'move-memos': (op) => {
+    for (const move of op.moves) {
+      const memo = erdStore.schema.memos.find((m) => m.id === move.memoId);
+      if (memo) {
+        memo.position = { x: move.x, y: move.y };
+        erdStore.schema.updatedAt = new Date().toISOString();
+      }
+    }
+  },
+  'update-memo': (op) => {
+    const memo = erdStore.schema.memos.find((m) => m.id === op.memoId);
+    if (memo) {
+      applyMemoPatch(memo, op.patch);
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'attach-memo': (op) => {
+    const memo = erdStore.schema.memos.find(item => item.id === op.memoId);
+    if (memo) applyMemoState(memo, { attachedTableId: op.tableId }, erdStore.schema.tables);
+  },
+  'detach-memo': (op) => {
+    erdStore.detachMemo(op.memoId);
+    const memo = erdStore.schema.memos.find(item => item.id === op.memoId);
+    if (memo && op.position && Number.isFinite(op.position.x) && Number.isFinite(op.position.y)) {
+      // The table may already be gone on this peer, so use the sender's final position.
+      memo.position = { x: op.position.x, y: op.position.y };
+    }
+  },
+  'add-schema': (op) => {
+    erdStore.addSchema(op.name);
+  },
+  'delete-schema': (op) => {
+    erdStore.deleteSchema(op.name);
+  },
+  'rename-schema': (op) => {
+    erdStore.renameSchema(op.oldName, op.newName);
+  },
+  'reorder-schemas': (op) => {
+    const current = (erdStore.schema.schemas ?? []).map(id => ({ id }));
+    erdStore.reorderSchemas(orderByIds(current, op.schemas).map(item => item.id));
+  },
+  'update-table-schema': (op) => {
+    erdStore.updateTableSchema(op.tableId, op.schema || undefined);
+  },
+  'set-dialect': (op) => {
+    erdStore.setDialect(op.dialect);
+  },
+  'add-db-object': (op) => {
+    if (!erdStore.schema.dbObjects) erdStore.schema.dbObjects = [];
+    if (!erdStore.schema.dbObjectCategories) erdStore.schema.dbObjectCategories = [];
+    erdStore.schema.dbObjects.push({ ...op.object });
+    if (!erdStore.schema.dbObjectCategories.includes(op.object.category)) {
+      erdStore.schema.dbObjectCategories.push(op.object.category);
+    }
+  },
+  'update-db-object': (op) => {
+    const obj = erdStore.schema.dbObjects?.find((o) => o.id === op.objectId);
+    if (obj) Object.assign(obj, op.updates);
+  },
+  'delete-db-object': (op) => {
+    if (erdStore.schema.dbObjects) {
+      erdStore.schema.dbObjects = erdStore.schema.dbObjects.filter((o) => o.id !== op.objectId);
+    }
+  },
+  'add-db-object-category': (op) => {
+    if (!erdStore.schema.dbObjectCategories) erdStore.schema.dbObjectCategories = [];
+    if (!erdStore.schema.dbObjectCategories.includes(op.category)) {
+      erdStore.schema.dbObjectCategories.push(op.category);
+    }
+  },
+  'rename-db-object-category': (op) => {
+    if (erdStore.schema.dbObjectCategories) {
+      const idx = erdStore.schema.dbObjectCategories.indexOf(op.oldName);
+      if (idx >= 0) erdStore.schema.dbObjectCategories[idx] = op.newName;
+    }
+    if (erdStore.schema.dbObjects) {
+      for (const o of erdStore.schema.dbObjects) {
+        if (o.category === op.oldName) o.category = op.newName;
+      }
+    }
+  },
+  'delete-db-object-category': (op) => {
+    if (erdStore.schema.dbObjectCategories) {
+      erdStore.schema.dbObjectCategories = erdStore.schema.dbObjectCategories.filter((c) => c !== op.category);
+    }
+    if (erdStore.schema.dbObjects) {
+      erdStore.schema.dbObjects = erdStore.schema.dbObjects.filter((o) => o.category !== op.category);
+    }
+  },
+  'reorder-db-object-categories': (op) => {
+    if (erdStore.schema.dbObjectCategories) {
+      const current = erdStore.schema.dbObjectCategories.map(id => ({ id }));
+      erdStore.schema.dbObjectCategories = orderByIds(current, op.categories).map(item => item.id);
+      erdStore.schema.updatedAt = new Date().toISOString();
+    }
+  },
+  'load-schema': (op) => {
+    erdStore.loadSchema(op.schema);
+  },
+};
+
 export function applyRemoteOperation(op: CollabOperation) {
   // useAutoSave's effect clears this flag — see use-auto-save.svelte.ts.
   erdStore._isRemoteOp = true;
-  switch (op.kind) {
-    case 'add-table':
-    case 'duplicate-table': {
-      // Add the table directly (it comes with full data including ID)
-      erdStore.schema.tables = [...erdStore.schema.tables, op.table];
-      erdStore.schema.updatedAt = new Date().toISOString();
-      break;
-    }
-    case 'delete-table': {
-      erdStore.deleteTable(op.tableId);
-      break;
-    }
-    case 'delete-tables': {
-      erdStore.deleteTables(op.tableIds);
-      break;
-    }
-    case 'update-table-name': {
-      erdStore.updateTableName(op.tableId, op.name);
-      break;
-    }
-    case 'update-table-comment': {
-      erdStore.updateTableComment(op.tableId, op.comment);
-      break;
-    }
-    case 'update-table-color': {
-      erdStore.updateTableColor(op.tableId, op.color);
-      break;
-    }
-    case 'update-table-group': {
-      erdStore.updateTableGroup(op.tableId, op.group);
-      break;
-    }
-    case 'move-table': {
-      const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
-      if (table) {
-        const dx = op.x - table.position.x;
-        const dy = op.y - table.position.y;
-        table.position = { x: op.x, y: op.y };
-        erdStore.schema.updatedAt = new Date().toISOString();
-        // Move attached memos by the same delta
-        for (const memo of erdStore.schema.memos) {
-          if (memo.attachedTableId === op.tableId) {
-            memo.position = { x: memo.position.x + dx, y: memo.position.y + dy };
-          }
-        }
-      }
-      break;
-    }
-    case 'move-tables': {
-      for (const move of op.moves) {
-        const table = erdStore.schema.tables.find((t) => t.id === move.tableId);
-        if (table) {
-          const dx = move.x - table.position.x;
-          const dy = move.y - table.position.y;
-          table.position = { x: move.x, y: move.y };
-          erdStore.schema.updatedAt = new Date().toISOString();
-          // Move attached memos by the same delta
-          for (const memo of erdStore.schema.memos) {
-            if (memo.attachedTableId === move.tableId) {
-              memo.position = { x: memo.position.x + dx, y: memo.position.y + dy };
-            }
-          }
-        }
-      }
-      break;
-    }
-    case 'add-column': {
-      const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
-      if (table) {
-        table.columns = [...table.columns, op.column];
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'update-column': {
-      erdStore.updateColumn(op.tableId, op.columnId, domainOperations.columnPatch(op));
-      break;
-    }
-    case 'delete-column': {
-      erdStore.deleteColumn(op.tableId, op.columnId);
-      break;
-    }
-    case 'move-column': {
-      if (op.columnIds) {
-        const table = erdStore.schema.tables.find(table => table.id === op.tableId);
-        if (table) {
-          table.columns = orderByIds(table.columns, op.columnIds);
-          erdStore.schema.updatedAt = new Date().toISOString();
-        }
-      } else erdStore.moveColumnToIndex(op.tableId, op.columnId, op.toIndex);
-      break;
-    }
-    case 'add-fk': {
-      const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
-      if (table && hasForeignKeyReferences(erdStore.schema.tables, op.tableId, op.fk)) {
-        table.foreignKeys = [...table.foreignKeys, op.fk];
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'update-fk': {
-      const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
-      if (table && op.fk) {
-        // Remove the edited FK when one of its endpoints was deleted.
-        table.foreignKeys = hasForeignKeyReferences(erdStore.schema.tables, op.tableId, op.fk)
-          ? table.foreignKeys.map(fk => fk.id === op.fk.id ? op.fk : fk)
-          : table.foreignKeys.filter(fk => fk.id !== op.fk.id);
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'delete-fk': {
-      erdStore.deleteForeignKey(op.tableId, op.fkId);
-      break;
-    }
-    case 'add-uk': {
-      const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
-      if (table && hasConstraintColumns(table, op.uk?.columnIds)) {
-        table.uniqueKeys = [...table.uniqueKeys, op.uk];
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'delete-uk': {
-      erdStore.deleteUniqueKey(op.tableId, op.ukId);
-      break;
-    }
-    case 'add-index': {
-      const table = erdStore.schema.tables.find((t) => t.id === op.tableId);
-      if (table && hasConstraintColumns(table, op.index?.columnIds)) {
-        table.indexes = [...(table.indexes ?? []), op.index];
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'delete-index': {
-      erdStore.deleteIndex(op.tableId, op.indexId);
-      break;
-    }
-    case 'add-domain': {
-      erdStore.schema.domains = [...erdStore.schema.domains, op.domain];
-      erdStore.schema.updatedAt = new Date().toISOString();
-      break;
-    }
-    case 'update-domain': {
-      domainOperations.applyDomainUpdate(erdStore.schema, () => erdStore.updateDomain(op.domainId, op.patch));
-      break;
-    }
-    case 'delete-domain': {
-      erdStore.deleteDomain(op.domainId);
-      break;
-    }
-    case 'update-group-color': {
-      erdStore.updateGroupColor(op.group, op.color);
-      break;
-    }
-    case 'rename-group': {
-      erdStore.renameGroup(op.oldName, op.newName);
-      break;
-    }
-    case 'apply-layout': {
-      const positions = new Map(op.positions.map((p) => [p.tableId, { x: p.x, y: p.y }]));
-      erdStore.applyLayout(positions);
-      break;
-    }
-    case 'add-memo': {
-      erdStore.schema.memos = [...erdStore.schema.memos, op.memo];
-      erdStore.schema.updatedAt = new Date().toISOString();
-      break;
-    }
-    case 'delete-memo': {
-      erdStore.deleteMemo(op.memoId);
-      break;
-    }
-    case 'delete-memos': {
-      erdStore.deleteMemos(op.memoIds);
-      break;
-    }
-    case 'move-memo': {
-      const memo = erdStore.schema.memos.find((m) => m.id === op.memoId);
-      if (memo) {
-        memo.position = { x: op.x, y: op.y };
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'move-memos': {
-      for (const move of op.moves) {
-        const memo = erdStore.schema.memos.find((m) => m.id === move.memoId);
-        if (memo) {
-          memo.position = { x: move.x, y: move.y };
-          erdStore.schema.updatedAt = new Date().toISOString();
-        }
-      }
-      break;
-    }
-    case 'update-memo': {
-      const memo = erdStore.schema.memos.find((m) => m.id === op.memoId);
-      if (memo) {
-        applyMemoPatch(memo, op.patch);
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'attach-memo': {
-      const memo = erdStore.schema.memos.find(item => item.id === op.memoId);
-      if (memo) applyMemoState(memo, { attachedTableId: op.tableId }, erdStore.schema.tables);
-      break;
-    }
-    case 'detach-memo': {
-      erdStore.detachMemo(op.memoId);
-      const memo = erdStore.schema.memos.find(item => item.id === op.memoId);
-      if (memo && op.position && Number.isFinite(op.position.x) && Number.isFinite(op.position.y)) {
-        // The table may already be gone on this peer, so use the sender's final position.
-        memo.position = { x: op.position.x, y: op.position.y };
-      }
-      break;
-    }
-    case 'add-schema': {
-      erdStore.addSchema(op.name);
-      break;
-    }
-    case 'delete-schema': {
-      erdStore.deleteSchema(op.name);
-      break;
-    }
-    case 'rename-schema': {
-      erdStore.renameSchema(op.oldName, op.newName);
-      break;
-    }
-    case 'reorder-schemas': {
-      const current = (erdStore.schema.schemas ?? []).map(id => ({ id }));
-      erdStore.reorderSchemas(orderByIds(current, op.schemas).map(item => item.id));
-      break;
-    }
-    case 'update-table-schema': {
-      erdStore.updateTableSchema(op.tableId, op.schema || undefined);
-      break;
-    }
-    case 'set-dialect': {
-      erdStore.setDialect(op.dialect);
-      break;
-    }
-    case 'add-db-object': {
-      if (!erdStore.schema.dbObjects) erdStore.schema.dbObjects = [];
-      if (!erdStore.schema.dbObjectCategories) erdStore.schema.dbObjectCategories = [];
-      erdStore.schema.dbObjects.push({ ...op.object });
-      if (!erdStore.schema.dbObjectCategories.includes(op.object.category)) {
-        erdStore.schema.dbObjectCategories.push(op.object.category);
-      }
-      break;
-    }
-    case 'update-db-object': {
-      const obj = erdStore.schema.dbObjects?.find((o) => o.id === op.objectId);
-      if (obj) Object.assign(obj, op.updates);
-      break;
-    }
-    case 'delete-db-object': {
-      if (erdStore.schema.dbObjects) {
-        erdStore.schema.dbObjects = erdStore.schema.dbObjects.filter((o) => o.id !== op.objectId);
-      }
-      break;
-    }
-    case 'add-db-object-category': {
-      if (!erdStore.schema.dbObjectCategories) erdStore.schema.dbObjectCategories = [];
-      if (!erdStore.schema.dbObjectCategories.includes(op.category)) {
-        erdStore.schema.dbObjectCategories.push(op.category);
-      }
-      break;
-    }
-    case 'rename-db-object-category': {
-      if (erdStore.schema.dbObjectCategories) {
-        const idx = erdStore.schema.dbObjectCategories.indexOf(op.oldName);
-        if (idx >= 0) erdStore.schema.dbObjectCategories[idx] = op.newName;
-      }
-      if (erdStore.schema.dbObjects) {
-        for (const o of erdStore.schema.dbObjects) {
-          if (o.category === op.oldName) o.category = op.newName;
-        }
-      }
-      break;
-    }
-    case 'delete-db-object-category': {
-      if (erdStore.schema.dbObjectCategories) {
-        erdStore.schema.dbObjectCategories = erdStore.schema.dbObjectCategories.filter((c) => c !== op.category);
-      }
-      if (erdStore.schema.dbObjects) {
-        erdStore.schema.dbObjects = erdStore.schema.dbObjects.filter((o) => o.category !== op.category);
-      }
-      break;
-    }
-    case 'reorder-db-object-categories': {
-      if (erdStore.schema.dbObjectCategories) {
-        const current = erdStore.schema.dbObjectCategories.map(id => ({ id }));
-        erdStore.schema.dbObjectCategories = orderByIds(current, op.categories).map(item => item.id);
-        erdStore.schema.updatedAt = new Date().toISOString();
-      }
-      break;
-    }
-    case 'load-schema': {
-      erdStore.loadSchema(op.schema);
-      break;
-    }
-  }
+  (REMOTE_HANDLERS[op.kind] as RemoteHandler<typeof op.kind>)(op);
   touchRemoteSchema();
 }
 
