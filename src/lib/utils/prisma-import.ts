@@ -167,6 +167,42 @@ function findDbAttribute(field: FieldDeclaration): { nativeType: string; args: S
   return undefined;
 }
 
+interface PrismaEnums {
+  /** enum → its database values (a value's @map wins) */
+  values: Map<string, string[]>;
+  /** enum → identifier → database value */
+  valueOf: Map<string, Map<string, string>>;
+}
+
+/** Relation fields, resolved to FKs once every model has its table. */
+interface RelationInfo {
+  tableId: string;
+  tableName: string;
+  fieldName: string;
+  targetModel: string;
+  fields?: string[];
+  references?: string[];
+  onDelete?: string;
+  onUpdate?: string;
+  map?: string;
+  isList: boolean;
+}
+
+interface ImportState {
+  msg: PrismaImportMessages;
+  warnings: string[];
+  enums: PrismaEnums;
+  modelNames: Set<string>;
+  modelNameToTableId: Map<string, string>;
+  /** tableId → (field or column name → column id) */
+  columnNameToId: Map<string, Map<string, string>>;
+  relations: RelationInfo[];
+}
+
+type Declarations = ReturnType<typeof parsePrismaSchema>['declarations'];
+
+const isModelKind = (kind: string) => kind === 'model' || kind === 'type' || kind === 'view';
+
 export function importPrisma(
   source: string,
   messages?: Partial<PrismaImportMessages>,
@@ -182,352 +218,278 @@ export function importPrisma(
     return { tables: [], errors: [`Parse error: ${e instanceof Error ? e.message : e}`], warnings: [] };
   }
 
-  // Collect enums (use @map name if present on individual values)
-  const enumMap = new Map<string, string[]>();
-  const enumValueOf = new Map<string, Map<string, string>>(); // enum → identifier → database value
-  for (const decl of schema.declarations) {
-    if (decl.kind === 'enum') {
-      const enumDecl = decl as EnumDeclaration;
-      const byIdent = new Map<string, string>();
-      const values = enumDecl.members
-        .filter(m => m.kind === 'enumValue')
-        .map(m => {
-          const ev = m as EnumValue;
-          const mapAttr = findMapFieldAttribute(ev);
-          const value = mapAttr?.name ?? ev.name.value;
-          byIdent.set(ev.name.value, value);
-          return value;
-        });
-      enumMap.set(enumDecl.name.value, values);
-      enumValueOf.set(enumDecl.name.value, byIdent);
-    }
-  }
-
-  // Collect model names (for detecting relation fields)
+  // Model names, to tell relation fields from columns
   const modelNames = new Set<string>();
   for (const decl of schema.declarations) {
-    if (decl.kind === 'model' || decl.kind === 'type' || decl.kind === 'view') {
-      modelNames.add((decl as ModelDeclaration).name.value);
-    }
+    if (isModelKind(decl.kind)) modelNames.add((decl as ModelDeclaration).name.value);
   }
-
   if (modelNames.size === 0) {
     errors.push(msg.noModels());
     return { tables: [], errors, warnings };
   }
 
-  // Pass 1: Build tables from models
+  const state: ImportState = {
+    msg, warnings, enums: collectEnums(schema.declarations), modelNames,
+    modelNameToTableId: new Map(), columnNameToId: new Map(), relations: [],
+  };
   const tables: Table[] = [];
-  const modelNameToTableId = new Map<string, string>();
-  const columnNameToId = new Map<string, Map<string, string>>(); // tableId → (colName → colId)
-
-  // Track relation info for Pass 2
-  interface RelationInfo {
-    tableId: string;
-    tableName: string;
-    fieldName: string;
-    targetModel: string;
-    fields?: string[];
-    references?: string[];
-    onDelete?: string;
-    onUpdate?: string;
-    map?: string;
-    isList: boolean;
-  }
-  const relations: RelationInfo[] = [];
-
-  let tableIndex = 0;
   for (const decl of schema.declarations) {
-    if (decl.kind !== 'model' && decl.kind !== 'type' && decl.kind !== 'view') continue;
-    const model = decl as ModelDeclaration;
-    const modelName = model.name.value;
+    if (!isModelKind(decl.kind)) continue;
+    const table = modelToTable(decl as ModelDeclaration, schema.declarations, tables.length, state);
+    if (table) tables.push(table);
+  }
+  resolveRelations(tables, state);
+  return { tables, errors, warnings };
+}
 
-    // Skip @@ignore models
-    if (hasBlockIgnore(model)) {
-      warnings.push(`Model "${modelName}" has @@ignore, skipped.`);
-      continue;
-    }
-
-    const mapAttr = findMapBlockAttribute(model);
-    const tableName = mapAttr?.name ?? modelName;
-    const tableId = generateId();
-    modelNameToTableId.set(modelName, tableId);
-
-    const colMap = new Map<string, string>();
-    columnNameToId.set(tableId, colMap);
-
-    const columns: Column[] = [];
-    const uniqueKeys: UniqueKey[] = [];
-    const indexes: TableIndex[] = [];
-
-    // Check @@id for composite PK
-    const compositeId = findIdBlockAttribute(model);
-    const compositePkFields = compositeId ? new Set(compositeId.fields.map(f => f.name)) : new Set<string>();
-
-    // Process fields
-    for (let i = 0; i < model.members.length; i++) {
-      const member = model.members[i];
-      if (member.kind !== 'field') continue;
-      const field = member as FieldDeclaration;
-
-      // Skip @ignore fields
-      if (hasFieldIgnore(field)) continue;
-
-      const { name: typeName, isList, isOptional } = getBaseTypeName(field.type);
-
-      // Skip Unsupported("...") types with warning
-      if (field.type.kind === 'unsupported' || (field.type.kind === 'optional' && field.type.type.kind === 'unsupported') || (field.type.kind === 'list' && field.type.type.kind === 'unsupported')) {
-        warnings.push(`Unsupported type skipped: ${modelName}.${field.name.value}`);
-        continue;
-      }
-
-      // Skip relation fields (type is another model or list of model)
-      if (modelNames.has(typeName)) {
-        const relAttr = findRelationFieldAttribute(field);
-        relations.push({
-          tableId,
-          tableName,
-          fieldName: field.name.value,
-          targetModel: typeName,
-          fields: relAttr?.fields,
-          references: relAttr?.references,
-          onDelete: relAttr?.onDelete,
-          onUpdate: relAttr?.onUpdate,
-          map: findRelationMap(field),
-          isList,
-        });
-        continue;
-      }
-
-      // Map column name (respect @map)
-      const fieldMapAttr = findMapFieldAttribute(field);
-      const colName = fieldMapAttr?.name ?? field.name.value;
-      const colId = generateId();
-      colMap.set(field.name.value, colId);
-      colMap.set(colName, colId);
-
-      // Determine type
-      let colType: ColumnType = 'VARCHAR';
-      let length: ColumnLength | undefined;
-      let scale: number | undefined;
-      let enumValues: string[] | undefined;
-
-      if (enumMap.has(typeName)) {
-        colType = 'ENUM';
-        enumValues = enumMap.get(typeName);
-      } else if (PRISMA_TYPE_MAP[typeName]) {
-        colType = PRISMA_TYPE_MAP[typeName];
-      }
-
-      // Check @db.* native type override
-      let unsigned = false;
-      const dbAttr = findDbAttribute(field);
-      if (dbAttr) {
-        const override = NATIVE_TYPE_MAP[dbAttr.nativeType];
-        if (override) {
-          colType = override.type;
-          if (override.unsigned) unsigned = true;
-          if (override.length) length = override.length;
-          if (override.scale !== undefined) scale = override.scale;
-        }
-        // SQL Server (MAX) lengths: @db.NVarChar(Max), @db.VarChar(Max), @db.VarBinary(Max)
-        const maxType = ({ VarChar: 'VARCHAR', NVarChar: 'NVARCHAR', VarBinary: 'VARBINARY' } as const)[dbAttr.nativeType as 'VarChar'];
-        const firstArg = dbAttr.args[0];
-        if (maxType && firstArg && firstArg.kind === 'path' && String(firstArg.value).toLowerCase() === 'max') {
-          colType = maxType;
-          length = 'MAX';
-        } else if (dbAttr.nativeType === 'NVarChar' && firstArg?.kind === 'literal') {
-          colType = 'NVARCHAR';
-          length = Number(firstArg.value);
-        }
-        // Handle VarChar(N), Char(N), Decimal(P,S) with args
-        if ((dbAttr.nativeType === 'VarChar' || dbAttr.nativeType === 'Char') && length !== 'MAX') {
-          colType = dbAttr.nativeType === 'VarChar' ? 'VARCHAR' : 'CHAR';
-          if (dbAttr.args.length > 0 && dbAttr.args[0].kind === 'literal') {
-            length = Number(dbAttr.args[0].value);
-          }
-        }
-        if (dbAttr.nativeType === 'Decimal') {
-          colType = 'DECIMAL';
-          if (dbAttr.args.length >= 1 && dbAttr.args[0].kind === 'literal') {
-            length = Number(dbAttr.args[0].value);
-          }
-          if (dbAttr.args.length >= 2 && dbAttr.args[1].kind === 'literal') {
-            scale = Number(dbAttr.args[1].value);
-          }
-        }
-      }
-
-      // Default VARCHAR length
-      if (colType === 'VARCHAR' && !length) {
-        length = 255;
-      }
-
-      // PK
-      const idAttr = findIdFieldAttribute(field);
-      const isPk = !!idAttr || compositePkFields.has(field.name.value);
-
-      // Default value
-      const defaultAttr = findDefaultFieldAttribute(field);
-      let defaultValue: string | undefined;
-      let autoIncrement = false;
-      if (defaultAttr) {
-        const expr = defaultAttr.expression;
-        if (expr.kind === 'functionCall') {
-          const fname = expr.path.value.join('.').toLowerCase();
-          if (fname === 'autoincrement') {
-            autoIncrement = true;
-          } else if (fname === 'now') {
-            defaultValue = 'NOW()';
-          } else if (fname === 'uuid') {
-            colType = 'UUID';
-            length = undefined;
-            defaultValue = 'UUID()';
-          } else if (fname === 'cuid') {
-            defaultValue = 'CUID()';
-          } else if (fname === 'dbgenerated') {
-            // Extract the argument if present
-            if (expr.args && expr.args.length > 0) {
-              const arg = expr.args[0];
-              const argExpr = arg.kind === 'namedArgument' ? arg.expression : arg;
-              defaultValue = expressionToString(argExpr);
-            }
-          } else {
-            defaultValue = `${fname.toUpperCase()}()`;
-          }
-        } else if (expr.kind === 'literal' && typeof expr.value === 'string') {
-          // the model keeps defaults as SQL: a string is a string literal
-          defaultValue = `'${expr.value.replace(/'/g, "''")}'`;
-        } else if (expr.kind === 'path' && enumValueOf.has(typeName)) {
-          const ident = expr.value.join('.');
-          defaultValue = `'${(enumValueOf.get(typeName)!.get(ident) ?? ident).replace(/'/g, "''")}'`;
-        } else {
-          const val = expressionToString(expr);
-          if (val !== '') defaultValue = val;
-        }
-      }
-
-      // @updatedAt → default NOW() if no explicit default
-      if (hasUpdatedAt(field) && !defaultValue) {
-        defaultValue = 'NOW()';
-      }
-
-      // Unique
-      const uniqueAttr = findUniqueFieldAttribute(field);
-      const isUnique = !!uniqueAttr;
-
-      // Comment from doc comment (///)
-      const comment = getDocComment(model.members, i) || (field.comment?.kind === 'docComment' ? field.comment.text.replace(/^\s*/, '') : undefined);
-
-      columns.push({
-        id: colId,
-        name: colName,
-        type: colType,
-        length,
-        scale,
-        nullable: isOptional,
-        primaryKey: isPk,
-        unique: isUnique,
-        autoIncrement,
-        ...(unsigned ? { unsigned } : {}),
-        defaultValue,
-        ...(hasUpdatedAt(field) ? { onUpdate: 'CURRENT_TIMESTAMP' } : {}),
-        enumValues,
-        comment,
+function collectEnums(declarations: Declarations): PrismaEnums {
+  const values = new Map<string, string[]>();
+  const valueOf = new Map<string, Map<string, string>>();
+  for (const decl of declarations) {
+    if (decl.kind !== 'enum') continue;
+    const enumDecl = decl as EnumDeclaration;
+    const byIdent = new Map<string, string>();
+    const list = enumDecl.members
+      .filter(m => m.kind === 'enumValue')
+      .map(m => {
+        const ev = m as EnumValue;
+        const value = findMapFieldAttribute(ev)?.name ?? ev.name.value;
+        byIdent.set(ev.name.value, value);
+        return value;
       });
-    }
+    values.set(enumDecl.name.value, list);
+    valueOf.set(enumDecl.name.value, byIdent);
+  }
+  return { values, valueOf };
+}
 
-    // Composite unique keys (@@unique)
-    const compositeUniques = findUniqueBlockAttributes(model);
-    for (const uk of compositeUniques) {
-      const ukColIds = uk.fields
-        .map(f => colMap.get(f.name))
-        .filter((id): id is string => !!id);
-      if (ukColIds.length >= 2) {
-        uniqueKeys.push({
-          id: generateId(),
-          columnIds: ukColIds,
-          name: uk.name || uk.map,
-        });
-      }
-    }
+/** The doc comment (///) block right before a declaration. */
+function docCommentBefore(declarations: Declarations, decl: Declarations[number]): string | undefined {
+  const declIndex = declarations.indexOf(decl);
+  if (declIndex <= 0) return undefined;
+  const prev = declarations[declIndex - 1];
+  if (prev.kind !== 'commentBlock') return undefined;
+  const docComments = (prev as CommentBlock).comments.filter(c => c.kind === 'docComment');
+  return docComments.length > 0 ? docComments.map(c => c.text.replace(/^\s*/, '')).join('\n') : undefined;
+}
 
-    // Indexes (@@index)
-    const compositeIndexes = findIndexBlockAttributes(model);
-    for (const idx of compositeIndexes) {
-      const idxColIds = idx.fields
-        .map(f => colMap.get(f.name))
-        .filter((id): id is string => !!id);
-      if (idxColIds.length > 0) {
-        indexes.push({
-          id: generateId(),
-          columnIds: idxColIds,
-          name: idx.name || idx.map,
-          unique: false,
-        });
-      }
-    }
-
-    // Table comment from doc comment block preceding model
-    let tableComment: string | undefined;
-    const declIndex = schema.declarations.indexOf(decl);
-    if (declIndex > 0) {
-      const prev = schema.declarations[declIndex - 1];
-      if (prev.kind === 'commentBlock') {
-        const docComments = (prev as CommentBlock).comments.filter(c => c.kind === 'docComment');
-        if (docComments.length > 0) {
-          tableComment = docComments.map(c => c.text.replace(/^\s*/, '')).join('\n');
-        }
-      }
-    }
-
-    // No PK warning
-    if (!compositeId && !columns.some(c => c.primaryKey)) {
-      warnings.push(msg.noPkWarning({ model: tableName }));
-    }
-
-    const col = tableIndex % IMPORT_GRID_COLS;
-    const row = Math.floor(tableIndex / IMPORT_GRID_COLS);
-
-    tables.push({
-      id: tableId,
-      name: tableName,
-      columns,
-      foreignKeys: [],
-      uniqueKeys,
-      indexes,
-      position: { x: IMPORT_GRID_OFFSET + col * IMPORT_GRID_GAP_X, y: IMPORT_GRID_OFFSET + row * IMPORT_GRID_GAP_Y },
-      comment: tableComment,
-    });
-    tableIndex++;
+/** A model's table, or undefined for an @@ignore'd one. Relation fields go to state.relations. */
+function modelToTable(model: ModelDeclaration, declarations: Declarations, tableIndex: number, state: ImportState): Table | undefined {
+  const modelName = model.name.value;
+  if (hasBlockIgnore(model)) {
+    state.warnings.push(`Model "${modelName}" has @@ignore, skipped.`);
+    return undefined;
   }
 
-  // Pass 2: Resolve relations → FK
-  for (const rel of relations) {
-    // Skip list relations without fields (implicit M:N or back-relation)
-    if (!rel.fields || !rel.references) {
-      if (rel.isList) {
-        // Back-relation side of 1:N or implicit M:N — silently skip
-        continue;
-      }
-      // Required relation without fields/references — this is an implicit M:N or missing @relation
-      warnings.push(msg.implicitM2m({ detail: `${rel.tableName}.${rel.fieldName} → ${rel.targetModel}` }));
+  const tableName = findMapBlockAttribute(model)?.name ?? modelName;
+  const tableId = generateId();
+  state.modelNameToTableId.set(modelName, tableId);
+  const colMap = new Map<string, string>();
+  state.columnNameToId.set(tableId, colMap);
+
+  const compositeId = findIdBlockAttribute(model);
+  const compositePkFields = compositeId ? new Set(compositeId.fields.map(f => f.name)) : new Set<string>();
+
+  const columns: Column[] = [];
+  for (let i = 0; i < model.members.length; i++) {
+    const member = model.members[i];
+    if (member.kind !== 'field') continue;
+    const field = member as FieldDeclaration;
+    if (hasFieldIgnore(field)) continue;
+
+    const { name: typeName, isList, isOptional } = getBaseTypeName(field.type);
+    if (field.type.kind === 'unsupported' || (field.type.kind === 'optional' && field.type.type.kind === 'unsupported') || (field.type.kind === 'list' && field.type.type.kind === 'unsupported')) {
+      state.warnings.push(`Unsupported type skipped: ${modelName}.${field.name.value}`);
       continue;
     }
 
-    const targetTableId = modelNameToTableId.get(rel.targetModel);
+    // A relation field (its type is another model, or a list of one)
+    if (state.modelNames.has(typeName)) {
+      const relAttr = findRelationFieldAttribute(field);
+      state.relations.push({
+        tableId,
+        tableName,
+        fieldName: field.name.value,
+        targetModel: typeName,
+        fields: relAttr?.fields,
+        references: relAttr?.references,
+        onDelete: relAttr?.onDelete,
+        onUpdate: relAttr?.onUpdate,
+        map: findRelationMap(field),
+        isList,
+      });
+      continue;
+    }
+
+    const colName = findMapFieldAttribute(field)?.name ?? field.name.value;
+    const colId = generateId();
+    colMap.set(field.name.value, colId);
+    colMap.set(colName, colId);
+
+    const type = fieldType(field, typeName, state.enums);
+    const def = fieldDefault(field, typeName, state.enums);
+    if (def.uuid) {
+      type.colType = 'UUID';
+      type.length = undefined;
+    }
+    let defaultValue = def.defaultValue;
+    // @updatedAt → default NOW() if no explicit default
+    if (hasUpdatedAt(field) && !defaultValue) defaultValue = 'NOW()';
+
+    const comment = getDocComment(model.members, i) || (field.comment?.kind === 'docComment' ? field.comment.text.replace(/^\s*/, '') : undefined);
+    columns.push({
+      id: colId,
+      name: colName,
+      type: type.colType,
+      length: type.length,
+      scale: type.scale,
+      nullable: isOptional,
+      primaryKey: !!findIdFieldAttribute(field) || compositePkFields.has(field.name.value),
+      unique: !!findUniqueFieldAttribute(field),
+      autoIncrement: def.autoIncrement,
+      ...(type.unsigned ? { unsigned: type.unsigned } : {}),
+      defaultValue,
+      ...(hasUpdatedAt(field) ? { onUpdate: 'CURRENT_TIMESTAMP' } : {}),
+      enumValues: type.enumValues,
+      comment,
+    });
+  }
+
+  const { uniqueKeys, indexes } = modelKeys(model, colMap);
+  if (!compositeId && !columns.some(c => c.primaryKey)) {
+    state.warnings.push(state.msg.noPkWarning({ model: tableName }));
+  }
+  const col = tableIndex % IMPORT_GRID_COLS;
+  const row = Math.floor(tableIndex / IMPORT_GRID_COLS);
+  return {
+    id: tableId,
+    name: tableName,
+    columns,
+    foreignKeys: [],
+    uniqueKeys,
+    indexes,
+    position: { x: IMPORT_GRID_OFFSET + col * IMPORT_GRID_GAP_X, y: IMPORT_GRID_OFFSET + row * IMPORT_GRID_GAP_Y },
+    comment: docCommentBefore(declarations, model),
+  };
+}
+
+interface FieldType { colType: ColumnType; length?: ColumnLength; scale?: number; unsigned: boolean; enumValues?: string[] }
+
+/** The column type of a scalar or enum field: Prisma's type, then any @db.* native type. */
+function fieldType(field: FieldDeclaration, typeName: string, enums: PrismaEnums): FieldType {
+  const t: FieldType = { colType: 'VARCHAR', unsigned: false };
+  if (enums.values.has(typeName)) {
+    t.colType = 'ENUM';
+    t.enumValues = enums.values.get(typeName);
+  } else if (PRISMA_TYPE_MAP[typeName]) {
+    t.colType = PRISMA_TYPE_MAP[typeName];
+  }
+
+  const dbAttr = findDbAttribute(field);
+  if (dbAttr) {
+    const override = NATIVE_TYPE_MAP[dbAttr.nativeType];
+    if (override) {
+      t.colType = override.type;
+      if (override.unsigned) t.unsigned = true;
+      if (override.length) t.length = override.length;
+      if (override.scale !== undefined) t.scale = override.scale;
+    }
+    // SQL Server (MAX) lengths: @db.NVarChar(Max), @db.VarChar(Max), @db.VarBinary(Max)
+    const maxType = ({ VarChar: 'VARCHAR', NVarChar: 'NVARCHAR', VarBinary: 'VARBINARY' } as const)[dbAttr.nativeType as 'VarChar'];
+    const firstArg = dbAttr.args[0];
+    if (maxType && firstArg && firstArg.kind === 'path' && String(firstArg.value).toLowerCase() === 'max') {
+      t.colType = maxType;
+      t.length = 'MAX';
+    } else if (dbAttr.nativeType === 'NVarChar' && firstArg?.kind === 'literal') {
+      t.colType = 'NVARCHAR';
+      t.length = Number(firstArg.value);
+    }
+    // VarChar(N), Char(N), Decimal(P,S)
+    if ((dbAttr.nativeType === 'VarChar' || dbAttr.nativeType === 'Char') && t.length !== 'MAX') {
+      t.colType = dbAttr.nativeType === 'VarChar' ? 'VARCHAR' : 'CHAR';
+      if (dbAttr.args.length > 0 && dbAttr.args[0].kind === 'literal') t.length = Number(dbAttr.args[0].value);
+    }
+    if (dbAttr.nativeType === 'Decimal') {
+      t.colType = 'DECIMAL';
+      if (dbAttr.args.length >= 1 && dbAttr.args[0].kind === 'literal') t.length = Number(dbAttr.args[0].value);
+      if (dbAttr.args.length >= 2 && dbAttr.args[1].kind === 'literal') t.scale = Number(dbAttr.args[1].value);
+    }
+  }
+
+  if (t.colType === 'VARCHAR' && !t.length) t.length = 255;
+  return t;
+}
+
+/** @default(...) as SQL; uuid() also makes the column a UUID. */
+function fieldDefault(field: FieldDeclaration, typeName: string, enums: PrismaEnums): { defaultValue?: string; autoIncrement: boolean; uuid: boolean } {
+  const out: { defaultValue?: string; autoIncrement: boolean; uuid: boolean } = { autoIncrement: false, uuid: false };
+  const defaultAttr = findDefaultFieldAttribute(field);
+  if (!defaultAttr) return out;
+  const expr = defaultAttr.expression;
+  if (expr.kind === 'functionCall') {
+    const fname = expr.path.value.join('.').toLowerCase();
+    if (fname === 'autoincrement') out.autoIncrement = true;
+    else if (fname === 'now') out.defaultValue = 'NOW()';
+    else if (fname === 'uuid') {
+      out.uuid = true;
+      out.defaultValue = 'UUID()';
+    } else if (fname === 'cuid') out.defaultValue = 'CUID()';
+    else if (fname === 'dbgenerated') {
+      if (expr.args && expr.args.length > 0) {
+        const arg = expr.args[0];
+        out.defaultValue = expressionToString(arg.kind === 'namedArgument' ? arg.expression : arg);
+      }
+    } else out.defaultValue = `${fname.toUpperCase()}()`;
+  } else if (expr.kind === 'literal' && typeof expr.value === 'string') {
+    // the model keeps defaults as SQL: a string is a string literal
+    out.defaultValue = `'${expr.value.replace(/'/g, "''")}'`;
+  } else if (expr.kind === 'path' && enums.valueOf.has(typeName)) {
+    const ident = expr.value.join('.');
+    out.defaultValue = `'${(enums.valueOf.get(typeName)!.get(ident) ?? ident).replace(/'/g, "''")}'`;
+  } else {
+    const val = expressionToString(expr);
+    if (val !== '') out.defaultValue = val;
+  }
+  return out;
+}
+
+/** @@unique (two or more columns) and @@index. */
+function modelKeys(model: ModelDeclaration, colMap: Map<string, string>): { uniqueKeys: UniqueKey[]; indexes: TableIndex[] } {
+  const ids = (fields: { name: string }[]) => fields.map(f => colMap.get(f.name)).filter((id): id is string => !!id);
+  const uniqueKeys: UniqueKey[] = [];
+  for (const uk of findUniqueBlockAttributes(model)) {
+    const columnIds = ids(uk.fields);
+    if (columnIds.length >= 2) uniqueKeys.push({ id: generateId(), columnIds, name: uk.name || uk.map });
+  }
+  const indexes: TableIndex[] = [];
+  for (const idx of findIndexBlockAttributes(model)) {
+    const columnIds = ids(idx.fields);
+    if (columnIds.length > 0) indexes.push({ id: generateId(), columnIds, name: idx.name || idx.map, unique: false });
+  }
+  return { uniqueKeys, indexes };
+}
+
+/** Relation fields with fields/references become FKs; back-relations and implicit M:N are skipped. */
+function resolveRelations(tables: Table[], state: ImportState): void {
+  const { msg, warnings } = state;
+  for (const rel of state.relations) {
+    if (!rel.fields || !rel.references) {
+      // a list without fields is the back-relation of a 1:N (or an implicit M:N): nothing to add
+      if (!rel.isList) warnings.push(msg.implicitM2m({ detail: `${rel.tableName}.${rel.fieldName} → ${rel.targetModel}` }));
+      continue;
+    }
+
+    const targetTableId = state.modelNameToTableId.get(rel.targetModel);
     if (!targetTableId) {
       warnings.push(msg.fkResolveFailed({ detail: `Target model "${rel.targetModel}" not found for ${rel.tableName}.${rel.fieldName}` }));
       continue;
     }
-
-    const sourceColMap = columnNameToId.get(rel.tableId);
-    const targetColMap = columnNameToId.get(targetTableId);
+    const sourceColMap = state.columnNameToId.get(rel.tableId);
+    const targetColMap = state.columnNameToId.get(targetTableId);
     if (!sourceColMap || !targetColMap) continue;
 
     const srcColIds = rel.fields.map(f => sourceColMap.get(f)).filter((id): id is string => !!id);
     const refColIds = rel.references.map(f => targetColMap.get(f)).filter((id): id is string => !!id);
-
     if (srcColIds.length !== rel.fields.length || refColIds.length !== rel.references.length) {
       warnings.push(msg.fkResolveFailed({ detail: `Column resolution failed for ${rel.tableName}.${rel.fieldName}` }));
       continue;
@@ -535,7 +497,6 @@ export function importPrisma(
 
     const table = tables.find(t => t.id === rel.tableId);
     if (!table) continue;
-
     table.foreignKeys.push({
       id: generateId(),
       columnIds: srcColIds,
@@ -546,6 +507,4 @@ export function importPrisma(
       ...(rel.map ? { name: rel.map } : {}),
     });
   }
-
-  return { tables, errors, warnings };
 }
