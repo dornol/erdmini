@@ -29,6 +29,9 @@ pnpm test             # Run all tests once
 pnpm test:watch       # Watch mode
 npx vitest run src/lib/utils/ddl-export.test.ts          # Single test file
 npx vitest run -t "test name pattern"                     # Single test by name
+
+# Real-database verification (Docker: PostgreSQL, MySQL, MariaDB, SQL Server, Oracle XE; local sqlite3 + H2 jar)
+scripts/verify-ddl.sh [--keep] [export|roundtrip|orm|migration]   # default: all; also Actions > "Verify DDL on real databases"
 ```
 
 ## Architecture

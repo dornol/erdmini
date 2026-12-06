@@ -18,7 +18,8 @@
 #            @dbml/core parser and exporter — and the SQL Prisma and Drizzle make
 #            from it (prisma migrate diff, drizzle-kit export) run on the real
 #            database: it must create the tables and FKs the DDL export creates.
-#            The tools are installed with npm into ORM_TOOLS (default: a temp dir).
+#            The tools are installed with npm into ORM_TOOLS (default: a temp dir),
+#            at pinned versions (ORM_TOOL_VERSIONS, ORM_PRISMA7 override them).
 # migration  per scenario (src/lib/utils/migration-real-db.verify.test.ts):
 #            v1 + generated migration must leave the same catalog — columns,
 #            types, defaults, keys, indexes, FKs, CHECKs — as v2 built fresh.
@@ -27,6 +28,7 @@
 # (started here, stopped at the end unless --keep), SQLite through the local
 # sqlite3, H2 through H2_JAR (default: the jar in ~/.m2; skipped when absent).
 # Needs Docker with ~6 GB free memory. Exits non-zero on any failure.
+# In CI: .github/workflows/verify-ddl.yml (Actions > Verify DDL on real databases).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -193,8 +195,10 @@ if [[ " $CHECKS " == *" orm "* ]]; then
   echo "· orm"
   T=${ORM_TOOLS:-$OUT/tools}; O=$OUT/orm
   mkdir -p "$T/p7" "$O/ddl"
-  [ -x "$T/node_modules/.bin/drizzle-kit" ] || (cd "$T" && npm init -y >/dev/null && npm i --silent prisma@6 drizzle-orm drizzle-kit @dbml/core typescript >/dev/null 2>&1)
-  [ -x "$T/p7/node_modules/.bin/prisma" ] || (cd "$T/p7" && npm init -y >/dev/null && npm i --silent prisma@7 >/dev/null 2>&1)
+  # the versions last checked against; ORM_TOOL_VERSIONS / ORM_PRISMA7 to try others
+  TOOLS=${ORM_TOOL_VERSIONS:-prisma@6.19.3 drizzle-orm@0.45.4 drizzle-kit@0.31.11 @dbml/core@13.1.0 typescript@7.0.2}
+  [ -x "$T/node_modules/.bin/drizzle-kit" ] || (cd "$T" && npm init -y >/dev/null && npm i --silent $TOOLS >/dev/null 2>&1) || { echo "!! npm install $TOOLS failed" >&2; exit 1; }
+  [ -x "$T/p7/node_modules/.bin/prisma" ] || (cd "$T/p7" && npm init -y >/dev/null && npm i --silent ${ORM_PRISMA7:-prisma@7.10.1} >/dev/null 2>&1) || { echo "!! npm install prisma 7 failed" >&2; exit 1; }
   ORM_VERIFY_OUT=$O npx vitest run src/lib/utils/orm-tools.verify.test.ts >/dev/null 2>&1 \
     && DDL_VERIFY_OUT=$O/ddl npx vitest run src/lib/utils/ddl-real-db.verify.test.ts >/dev/null 2>&1 || { echo "!! ORM schema generation failed" >&2; exit 1; }
   ln -sfn "$T/node_modules" "$O/node_modules" # tsc and drizzle-kit resolve drizzle-orm from beside the schemas
