@@ -139,3 +139,41 @@ describe('lint identifier-too-long', () => {
     expect(ids(s)).toEqual([`${'주'.repeat(22)}: table ${'주'.repeat(22)} is 66 bytes; PostgreSQL takes at most 63`]);
   });
 });
+
+describe('unnamed FKs in Prisma and Drizzle: the tools name them, unless that name is too long', async () => {
+  const { exportPrisma } = await import('./prisma-export');
+  const twoFks = () => {
+    const s = schema();
+    const child = s.tables[1];
+    child.columns.push({ id: 'c4', name: `${LONG_COL}_two`, type: 'INT', ...f });
+    child.columns[1].name = `${LONG_COL}_one`;
+    child.foreignKeys.push({ id: 'fk2', columnIds: ['c4'], referencedTableId: 'u', referencedColumnIds: ['u1'], onDelete: 'NO ACTION', onUpdate: 'NO ACTION' });
+    return s;
+  };
+
+  it.each([['postgresql', 63], ['mysql', 64]] as const)('Prisma %s: two long FKs get distinct maps that fit', (provider, limit) => {
+    const maps = [...exportPrisma(twoFks(), { provider }).matchAll(/@relation\([^)]*map: "([^"]+)"/g)].map((m) => m[1]);
+    expect(maps).toHaveLength(2);
+    expect(new Set(maps).size).toBe(2);
+    for (const m of maps) expect(bytes(m)).toBeLessThanOrEqual(limit);
+  });
+
+  it('Prisma: a short FK stays without map, and SQLite never gets one', () => {
+    expect(exportPrisma(schema('posts'), { provider: 'postgresql' })).not.toMatch(/@relation\([^)]*map:/);
+    expect(exportPrisma(twoFks(), { provider: 'sqlite' })).not.toMatch(/@relation\([^)]*map:/);
+  });
+
+  it.each([['postgresql', 63], ['mysql', 64]] as const)('Drizzle %s: two long FKs get distinct names that fit', (dialect, limit) => {
+    const out = exportDrizzle(twoFks(), { dialect });
+    const names = [...out.matchAll(/foreignKey\(\{ name: '([^']+)'/g)].map((m) => m[1]);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    for (const n of names) expect(bytes(n)).toBeLessThanOrEqual(limit);
+  });
+
+  it('Drizzle: a short single-column FK stays on .references()', () => {
+    const out = exportDrizzle(schema('posts'), { dialect: 'postgresql' });
+    expect(out).toContain('.references(');
+    expect(out).not.toContain('foreignKey({');
+  });
+});

@@ -14,7 +14,7 @@
 import type { Column, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
 import { UNSIGNED_TYPES } from '$lib/types/erd';
 import { isMaxLength, withoutMaxLength } from './column-length';
-import { defaultConstraintName, writtenColumn } from './ddl-export';
+import { defaultConstraintName, IDENTIFIER_LIMIT, writtenColumn } from './ddl-export';
 import { defaultValueSql } from './ddl-export-expr';
 
 export type DrizzleDialect = 'postgresql' | 'mysql' | 'sqlite';
@@ -320,6 +320,17 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
   }
   const ref = (t: Table, colId: string) => `${varOf.get(t.id)}.${keyOf.get(colId)}`;
   const tableById = new Map(tables.map((t) => [t.id, t]));
+  // the FK name to write: the model's, or, when Drizzle's own <table>_<columns>_<parent>_<columns>_fk
+  // would pass the database's limit, the shortened name the DDL export gives
+  const fkName = (t: Table, fk: ForeignKey): string | undefined => {
+    if (fk.name) return fk.name;
+    if (dialect === 'sqlite') return undefined;
+    const parent = tableById.get(fk.referencedTableId);
+    const colName = (tb: Table | undefined, id: string) => tb?.columns.find((c) => c.id === id)?.name ?? '';
+    const cols = fk.columnIds.map((id) => colName(t, id));
+    const drizzleDefault = `${t.name}_${cols.join('_')}_${parent?.name ?? ''}_${fk.referencedColumnIds.map((id) => colName(parent, id)).join('_')}_fk`;
+    return new TextEncoder().encode(drizzleDefault).length > IDENTIFIER_LIMIT[dialect] ? defaultConstraintName('fk', t.name, cols, dialect) : undefined;
+  };
   const validFk = (t: Table, fk: ForeignKey) => {
     const parent = tableById.get(fk.referencedTableId);
     return !!parent && fk.columnIds.length > 0 && fk.columnIds.length === fk.referencedColumnIds.length
@@ -337,7 +348,7 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
 
     const pkCols = table.columns.filter((c) => c.primaryKey);
     const singleFks = new Map<string, ForeignKey>();
-    for (const fk of table.foreignKeys ?? []) if (validFk(table, fk) && fk.columnIds.length === 1 && !fk.name && !singleFks.has(fk.columnIds[0])) singleFks.set(fk.columnIds[0], fk);
+    for (const fk of table.foreignKeys ?? []) if (validFk(table, fk) && fk.columnIds.length === 1 && !fkName(table, fk) && !singleFks.has(fk.columnIds[0])) singleFks.set(fk.columnIds[0], fk);
 
     for (const modelCol of table.columns) {
       // the column as the DDL export writes it: keys on TEXT become VARCHAR(255) in MySQL,
@@ -402,10 +413,11 @@ export function exportDrizzle(schema: ERDSchema, options?: Partial<DrizzleExport
     }
     for (const fk of table.foreignKeys ?? []) {
       // .references() takes no name: named and composite FKs are written here
-      if (!validFk(table, fk) || (fk.columnIds.length < 2 && !fk.name)) continue;
+      if (!validFk(table, fk) || (fk.columnIds.length < 2 && !fkName(table, fk))) continue;
+      const name = fkName(table, fk);
       const parent = tableById.get(fk.referencedTableId)!;
       core.add('foreignKey');
-      let call = `foreignKey({ ${fk.name ? `name: ${str(fk.name)}, ` : ''}columns: [${fk.columnIds.map(tcol).join(', ')}], foreignColumns: [${fk.referencedColumnIds.map((id) => (parent.id === table.id ? tcol(id) : ref(parent, id))).join(', ')}] })`;
+      let call = `foreignKey({ ${name ? `name: ${str(name)}, ` : ''}columns: [${fk.columnIds.map(tcol).join(', ')}], foreignColumns: [${fk.referencedColumnIds.map((id) => (parent.id === table.id ? tcol(id) : ref(parent, id))).join(', ')}] })`;
       if (fk.onDelete !== 'NO ACTION') call += `.onDelete(${str(actionSql(fk.onDelete))})`;
       if (fk.onUpdate !== 'NO ACTION') call += `.onUpdate(${str(actionSql(fk.onUpdate))})`;
       extras.push(call);

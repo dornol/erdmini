@@ -1,5 +1,5 @@
 import type { Column, Dialect, ERDSchema, ForeignKey, Table } from '$lib/types/erd';
-import { writtenColumn, writtenReferentialActions } from './ddl-export';
+import { defaultConstraintName, IDENTIFIER_LIMIT, writtenColumn, writtenReferentialActions } from './ddl-export';
 import { defaultValueSql } from './ddl-export-expr';
 
 /** The Prisma datasource providers a schema can be written for. */
@@ -42,6 +42,21 @@ const prec = (col: Column) => (len(col) !== undefined ? `(${Math.min(len(col)!, 
 
 /** The DDL dialect whose export the provider's schema matches. */
 const DIALECT: Record<PrismaProvider, Dialect> = { postgresql: 'postgresql', mysql: 'mysql', sqlserver: 'mssql', sqlite: 'sqlite' };
+
+/**
+ * The FK name to write as map: the model's, or, when Prisma's own <table>_<columns>_fkey
+ * would pass the database's limit (Prisma cuts it, and two cut names collide), the
+ * shortened name the DDL export gives.
+ */
+function fkMapFor(provider: PrismaProvider) {
+  const dialect = DIALECT[provider];
+  return (table: Table, fk: ForeignKey, srcCols: Column[]): string | undefined => {
+    if (fk.name) return fk.name;
+    const cols = srcCols.map((c) => c.name);
+    const prismaDefault = `${table.name}_${cols.join('_')}_fkey`;
+    return new TextEncoder().encode(prismaDefault).length > IDENTIFIER_LIMIT[dialect] ? defaultConstraintName('fk', table.name, cols, dialect) : undefined;
+  };
+}
 
 function mapColumnType(col: Column, p: PrismaProvider): PrismaTypeInfo {
   const pg = p === 'postgresql', my = p === 'mysql', ms = p === 'sqlserver';
@@ -199,6 +214,7 @@ const DEFAULT_SCHEMA: Partial<Record<PrismaProvider, string>> = { postgresql: 'p
 export function exportPrisma(schema: ERDSchema, options?: Partial<PrismaExportOptions>): string {
   const opts: PrismaExportOptions = { ...DEFAULT_OPTIONS, ...options };
   const provider = opts.provider;
+  const fkMap = fkMapFor(provider);
   const sections: string[] = [];
   const tables = schema.tables;
 
@@ -394,7 +410,7 @@ export function exportPrisma(schema: ERDSchema, options?: Partial<PrismaExportOp
         `fields: [${r.srcCols.map((c) => field(r.src, c.id)).join(', ')}]`,
         `references: [${r.refCols.map((c) => field(r.ref, c.id)).join(', ')}]`,
         // SQLite has no named foreign keys in Prisma
-        ...(r.fk.name && provider !== 'sqlite' ? [`map: ${str(r.fk.name)}`] : []),
+        ...(provider !== 'sqlite' && fkMap(r.src, r.fk, r.srcCols) ? [`map: ${str(fkMap(r.src, r.fk, r.srcCols)!)}`] : []),
       ];
       const actions = writtenReferentialActions(r.fk, tables, DIALECT[provider]);
       // SQL Server: a self relation cannot cascade
