@@ -121,5 +121,11 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/lib/**/*.{ts,svelte}'],
+      exclude: ['src/lib/paraglide/**', '**/*.test.ts', '**/*.fixtures.ts', 'src/lib/utils/ddl-verify-sources.ts'],
+      reporter: ['text-summary', 'json-summary', 'html'],
+    },
   },
 });
