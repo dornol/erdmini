@@ -1020,11 +1020,11 @@ describe('duplicateTable', () => {
     expect(copy.columns[1].name).toBe('email');
   });
 
-  it('offsets position by +40,+40', () => {
+  it('offsets position by +30,+30, as on the canvas', () => {
     const s = emptySchema();
     s.tables = [makeTable('t1', { position: { x: 100, y: 200 } })];
     const result = duplicateTable(s, 't1');
-    expect(result!.schema.tables[1].position).toEqual({ x: 140, y: 240 });
+    expect(result!.schema.tables[1].position).toEqual({ x: 130, y: 230 });
   });
 
   it('does not copy FKs, uniqueKeys, or indexes', () => {
@@ -1053,9 +1053,16 @@ describe('duplicateTable', () => {
 describe('attachMemo', () => {
   it('attaches memo to table', () => {
     const s = emptySchema();
+    s.tables = [makeTable('t1')];
     s.memos = [{ id: 'm1', content: 'Note', position: { x: 0, y: 0 }, width: 200, height: 150 }];
     const result = attachMemo(s, 'm1', 't1');
     expect(result.memos[0].attachedTableId).toBe('t1');
+  });
+
+  it('does not attach to a table that does not exist', () => {
+    const s = emptySchema();
+    s.memos = [{ id: 'm1', content: 'Note', position: { x: 0, y: 0 }, width: 200, height: 150 }];
+    expect(attachMemo(s, 'm1', 'missing').memos[0].attachedTableId).toBeUndefined();
   });
 });
 

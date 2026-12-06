@@ -32,7 +32,12 @@ export function updateDbObjectOp(
   if (updates.name !== undefined) obj.name = updates.name;
   if (updates.sql !== undefined) obj.sql = updates.sql;
   if (updates.comment !== undefined) obj.comment = updates.comment;
-  if (updates.category !== undefined) obj.category = updates.category;
+  if (updates.category !== undefined) {
+    obj.category = updates.category;
+    // a category not listed yet would hide the object in the sidebar
+    if (!schema.dbObjectCategories) schema.dbObjectCategories = [];
+    if (!schema.dbObjectCategories.includes(updates.category)) schema.dbObjectCategories.push(updates.category);
+  }
   if (updates.schema !== undefined) obj.schema = updates.schema;
   if (updates.includeInDdl !== undefined) obj.includeInDdl = updates.includeInDdl;
 

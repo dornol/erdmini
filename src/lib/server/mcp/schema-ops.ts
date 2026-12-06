@@ -2,9 +2,33 @@ import type { Column, ColumnDomain, ColumnLength, ColumnType, DbObject, ERDSchem
 import { DOMAIN_FIELDS } from '$lib/types/erd';
 import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
 import { generateId } from '$lib/utils/common';
+import { deleteTableOp, deleteTablesOp, duplicateTableOp } from '$lib/store/ops/table-ops';
+import { deleteColumnOp, moveColumnToIndexOp, updateColumnOp } from '$lib/store/ops/column-ops';
+import { addForeignKeyOp, addIndexOp, addUniqueKeyOp, deleteForeignKeyOp, deleteIndexOp, deleteUniqueKeyOp, updateFkLabelOp, updateFkNameOp, updateForeignKeyOp } from '$lib/store/ops/fk-ops';
+import { attachMemoOp, deleteMemoOp, detachMemoOp, updateMemoOp } from '$lib/store/ops/memo-ops';
+import { addDomainOp, deleteDomainOp, updateDomainOp } from '$lib/store/ops/domain-ops';
+import { addSchemaOp, deleteSchemaOp, renameSchemaOp } from '$lib/store/ops/schema-ns-ops';
+import { addDbObjectCategoryOp, addDbObjectOp, deleteDbObjectCategoryOp, deleteDbObjectOp, renameDbObjectCategoryOp, updateDbObjectOp } from '$lib/store/ops/db-object-ops';
 import { computeLayout, recommendLayout, type BaseLayoutType, type LayoutOptions, type LayoutType } from '$lib/utils/auto-layout';
 import { scopedLayoutOptions } from '$lib/utils/layout-scope';
 import { filterBySchema } from '$lib/utils/canvas-grid';
+
+/**
+ * A store op (src/lib/store/ops) applied to a copy of the schema. The canvas, collaboration
+ * and MCP share one implementation of each mutation; MCP hands back a new schema.
+ */
+function onCopy<R>(schema: ERDSchema, op: (draft: ERDSchema) => R): [ERDSchema, R] {
+  const draft = structuredClone(schema);
+  // schemas stored before these fields existed
+  draft.memos ??= [];
+  draft.domains ??= [];
+  for (const t of draft.tables) {
+    t.uniqueKeys ??= [];
+    t.indexes ??= [];
+  }
+  const result = op(draft);
+  return [draft, result];
+}
 
 function now(): string {
   return new Date().toISOString();
@@ -104,7 +128,7 @@ export function updateTable(
 }
 
 export function deleteTable(schema: ERDSchema, tableId: string): ERDSchema {
-  return deleteTables(schema, [tableId]);
+  return onCopy(schema, (d) => deleteTableOp(d, tableId))[0];
 }
 
 export function addColumn(
@@ -172,48 +196,13 @@ export function updateColumn(
   columnId: string,
   patch: Partial<Omit<Column, 'id'>>,
 ): ERDSchema {
+  // '' clears domainId / onUpdate (MCP input)
   const fields = { ...patch, ...(patch.domainId === '' ? { domainId: undefined } : {}), ...(patch.onUpdate === '' ? { onUpdate: undefined } : {}) };
-  // PK implies NOT NULL without mutating the caller's patch.
-  if (fields.primaryKey) fields.nullable = false;
-
-  return {
-    ...schema,
-    tables: schema.tables.map(t => {
-      if (t.id !== tableId) return t;
-      return {
-        ...t,
-        columns: t.columns.map(c =>
-          c.id === columnId ? { ...c, ...fields } : c
-        ),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => updateColumnOp(d, tableId, columnId, fields))[0];
 }
 
 export function deleteColumn(schema: ERDSchema, tableId: string, columnId: string): ERDSchema {
-  return {
-    ...schema,
-    tables: schema.tables.map(t => {
-      if (t.id === tableId) {
-        return {
-          ...t,
-          columns: t.columns.filter(c => c.id !== columnId),
-          foreignKeys: t.foreignKeys.filter(fk => !fk.columnIds.includes(columnId)),
-          uniqueKeys: (t.uniqueKeys || []).filter(uk => !uk.columnIds.includes(columnId)),
-          indexes: (t.indexes || []).filter(idx => !idx.columnIds.includes(columnId)),
-        };
-      }
-      // Remove FKs in other tables that reference this column
-      return {
-        ...t,
-        foreignKeys: t.foreignKeys.filter(
-          fk => !(fk.referencedTableId === tableId && fk.referencedColumnIds.includes(columnId))
-        ),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => deleteColumnOp(d, tableId, columnId))[0];
 }
 
 export function addForeignKey(
@@ -228,33 +217,13 @@ export function addForeignKey(
     name?: string;
   },
 ): { schema: ERDSchema; fkId: string } | null {
-  const table = schema.tables.find(t => t.id === tableId);
-  if (!table) return null;
-
-  const refTable = schema.tables.find(t => t.id === fk.referencedTableId);
-  if (!refTable) return null;
-
-  const fkId = generateId();
-  const newFk: ForeignKey = {
-    id: fkId,
-    columnIds: fk.columnIds,
-    referencedTableId: fk.referencedTableId,
-    referencedColumnIds: fk.referencedColumnIds,
-    onDelete: fk.onDelete || 'RESTRICT',
-    onUpdate: fk.onUpdate || 'RESTRICT',
-    ...(fk.name?.trim() ? { name: fk.name.trim() } : {}),
-  };
-
-  return {
-    schema: {
-      ...schema,
-      tables: schema.tables.map(t =>
-        t.id === tableId ? { ...t, foreignKeys: [...t.foreignKeys, newFk] } : t
-      ),
-      updatedAt: now(),
-    },
-    fkId,
-  };
+  if (!schema.tables.some(t => t.id === tableId) || !schema.tables.some(t => t.id === fk.referencedTableId)) return null;
+  const [next, added] = onCopy(schema, (d) => {
+    const created = addForeignKeyOp(d, tableId, fk.columnIds, fk.referencedTableId, fk.referencedColumnIds, fk.onDelete || 'RESTRICT', fk.onUpdate || 'RESTRICT');
+    if (created && fk.name?.trim()) updateFkNameOp(d, tableId, created.id, fk.name);
+    return created;
+  });
+  return added ? { schema: next, fkId: added.id } : null;
 }
 
 export function deleteForeignKey(
@@ -262,17 +231,7 @@ export function deleteForeignKey(
   tableId: string,
   fkId: string,
 ): ERDSchema {
-  return {
-    ...schema,
-    tables: schema.tables.map(t => {
-      if (t.id !== tableId) return t;
-      return {
-        ...t,
-        foreignKeys: t.foreignKeys.filter(fk => fk.id !== fkId),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => deleteForeignKeyOp(d, tableId, fkId))[0];
 }
 
 // ---- Memo operations ----
@@ -305,34 +264,24 @@ export function updateMemo(
   memoId: string,
   patch: { content?: string; color?: string; x?: number; y?: number; width?: number; height?: number; locked?: boolean },
 ): ERDSchema {
-  const memos = schema.memos ?? [];
-  return {
-    ...schema,
-    memos: memos.map(m => {
-      if (m.id !== memoId) return m;
-      return {
-        ...m,
-        ...(patch.content !== undefined && { content: patch.content }),
-        ...(patch.color !== undefined && { color: patch.color || undefined }),
-        ...(patch.x !== undefined || patch.y !== undefined
-          ? { position: { x: patch.x ?? m.position.x, y: patch.y ?? m.position.y } }
-          : {}),
-        ...(patch.width !== undefined && { width: patch.width }),
-        ...(patch.height !== undefined && { height: patch.height }),
-        ...(patch.locked !== undefined && { locked: patch.locked || undefined }),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => {
+    const memo = d.memos.find(m => m.id === memoId);
+    if (!memo) return;
+    updateMemoOp(d, memoId, {
+      ...(patch.content !== undefined && { content: patch.content }),
+      ...(patch.color !== undefined && { color: patch.color || undefined }),
+      ...(patch.x !== undefined || patch.y !== undefined
+        ? { position: { x: patch.x ?? memo.position.x, y: patch.y ?? memo.position.y } }
+        : {}),
+      ...(patch.width !== undefined && { width: patch.width }),
+      ...(patch.height !== undefined && { height: patch.height }),
+      ...(patch.locked !== undefined && { locked: patch.locked || undefined }),
+    });
+  })[0];
 }
 
 export function deleteMemo(schema: ERDSchema, memoId: string): ERDSchema {
-  const memos = schema.memos ?? [];
-  return {
-    ...schema,
-    memos: memos.filter(m => m.id !== memoId),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => deleteMemoOp(d, memoId))[0];
 }
 
 // ---- Domain operations ----
@@ -341,16 +290,8 @@ export function addDomain(
   schema: ERDSchema,
   options: Omit<ColumnDomain, 'id'>,
 ): { schema: ERDSchema; domainId: string } {
-  const id = generateId();
-  const domain: ColumnDomain = { id, ...options };
-  return {
-    schema: {
-      ...schema,
-      domains: [...(schema.domains ?? []), domain],
-      updatedAt: now(),
-    },
-    domainId: id,
-  };
+  const [next, domain] = onCopy(schema, (d) => addDomainOp(d, options));
+  return { schema: next, domainId: domain.id };
 }
 
 export function updateDomain(
@@ -358,26 +299,11 @@ export function updateDomain(
   domainId: string,
   patch: Partial<Omit<ColumnDomain, 'id'>>,
 ): ERDSchema {
-  return propagateWithHierarchy(schema, domainId, patch);
+  return onCopy(schema, (d) => updateDomainOp(d, domainId, patch))[0];
 }
 
 export function deleteDomain(schema: ERDSchema, domainId: string): ERDSchema {
-  const deleted = (schema.domains ?? []).find(d => d.id === domainId);
-  const parentIdOfDeleted = deleted?.parentId;
-
-  // Re-parent children and remove the domain
-  const domains = (schema.domains ?? [])
-    .filter(d => d.id !== domainId)
-    .map(d => d.parentId === domainId ? { ...d, parentId: parentIdOfDeleted } : d);
-
-  const tables = schema.tables.map(t => ({
-    ...t,
-    columns: t.columns.map(c =>
-      c.domainId === domainId ? { ...c, domainId: undefined } : c
-    ),
-  }));
-
-  return { ...schema, domains, tables, updatedAt: now() };
+  return onCopy(schema, (d) => deleteDomainOp(d, domainId))[0];
 }
 
 export interface DomainSuggestion {
@@ -448,30 +374,15 @@ export function updateForeignKey(
     name?: string;
   },
 ): ERDSchema | null {
-  const table = schema.tables.find(t => t.id === tableId);
-  if (!table) return null;
-  const fk = table.foreignKeys.find(f => f.id === fkId);
+  const fk = schema.tables.find(t => t.id === tableId)?.foreignKeys.find(f => f.id === fkId);
   if (!fk) return null;
-
   if (patch.referencedTableId && !schema.tables.find(t => t.id === patch.referencedTableId)) return null;
-
-  return {
-    ...schema,
-    tables: schema.tables.map(t => {
-      if (t.id !== tableId) return t;
-      return {
-        ...t,
-        foreignKeys: t.foreignKeys.map(f => {
-          if (f.id !== fkId) return f;
-          const next: ForeignKey = { ...f, ...patch };
-          if (patch.name !== undefined && !patch.name.trim()) delete next.name;
-          else if (next.name) next.name = next.name.trim();
-          return next;
-        }),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => {
+    const m = { ...fk, ...patch };
+    updateForeignKeyOp(d, tableId, fkId, m.columnIds, m.referencedTableId, m.referencedColumnIds, m.onDelete, m.onUpdate);
+    if (patch.label !== undefined) updateFkLabelOp(d, tableId, fkId, patch.label);
+    if (patch.name !== undefined) updateFkNameOp(d, tableId, fkId, patch.name);
+  })[0];
 }
 
 // ---- Unique Key operations ----
@@ -482,22 +393,8 @@ export function addUniqueKey(
   columnIds: string[],
   name?: string,
 ): { schema: ERDSchema; ukId: string } | null {
-  const table = schema.tables.find(t => t.id === tableId);
-  if (!table) return null;
-
-  const ukId = generateId();
-  const uk: UniqueKey = { id: ukId, columnIds, ...(name ? { name } : {}) };
-
-  return {
-    schema: {
-      ...schema,
-      tables: schema.tables.map(t =>
-        t.id === tableId ? { ...t, uniqueKeys: [...(t.uniqueKeys || []), uk] } : t
-      ),
-      updatedAt: now(),
-    },
-    ukId,
-  };
+  const [next, uk] = onCopy(schema, (d) => addUniqueKeyOp(d, tableId, columnIds, name));
+  return uk ? { schema: next, ukId: uk.id } : null;
 }
 
 export function deleteUniqueKey(
@@ -505,17 +402,7 @@ export function deleteUniqueKey(
   tableId: string,
   ukId: string,
 ): ERDSchema {
-  return {
-    ...schema,
-    tables: schema.tables.map(t => {
-      if (t.id !== tableId) return t;
-      return {
-        ...t,
-        uniqueKeys: (t.uniqueKeys || []).filter(uk => uk.id !== ukId),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => deleteUniqueKeyOp(d, tableId, ukId))[0];
 }
 
 // ---- Index operations ----
@@ -527,22 +414,8 @@ export function addIndex(
   unique: boolean,
   name?: string,
 ): { schema: ERDSchema; indexId: string } | null {
-  const table = schema.tables.find(t => t.id === tableId);
-  if (!table) return null;
-
-  const indexId = generateId();
-  const idx: TableIndex = { id: indexId, columnIds, unique, ...(name ? { name } : {}) };
-
-  return {
-    schema: {
-      ...schema,
-      tables: schema.tables.map(t =>
-        t.id === tableId ? { ...t, indexes: [...(t.indexes || []), idx] } : t
-      ),
-      updatedAt: now(),
-    },
-    indexId,
-  };
+  const [next, idx] = onCopy(schema, (d) => addIndexOp(d, tableId, columnIds, unique, name));
+  return idx ? { schema: next, indexId: idx.id } : null;
 }
 
 export function deleteIndex(
@@ -550,17 +423,7 @@ export function deleteIndex(
   tableId: string,
   indexId: string,
 ): ERDSchema {
-  return {
-    ...schema,
-    tables: schema.tables.map(t => {
-      if (t.id !== tableId) return t;
-      return {
-        ...t,
-        indexes: (t.indexes || []).filter(idx => idx.id !== indexId),
-      };
-    }),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => deleteIndexOp(d, tableId, indexId))[0];
 }
 
 // ---- Column reorder ----
@@ -572,26 +435,9 @@ export function moveColumn(
   toIndex: number,
 ): ERDSchema | null {
   const table = schema.tables.find(t => t.id === tableId);
-  if (!table) return null;
-
-  const fromIndex = table.columns.findIndex(c => c.id === columnId);
-  if (fromIndex === -1) return null;
+  if (!table || !table.columns.some(c => c.id === columnId)) return null;
   if (toIndex < 0 || toIndex >= table.columns.length) return null;
-  if (fromIndex === toIndex) {
-    return { ...schema, updatedAt: now() };
-  }
-
-  const cols = [...table.columns];
-  const [moved] = cols.splice(fromIndex, 1);
-  cols.splice(toIndex, 0, moved);
-
-  return {
-    ...schema,
-    tables: schema.tables.map(t =>
-      t.id === tableId ? { ...t, columns: cols } : t
-    ),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => moveColumnToIndexOp(d, tableId, columnId, toIndex))[0];
 }
 
 // ---- Table duplicate ----
@@ -600,27 +446,8 @@ export function duplicateTable(
   schema: ERDSchema,
   tableId: string,
 ): { schema: ERDSchema; newTableId: string } | null {
-  const table = schema.tables.find(t => t.id === tableId);
-  if (!table) return null;
-
-  const newTableId = generateId();
-  const newColumns = table.columns.map(c => ({ ...c, id: generateId() }));
-
-  const newTable: Table = {
-    ...table,
-    id: newTableId,
-    name: `${table.name}_copy`,
-    columns: newColumns,
-    foreignKeys: [],
-    uniqueKeys: [],
-    indexes: [],
-    position: { x: table.position.x + 40, y: table.position.y + 40 },
-  };
-
-  return {
-    schema: { ...schema, tables: [...schema.tables, newTable], updatedAt: now() },
-    newTableId,
-  };
+  const [next, table] = onCopy(schema, (d) => duplicateTableOp(d, tableId));
+  return table ? { schema: next, newTableId: table.id } : null;
 }
 
 // ---- Memo attach/detach ----
@@ -630,28 +457,14 @@ export function attachMemo(
   memoId: string,
   tableId: string,
 ): ERDSchema {
-  const memos = schema.memos ?? [];
-  return {
-    ...schema,
-    memos: memos.map(m =>
-      m.id === memoId ? { ...m, attachedTableId: tableId } : m
-    ),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => attachMemoOp(d, memoId, tableId))[0];
 }
 
 export function detachMemo(
   schema: ERDSchema,
   memoId: string,
 ): ERDSchema {
-  const memos = schema.memos ?? [];
-  return {
-    ...schema,
-    memos: memos.map(m =>
-      m.id === memoId ? { ...m, attachedTableId: undefined } : m
-    ),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => { detachMemoOp(d, memoId); })[0];
 }
 
 // ---- Rename group ----
@@ -796,22 +609,7 @@ export function bulkAssignDomainByList(
 // ---- Delete multiple tables ----
 
 export function deleteTables(schema: ERDSchema, tableIds: string[]): ERDSchema {
-  const idSet = new Set(tableIds);
-  return {
-    ...schema,
-    tables: schema.tables
-      .filter(t => !idSet.has(t.id))
-      .map(t => ({
-        ...t,
-        foreignKeys: t.foreignKeys.filter(fk => !idSet.has(fk.referencedTableId)),
-      })),
-    memos: (schema.memos ?? []).map(m =>
-      m.attachedTableId && idSet.has(m.attachedTableId)
-        ? { ...m, attachedTableId: undefined }
-        : m
-    ),
-    updatedAt: now(),
-  };
+  return onCopy(schema, (d) => deleteTablesOp(d, tableIds))[0];
 }
 
 // ---- Schema namespace CRUD ----
@@ -820,25 +618,15 @@ export function addSchemaNamespace(
   schema: ERDSchema,
   name: string,
 ): ERDSchema | null {
-  const schemas = schema.schemas ?? [];
-  if (schemas.includes(name)) return null;
-  return { ...schema, schemas: [...schemas, name], updatedAt: now() };
+  const [next, added] = onCopy(schema, (d) => addSchemaOp(d, name));
+  return added ? next : null;
 }
 
 export function deleteSchemaNamespace(
   schema: ERDSchema,
   name: string,
 ): ERDSchema {
-  const schemas = (schema.schemas ?? []).filter(s => s !== name);
-  const tables = schema.tables.map(t =>
-    t.schema === name ? { ...t, schema: undefined } : t
-  );
-  const memos = (schema.memos ?? []).map(m =>
-    m.schema === name ? { ...m, schema: undefined } : m
-  );
-  return { ...schema, schemas, tables, memos,
-    ...(schema.dbObjects ? { dbObjects: schema.dbObjects.map(o => o.schema === name ? { ...o, schema: undefined } : o) } : {}),
-    updatedAt: now() };
+  return onCopy(schema, (d) => deleteSchemaOp(d, name))[0];
 }
 
 // ---- Rename schema namespace ----
@@ -850,23 +638,8 @@ export function renameSchema(
 ): ERDSchema | null {
   if (!newName) return null;
   if (oldName === newName) return { ...schema, updatedAt: now() };
-
-  const schemas = schema.schemas ?? [];
-  if (schemas.includes(newName)) return null;
-
-  const tables = schema.tables.map(t =>
-    t.schema === oldName ? { ...t, schema: newName } : t
-  );
-
-  const memos = (schema.memos ?? []).map(m =>
-    m.schema === oldName ? { ...m, schema: newName } : m
-  );
-
-  const newSchemas = schemas.map(s => s === oldName ? newName : s);
-
-  return { ...schema, tables, memos, schemas: newSchemas,
-    ...(schema.dbObjects ? { dbObjects: schema.dbObjects.map(o => o.schema === oldName ? { ...o, schema: newName } : o) } : {}),
-    updatedAt: now() };
+  const [next, renamed] = onCopy(schema, (d) => renameSchemaOp(d, oldName, newName));
+  return renamed ? next : null;
 }
 
 // ── DB Object operations ──
@@ -876,24 +649,17 @@ export function addDbObject(
   category: string,
   options?: { name?: string; sql?: string; comment?: string; schema?: string; includeInDdl?: boolean },
 ): { schema: ERDSchema; objectId: string } {
-  const id = generateId();
-  const dbObjects = [...(schema.dbObjects ?? [])];
-  const categories = [...(schema.dbObjectCategories ?? [])];
-
-  if (!categories.includes(category)) categories.push(category);
-
-  const obj: DbObject = {
-    id,
-    category,
-    name: options?.name ?? `new_${category.toLowerCase()}`,
-    sql: options?.sql ?? '',
-    ...(options?.comment ? { comment: options.comment } : {}),
-    ...(options?.schema ? { schema: options.schema } : {}),
-    ...(options?.includeInDdl ? { includeInDdl: options.includeInDdl } : {}),
-  };
-  dbObjects.push(obj);
-
-  return { schema: { ...schema, dbObjects, dbObjectCategories: categories, updatedAt: now() }, objectId: id };
+  const [next, obj] = onCopy(schema, (d) => {
+    const created = addDbObjectOp(d, category, options?.name);
+    updateDbObjectOp(d, created.id, {
+      ...(options?.sql !== undefined && { sql: options.sql }),
+      ...(options?.comment && { comment: options.comment }),
+      ...(options?.schema && { schema: options.schema }),
+      ...(options?.includeInDdl && { includeInDdl: options.includeInDdl }),
+    });
+    return created;
+  });
+  return { schema: next, objectId: obj.id };
 }
 
 export function updateDbObject(
@@ -901,40 +667,25 @@ export function updateDbObject(
   objectId: string,
   patch: Partial<Pick<DbObject, 'name' | 'sql' | 'comment' | 'category' | 'schema' | 'includeInDdl'>>,
 ): ERDSchema {
-  const dbObjects = (schema.dbObjects ?? []).map(o =>
-    o.id === objectId ? { ...o, ...patch } : o,
-  );
-  const categories = schema.dbObjectCategories ?? [];
-  const categoryAdded = patch.category && dbObjects.some(o => o.id === objectId) && !categories.includes(patch.category);
-  return { ...schema, dbObjects,
-    ...(categoryAdded ? { dbObjectCategories: [...categories, patch.category!] } : {}),
-    updatedAt: now() };
+  return onCopy(schema, (d) => updateDbObjectOp(d, objectId, patch))[0];
 }
 
 export function deleteDbObject(schema: ERDSchema, objectId: string): ERDSchema {
-  const dbObjects = (schema.dbObjects ?? []).filter(o => o.id !== objectId);
-  return { ...schema, dbObjects, updatedAt: now() };
+  return onCopy(schema, (d) => deleteDbObjectOp(d, objectId))[0];
 }
 
 export function addDbObjectCategory(schema: ERDSchema, category: string): ERDSchema {
-  const categories = [...(schema.dbObjectCategories ?? [])];
-  if (categories.includes(category)) return schema;
-  categories.push(category);
-  return { ...schema, dbObjectCategories: categories, updatedAt: now() };
+  return onCopy(schema, (d) => addDbObjectCategoryOp(d, category))[0];
 }
 
 export function deleteDbObjectCategory(schema: ERDSchema, category: string): ERDSchema {
-  const categories = (schema.dbObjectCategories ?? []).filter(c => c !== category);
-  const dbObjects = (schema.dbObjects ?? []).filter(o => o.category !== category);
-  return { ...schema, dbObjects, dbObjectCategories: categories, updatedAt: now() };
+  return onCopy(schema, (d) => deleteDbObjectCategoryOp(d, category))[0];
 }
 
-export function renameDbObjectCategory(schema: ERDSchema, oldName: string, newName: string): ERDSchema {
-  const categories = (schema.dbObjectCategories ?? []).map(c => c === oldName ? newName : c);
-  const dbObjects = (schema.dbObjects ?? []).map(o =>
-    o.category === oldName ? { ...o, category: newName } : o,
-  );
-  return { ...schema, dbObjects, dbObjectCategories: categories, updatedAt: now() };
+/** null: no such category, or the new name is taken. */
+export function renameDbObjectCategory(schema: ERDSchema, oldName: string, newName: string): ERDSchema | null {
+  const [next, renamed] = onCopy(schema, (d) => renameDbObjectCategoryOp(d, oldName, newName));
+  return renamed ? next : null;
 }
 
 /**
