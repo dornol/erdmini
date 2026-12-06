@@ -240,25 +240,72 @@ function parseExtendedProperty(stmt: string): ExtendedProperty | null {
 }
 
 export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
-  const tableComments = new Map<string, string>();
-  const colComments = new Map<string, Map<string, string>>();
-  const alterFKs: MSSQLAlterFK[] = [];
-  const alterUQs: MSSQLAlterUQ[] = [];
-  const statements: string[] = [];
-  const seenStmts = new Set<string>();
-  const dt2Precisions = new Map<string, Map<string, number>>();
-  const datetimeoffsetCols = new Map<string, Map<string, number | undefined>>();
-  const moneyCols = new Map<string, Set<string>>();
-  const restoredTypes = new Map<string, Map<string, { type: ColumnType; length?: ColumnLength }>>();
-  const typeWarnings: string[] = [];
+  const r: MSSQLPreprocessResult = {
+    statements: [], tableComments: new Map(), colComments: new Map(), alterFKs: [], alterUQs: [],
+    dt2Precisions: new Map(), datetimeoffsetCols: new Map(), moneyCols: new Map(), restoredTypes: new Map(), typeWarnings: [],
+  };
+  scanColumnTypes(sql, r);
 
-  // Extract datetime2(N), DATETIMEOFFSET, MONEY/SMALLMONEY before cleanup destroys them
-  // Scan each CREATE TABLE block
+  // Split by 'go' batch separator (case-insensitive, standalone line), then by semicolons
+  const batches = sql.split(/^\s*go\s*$/gim).flatMap((goBatch) => splitSqlStatements(goBatch));
+  const seenStmts = new Set<string>();
+  for (const batch of batches) {
+    const trimmed = batch.trim();
+    if (!trimmed) continue;
+
+    // Comments from exec sp_addextendedproperty (positional or @name= arguments)
+    const extProp = parseExtendedProperty(trimmed);
+    if (extProp) {
+      addExtendedPropertyComment(extProp, r);
+      continue;
+    }
+    // Skip other exec statements, and create / alter index
+    if (/^\s*exec\b/i.test(trimmed)) continue;
+    if (/^\s*(create|alter)\s+(unique\s+)?(nonclustered\s+)?index\b/i.test(trimmed)) continue;
+
+    // ALTER TABLE … FOREIGN KEY / UNIQUE by regex (the parser struggles with SQL Server's ALTER TABLE)
+    const alterFK = alterTableForeignKey(trimmed);
+    if (alterFK) {
+      r.alterFKs.push(alterFK);
+      continue;
+    }
+    const alterUQ = alterTableUnique(trimmed);
+    if (alterUQ) {
+      if (alterUQ.columns.length >= 2) r.alterUQs.push(alterUQ);
+      continue;
+    }
+
+    // Inline FK references, from the raw DDL before the cleanup strips them
+    r.alterFKs.push(...inlineReferences(trimmed));
+
+    // Keep CREATE TABLE statements only (ALTER TABLE FKs handled above)
+    const cleaned = cleanMSSQLSyntax(trimmed);
+    if (!/^\s*create\s+table\b/i.test(cleaned)) continue;
+    const stmt = stripTableConstraints(cleaned, r);
+    // Deduplicate identical statements
+    const normalized = stmt.replace(/\s+/g, ' ').trim();
+    if (!seenStmts.has(normalized)) {
+      seenStmts.add(normalized);
+      r.statements.push(stmt);
+    }
+  }
+  return r;
+}
+
+const REF_ACTION = '(CASCADE|SET\\s+NULL|SET\\s+DEFAULT|RESTRICT|NO\\s+ACTION)';
+/** ON DELETE / ON UPDATE action written in a clause. */
+function actionIn(text: string, on: 'DELETE' | 'UPDATE', word = true): ReferentialAction | undefined {
+  const m = text.match(new RegExp(`${word ? '\\b' : ''}ON\\s+${on}\\s+${REF_ACTION}`, 'i'));
+  return m ? parseRefAction(m[1]) : undefined;
+}
+
+/** datetime2(N), DATETIMEOFFSET, MONEY and types the cleanup rewrites, read from each CREATE TABLE before it does. */
+function scanColumnTypes(sql: string, r: MSSQLPreprocessResult): void {
   const createTableRegex = /\bcreate\s+table\s+(?:(?:\[?\w+\]?\.)*)\[?(\w+)\]?\s*\(/gi;
   let ctMatch;
   while ((ctMatch = createTableRegex.exec(sql)) !== null) {
     const tableName = ctMatch[1];
-    // Find the body between the opening ( and matching closing )
+    // the body between the opening ( and its closing )
     const startIdx = ctMatch.index + ctMatch[0].length;
     let depth = 1;
     let endIdx = startIdx;
@@ -269,28 +316,19 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     }
     const body = sql.slice(startIdx, endIdx);
 
-    // datetime2(N)
-    const dt2Regex = /\[?(\w+)\]?\s+\[?datetime2\]?\s*\(\s*(\d+)\s*\)/gi;
-    for (const colMatch of body.matchAll(dt2Regex)) {
-      const colName = colMatch[1];
-      const precision = Number(colMatch[2]);
-      if (!dt2Precisions.has(tableName)) dt2Precisions.set(tableName, new Map());
-      dt2Precisions.get(tableName)!.set(colName.toLowerCase(), precision);
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?datetime2\]?\s*\(\s*(\d+)\s*\)/gi)) {
+      if (!r.dt2Precisions.has(tableName)) r.dt2Precisions.set(tableName, new Map());
+      r.dt2Precisions.get(tableName)!.set(colMatch[1].toLowerCase(), Number(colMatch[2]));
     }
-
-    // datetimeoffset / datetimeoffset(N)
-    const dtoRegex = /\[?(\w+)\]?\s+\[?datetimeoffset\b\]?(?:\s*\(\s*(\d+)\s*\))?/gi;
-    for (const colMatch of body.matchAll(dtoRegex)) {
-      const colName = colMatch[1];
-      const precision = colMatch[2] ? Number(colMatch[2]) : undefined;
-      if (!datetimeoffsetCols.has(tableName)) datetimeoffsetCols.set(tableName, new Map());
-      datetimeoffsetCols.get(tableName)!.set(colName.toLowerCase(), precision);
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?datetimeoffset\b\]?(?:\s*\(\s*(\d+)\s*\))?/gi)) {
+      if (!r.datetimeoffsetCols.has(tableName)) r.datetimeoffsetCols.set(tableName, new Map());
+      r.datetimeoffsetCols.get(tableName)!.set(colMatch[1].toLowerCase(), colMatch[2] ? Number(colMatch[2]) : undefined);
     }
 
     // uniqueidentifier and (max) lengths: the cleanup turns them into char(36) / (4000|8000) for the parser
     const restore = (col: string, value: { type: ColumnType; length?: ColumnLength }) => {
-      if (!restoredTypes.has(tableName)) restoredTypes.set(tableName, new Map());
-      restoredTypes.get(tableName)!.set(col.toLowerCase(), value);
+      if (!r.restoredTypes.has(tableName)) r.restoredTypes.set(tableName, new Map());
+      r.restoredTypes.get(tableName)!.set(col.toLowerCase(), value);
     };
     for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?uniqueidentifier\b/gi)) restore(colMatch[1], { type: 'UUID' });
     for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(nvarchar|varchar|varbinary)\]?\s*\(\s*max\s*\)/gi)) {
@@ -302,205 +340,139 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
     // types with no ERD counterpart
     const substitutes: Record<string, string> = { xml: 'TEXT', geography: 'TEXT', geometry: 'TEXT', hierarchyid: 'VARCHAR(900)', sql_variant: 'VARCHAR(8000)' };
     for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(xml|geography|geometry|hierarchyid|sql_variant)\b/gi)) {
-      typeWarnings.push(`Type: ${colMatch[2].toUpperCase()} → ${substitutes[colMatch[2].toLowerCase()]} (${tableName}.${colMatch[1]})`);
+      r.typeWarnings.push(`Type: ${colMatch[2].toUpperCase()} → ${substitutes[colMatch[2].toLowerCase()]} (${tableName}.${colMatch[1]})`);
     }
 
-    // money / smallmoney (must not match within identifier — \b ensures word boundary)
-    const moneyRegex = /\[?(\w+)\]?\s+\[?(?:smallmoney|money)\b/gi;
-    for (const colMatch of body.matchAll(moneyRegex)) {
-      const colName = colMatch[1];
-      if (!moneyCols.has(tableName)) moneyCols.set(tableName, new Set());
-      moneyCols.get(tableName)!.add(colName.toLowerCase());
+    // money / smallmoney (\b: not inside an identifier)
+    for (const colMatch of body.matchAll(/\[?(\w+)\]?\s+\[?(?:smallmoney|money)\b/gi)) {
+      if (!r.moneyCols.has(tableName)) r.moneyCols.set(tableName, new Set());
+      r.moneyCols.get(tableName)!.add(colMatch[1].toLowerCase());
     }
   }
+}
 
-  // Split by 'go' batch separator (case-insensitive, standalone line), then by semicolons
-  const goBatches = sql.split(/^\s*go\s*$/gim);
-  const batches: string[] = [];
-  for (const goBatch of goBatches) {
-    // Further split by semicolons to handle multiple statements within a batch
-    const stmtParts = splitSqlStatements(goBatch);
-    batches.push(...stmtParts);
+/** MS_Description on a table or a column. */
+function addExtendedPropertyComment(extProp: ExtendedProperty, r: MSSQLPreprocessResult): void {
+  if (!/^ms_description$/i.test(extProp.name) || !/^table$/i.test(extProp.level1type ?? '') || !extProp.level1name) return;
+  const tableName = extProp.level1name;
+  if (/^column$/i.test(extProp.level2type ?? '') && extProp.level2name) {
+    if (!r.colComments.has(tableName)) r.colComments.set(tableName, new Map());
+    r.colComments.get(tableName)!.set(extProp.level2name, extProp.value);
+  } else if (!extProp.level2type) {
+    r.tableComments.set(tableName, extProp.value);
   }
+}
 
-  for (const batch of batches) {
-    const trimmed = batch.trim();
-    if (!trimmed) continue;
+const unbracket = (list: string) => list.split(',').map((s: string) => s.replace(/[\[\]]/g, '').trim());
 
-    // Extract comments from exec sp_addextendedproperty (positional or @name= arguments)
-    const extProp = parseExtendedProperty(trimmed);
-    if (extProp) {
-      if (/^ms_description$/i.test(extProp.name) && /^table$/i.test(extProp.level1type ?? '') && extProp.level1name) {
-        const tableName = extProp.level1name;
-        if (/^column$/i.test(extProp.level2type ?? '') && extProp.level2name) {
-          if (!colComments.has(tableName)) colComments.set(tableName, new Map());
-          colComments.get(tableName)!.set(extProp.level2name, extProp.value);
-        } else if (!extProp.level2type) {
-          tableComments.set(tableName, extProp.value);
-        }
-      }
-      continue;
-    }
+function alterTableForeignKey(stmt: string): MSSQLAlterFK | null {
+  const m = stmt.match(
+    /alter\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*(\[[^\]]+\]|\w+)\s+(?:with\s+(?:no)?check\s+)?add\s+(?:constraint\s+(?:\[[^\]]+\]|\S+)\s+)?foreign\s+key\s*\(([^)]+)\)\s*references\s+(?:(?:\[[^\]]+\]|\w+)\.)*(\[[^\]]+\]|\w+)\s*\(([^)]+)\)/i,
+  );
+  if (!m) return null;
+  return {
+    tableName: m[1].replace(/^\[|\]$/g, ''),
+    columns: unbracket(m[2]),
+    refTable: m[3].replace(/^\[|\]$/g, ''),
+    refColumns: unbracket(m[4]),
+    onDelete: actionIn(stmt, 'DELETE'),
+    onUpdate: actionIn(stmt, 'UPDATE'),
+  };
+}
 
-    // Skip other exec statements
-    if (/^\s*exec\b/i.test(trimmed)) continue;
+function alterTableUnique(stmt: string): MSSQLAlterUQ | null {
+  const m = stmt.match(
+    /alter\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*\[?(\w+)\]?\s+(?:with\s+(?:no)?check\s+)?add\s+(?:constraint\s+(\S+)\s+)?unique\s*(?:(?:non)?clustered\s*)?\(([^)]+)\)/i,
+  );
+  if (!m) return null;
+  return { tableName: m[1], columns: unbracket(m[3]), name: m[2]?.replace(/[\[\]]/g, '') };
+}
 
-    // Skip create index / alter index
-    if (/^\s*(create|alter)\s+(unique\s+)?(nonclustered\s+)?index\b/i.test(trimmed)) continue;
-
-    // Extract ALTER TABLE FK via regex (parser struggles with MSSQL ALTER TABLE syntax)
-    const alterFKMatch = trimmed.match(
-      /alter\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*(\[[^\]]+\]|\w+)\s+(?:with\s+(?:no)?check\s+)?add\s+(?:constraint\s+(?:\[[^\]]+\]|\S+)\s+)?foreign\s+key\s*\(([^)]+)\)\s*references\s+(?:(?:\[[^\]]+\]|\w+)\.)*(\[[^\]]+\]|\w+)\s*\(([^)]+)\)/i,
-    );
-    if (alterFKMatch) {
-      const onDelete = trimmed.match(/\bON\s+DELETE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
-      const onUpdate = trimmed.match(/\bON\s+UPDATE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
-      alterFKs.push({
-        tableName: alterFKMatch[1].replace(/^\[|\]$/g, ''),
-        columns: alterFKMatch[2].split(',').map((s: string) => s.replace(/[\[\]]/g, '').trim()),
-        refTable: alterFKMatch[3].replace(/^\[|\]$/g, ''),
-        refColumns: alterFKMatch[4].split(',').map((s: string) => s.replace(/[\[\]]/g, '').trim()),
-        onDelete: onDelete ? parseRefAction(onDelete[1]) : undefined,
-        onUpdate: onUpdate ? parseRefAction(onUpdate[1]) : undefined,
-      });
-      continue;
-    }
-
-    // Extract ALTER TABLE UNIQUE via regex
-    const alterUQMatch = trimmed.match(
-      /alter\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*\[?(\w+)\]?\s+(?:with\s+(?:no)?check\s+)?add\s+(?:constraint\s+(\S+)\s+)?unique\s*(?:(?:non)?clustered\s*)?\(([^)]+)\)/i,
-    );
-    if (alterUQMatch) {
-      const cols = alterUQMatch[3].split(',').map((s: string) => s.replace(/[\[\]]/g, '').trim());
-      if (cols.length >= 2) {
-        alterUQs.push({
-          tableName: alterUQMatch[1],
-          columns: cols,
-          name: alterUQMatch[2]?.replace(/[\[\]]/g, ''),
-        });
-      }
-      continue;
-    }
-
-    // Extract inline FK references from raw DDL BEFORE cleanup strips them
-    const tblNameRaw = trimmed.match(/create\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*\[?(\w+)\]?/i)?.[1];
-    if (tblNameRaw && /^\s*create\s+table\b/i.test(trimmed)) {
-      // Find table body between first ( and last )
-      const bodyStart = trimmed.indexOf('(');
-      const bodyEnd = trimmed.lastIndexOf(')');
-      if (bodyStart !== -1 && bodyEnd !== -1) {
-        const body = trimmed.slice(bodyStart + 1, bodyEnd);
-        // Split by top-level commas (tracking paren depth)
-        const colDefs: string[] = [];
-        let depth = 0, start = 0;
-        for (let ci = 0; ci < body.length; ci++) {
-          if (body[ci] === '(') depth++;
-          else if (body[ci] === ')') depth--;
-          else if (body[ci] === ',' && depth === 0) {
-            colDefs.push(body.slice(start, ci));
-            start = ci + 1;
-          }
-        }
-        colDefs.push(body.slice(start));
-
-        for (const colDef of colDefs) {
-          const clean = colDef.replace(/\[([^\]]+)\]/g, '$1').replace(/\bdbo\./gi, '').trim();
-          if (!clean) continue;
-
-          // Check for references
-          const refMatch = clean.match(/\breferences\s+(\w+)\s*(?:\(\s*(\w+)\s*\))?/i);
-          if (!refMatch) continue;
-
-          // Determine source column:
-          // - Table-level: "foreign key (COL) references TABLE"
-          const fkColMatch = clean.match(/\bforeign\s+key\s*\(\s*(\w+)\s*\)/i);
-          // - Column-level: first word is the column name (not a keyword)
-          const firstWord = clean.match(/^(\w+)/)?.[1] ?? '';
-          const isTableLevel = /^(constraint|foreign|primary|unique|check)\b/i.test(firstWord);
-
-          let srcCol: string;
-          if (fkColMatch) {
-            srcCol = fkColMatch[1]; // from "foreign key (COL)"
-          } else if (!isTableLevel) {
-            srcCol = firstWord; // column-level: first word is column name
-          } else {
-            continue; // can't determine source column
-          }
-
-          // Extract ON DELETE/UPDATE actions from the FK definition
-          const onDeleteMatch = clean.match(/\bON\s+DELETE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
-          const onUpdateMatch = clean.match(/\bON\s+UPDATE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
-          alterFKs.push({
-            tableName: tblNameRaw,
-            columns: [srcCol],
-            refTable: refMatch[1],
-            refColumns: refMatch[2] ? [refMatch[2]] : [],
-            onDelete: onDeleteMatch ? parseRefAction(onDeleteMatch[1]) : undefined,
-            onUpdate: onUpdateMatch ? parseRefAction(onUpdateMatch[1]) : undefined,
-          });
-        }
-      }
-    }
-
-    // Clean MSSQL-specific syntax
-    let cleaned = cleanMSSQLSyntax(trimmed);
-
-    // Keep CREATE TABLE statements only (ALTER TABLE FKs handled above)
-    if (/^\s*create\s+table\b/i.test(cleaned)) {
-      const tblMatch = cleaned.match(/create\s+table\s+(?:\w+\.)*(\w+)/i);
-      const tblName = tblMatch?.[1] ?? '';
-
-      // Extract and strip table-level FK constraints (parser can't handle them)
-      // Also capture ON DELETE/UPDATE actions to avoid leaving orphaned clauses
-      const fkPattern = /,?\s*\bforeign\s+key\s*\(([^)]+)\)\s*references\s+(\w+)\s*\(([^)]+)\)((?:\s+ON\s+(?:DELETE|UPDATE)\s+(?:CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION))*)/gi;
-      let fkMatch: RegExpExecArray | null;
-      while ((fkMatch = fkPattern.exec(cleaned)) !== null) {
-        if (tblName) {
-          const actionStr = fkMatch[4] || '';
-          const onDelMatch = actionStr.match(/ON\s+DELETE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
-          const onUpdMatch = actionStr.match(/ON\s+UPDATE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION)/i);
-          alterFKs.push({
-            tableName: tblName,
-            columns: fkMatch[1].split(',').map(s => s.trim()),
-            refTable: fkMatch[2],
-            refColumns: fkMatch[3].split(',').map(s => s.trim()),
-            onDelete: onDelMatch ? parseRefAction(onDelMatch[1]) : undefined,
-            onUpdate: onUpdMatch ? parseRefAction(onUpdMatch[1]) : undefined,
-          });
-        }
-      }
-      cleaned = cleaned.replace(fkPattern, '');
-
-      // Extract and strip table-level UNIQUE constraints (parser misparses them as columns)
-      // Handles: UNIQUE (col), UNIQUE name (col), UNIQUE INDEX name (col), etc.
-      const uqPattern = /,?\s*\bunique\b[^(,)]*\(([^)]+)\)/gi;
-      let uqMatch: RegExpExecArray | null;
-      while ((uqMatch = uqPattern.exec(cleaned)) !== null) {
-        if (tblName) {
-          const cols = uqMatch[1].split(',').map(s => s.trim()).filter(Boolean);
-          if (cols.length > 0) {
-            alterUQs.push({ tableName: tblName, columns: cols });
-          }
-        }
-      }
-      cleaned = cleaned.replace(uqPattern, '');
-
-      // Also strip any remaining inline references (now that FKs are extracted)
-      cleaned = cleaned.replace(/\breferences\s+\w+\s*(\([^)]*\))?\s*/gi, '');
-
-      // Clean up after removal (trailing comma before closing paren)
-      cleaned = cleaned.replace(/,(\s*\n?\s*\))/g, '$1');
-
-      // Deduplicate identical statements
-      const normalized = cleaned.replace(/\s+/g, ' ').trim();
-      if (!seenStmts.has(normalized)) {
-        seenStmts.add(normalized);
-        statements.push(cleaned);
-      }
+/** REFERENCES in a CREATE TABLE's column or table constraints. */
+function inlineReferences(stmt: string): MSSQLAlterFK[] {
+  const tblNameRaw = stmt.match(/create\s+table\s+(?:(?:\[[^\]]+\]|\w+)\.)*\[?(\w+)\]?/i)?.[1];
+  if (!tblNameRaw || !/^\s*create\s+table\b/i.test(stmt)) return [];
+  const bodyStart = stmt.indexOf('(');
+  const bodyEnd = stmt.lastIndexOf(')');
+  if (bodyStart === -1 || bodyEnd === -1) return [];
+  const body = stmt.slice(bodyStart + 1, bodyEnd);
+  // Split by top-level commas (tracking paren depth)
+  const colDefs: string[] = [];
+  let depth = 0, start = 0;
+  for (let ci = 0; ci < body.length; ci++) {
+    if (body[ci] === '(') depth++;
+    else if (body[ci] === ')') depth--;
+    else if (body[ci] === ',' && depth === 0) {
+      colDefs.push(body.slice(start, ci));
+      start = ci + 1;
     }
   }
+  colDefs.push(body.slice(start));
 
-  return { statements, tableComments, colComments, alterFKs, alterUQs, dt2Precisions, datetimeoffsetCols, moneyCols, restoredTypes, typeWarnings };
+  const out: MSSQLAlterFK[] = [];
+  for (const colDef of colDefs) {
+    const clean = colDef.replace(/\[([^\]]+)\]/g, '$1').replace(/\bdbo\./gi, '').trim();
+    if (!clean) continue;
+    const refMatch = clean.match(/\breferences\s+(\w+)\s*(?:\(\s*(\w+)\s*\))?/i);
+    if (!refMatch) continue;
+
+    // The source column: "foreign key (COL) references …" at table level; at column level the first word
+    const fkColMatch = clean.match(/\bforeign\s+key\s*\(\s*(\w+)\s*\)/i);
+    const firstWord = clean.match(/^(\w+)/)?.[1] ?? '';
+    const isTableLevel = /^(constraint|foreign|primary|unique|check)\b/i.test(firstWord);
+    const srcCol = fkColMatch ? fkColMatch[1] : !isTableLevel ? firstWord : undefined;
+    if (srcCol === undefined) continue;
+
+    out.push({
+      tableName: tblNameRaw,
+      columns: [srcCol],
+      refTable: refMatch[1],
+      refColumns: refMatch[2] ? [refMatch[2]] : [],
+      onDelete: actionIn(clean, 'DELETE'),
+      onUpdate: actionIn(clean, 'UPDATE'),
+    });
+  }
+  return out;
+}
+
+/**
+ * A cleaned CREATE TABLE without the table-level FOREIGN KEY and UNIQUE constraints the parser
+ * cannot read (they go to r.alterFKs / r.alterUQs) and without leftover REFERENCES.
+ */
+function stripTableConstraints(stmt: string, r: MSSQLPreprocessResult): string {
+  const tblName = stmt.match(/create\s+table\s+(?:\w+\.)*(\w+)/i)?.[1] ?? '';
+  let cleaned = stmt;
+
+  // with their ON DELETE / UPDATE actions, so no orphaned clause is left
+  const fkPattern = /,?\s*\bforeign\s+key\s*\(([^)]+)\)\s*references\s+(\w+)\s*\(([^)]+)\)((?:\s+ON\s+(?:DELETE|UPDATE)\s+(?:CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION))*)/gi;
+  let fkMatch: RegExpExecArray | null;
+  while ((fkMatch = fkPattern.exec(cleaned)) !== null) {
+    if (!tblName) continue;
+    const actionStr = fkMatch[4] || '';
+    r.alterFKs.push({
+      tableName: tblName,
+      columns: fkMatch[1].split(',').map(s => s.trim()),
+      refTable: fkMatch[2],
+      refColumns: fkMatch[3].split(',').map(s => s.trim()),
+      onDelete: actionIn(actionStr, 'DELETE', false),
+      onUpdate: actionIn(actionStr, 'UPDATE', false),
+    });
+  }
+  cleaned = cleaned.replace(fkPattern, '');
+
+  // UNIQUE (col), UNIQUE name (col), UNIQUE INDEX name (col) … (the parser reads them as columns)
+  const uqPattern = /,?\s*\bunique\b[^(,)]*\(([^)]+)\)/gi;
+  let uqMatch: RegExpExecArray | null;
+  while ((uqMatch = uqPattern.exec(cleaned)) !== null) {
+    if (!tblName) continue;
+    const cols = uqMatch[1].split(',').map(s => s.trim()).filter(Boolean);
+    if (cols.length > 0) r.alterUQs.push({ tableName: tblName, columns: cols });
+  }
+  cleaned = cleaned.replace(uqPattern, '');
+
+  // any remaining inline references (the FKs are extracted), then a trailing comma before ')'
+  cleaned = cleaned.replace(/\breferences\s+\w+\s*(\([^)]*\))?\s*/gi, '');
+  return cleaned.replace(/,(\s*\n?\s*\))/g, '$1');
 }
 
 export function cleanMSSQLStatement(sql: string): string {
