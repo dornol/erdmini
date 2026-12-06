@@ -7,6 +7,8 @@
   import * as m from '$lib/paraglide/messages';
   import ModalBackdrop from './ModalBackdrop.svelte';
   import type { Database } from 'sql.js';
+  // served from the installed package, so it always matches the sql.js JS
+  import sqlWasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
   import SqlEditor from './SqlEditor.svelte';
 
   interface Props {
@@ -70,7 +72,7 @@
         const SQL = await import('sql.js');
         const initFn = SQL.default;
         const sqlPromise = initFn({
-          locateFile: () => `${import.meta.env.BASE_URL}sql-wasm.wasm`,
+          locateFile: () => sqlWasmUrl,
         });
         const sqlInstance = await sqlPromise;
         if (closed) return;
@@ -149,7 +151,7 @@
     const SQL = await import('sql.js');
     const initFn = SQL.default;
     const sqlInstance = await initFn({
-      locateFile: () => `${import.meta.env.BASE_URL}sql-wasm.wasm`,
+      locateFile: () => sqlWasmUrl,
     });
     db = new sqlInstance.Database();
     applySchema(db);
