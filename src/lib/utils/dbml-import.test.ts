@@ -151,7 +151,7 @@ describe('importDBML', () => {
 
     it('should map jsonb type', () => {
       const result = importDBML(`Table t { data jsonb [pk] }`);
-      expect(result.tables[0].columns[0].type).toBe('JSON');
+      expect(result.tables[0].columns[0].type).toBe('JSONB');
     });
 
     it('should map uuid type', () => {
@@ -222,7 +222,7 @@ describe('importDBML', () => {
 
     it('should parse default value (string)', () => {
       const result = importDBML(`Table t { id int [pk]\n status varchar [default: 'active'] }`);
-      expect(result.tables[0].columns[1].defaultValue).toBe('active');
+      expect(result.tables[0].columns[1].defaultValue).toBe("'active'");
     });
 
     it('should parse note', () => {

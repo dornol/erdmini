@@ -3,7 +3,7 @@
   import { supportsMaxLength } from '$lib/utils/column-length';
   import { erdStore } from '$lib/store/erd.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
-  import { COLUMN_TYPES, DOMAIN_FIELDS, getColumnTypesForDialect } from '$lib/types/erd';
+  import { COLUMN_TYPES, DOMAIN_FIELDS, UNSIGNED_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
   import type { Column, ColumnType } from '$lib/types/erd';
   import * as m from '$lib/paraglide/messages';
   import SearchableSelect from './SearchableSelect.svelte';
@@ -35,6 +35,8 @@
     const patch: Partial<Column> = { type };
     // MAX is only a length for VARCHAR / NVARCHAR / VARBINARY
     if (col.length === 'MAX' && !supportsMaxLength(type)) patch.length = undefined;
+    // UNSIGNED is only for numeric types
+    if (col.unsigned && !UNSIGNED_TYPES.has(type)) patch.unsigned = undefined;
     if (col.domainId) patch.domainId = undefined;
     erdStore.updateColumn(tableId, columnId, patch);
   }
@@ -312,6 +314,17 @@
             />
             AI
           </label>
+          {#if UNSIGNED_TYPES.has(col.type)}
+            <label class="flag-label" title={m.column_unsigned_hint()}>
+              <input
+                type="checkbox"
+                data-testid="column-unsigned"
+                checked={!!col.unsigned}
+                onchange={(e) => onChange('unsigned', (e.target as HTMLInputElement).checked || undefined)}
+              />
+              UN
+            </label>
+          {/if}
         </div>
 
         <!-- Default value -->

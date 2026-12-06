@@ -62,7 +62,7 @@ describe('MAX length', () => {
     expect(dbml).toMatch(/nvarchar\(MAX\)/);
     expect(importDBML(dbml).tables[0].columns.slice(1).map((c) => [c.type, c.length])).toEqual([['NVARCHAR', 'MAX'], ['VARCHAR', 'MAX']]);
 
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NVarChar(Max)');
     expect(prisma).toContain('@db.VarChar(Max)');
     expect(importPrisma(prisma).tables[0].columns.slice(1).map((c) => [c.type, c.length])).toEqual([['NVARCHAR', 'MAX'], ['VARCHAR', 'MAX']]);

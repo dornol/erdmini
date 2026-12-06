@@ -47,6 +47,14 @@ export function updateForeignKeyOp(
   schema.updatedAt = now();
 }
 
+export function updateFkNameOp(schema: ERDSchema, tableId: string, fkId: string, name: string): void {
+  const fk = schema.tables.find((t) => t.id === tableId)?.foreignKeys.find((f) => f.id === fkId);
+  if (!fk) return;
+  if (name.trim()) fk.name = name.trim();
+  else delete fk.name;
+  schema.updatedAt = now();
+}
+
 export function updateFkLabelOp(schema: ERDSchema, tableId: string, fkId: string, label: string): void {
   const table = schema.tables.find((t) => t.id === tableId);
   if (!table) return;

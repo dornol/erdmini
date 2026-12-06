@@ -13,7 +13,7 @@ import type { ImportResult } from './ddl-import-types';
 
 import { exportDDL } from './ddl-export';
 import { exportMermaid, exportPlantUML } from './diagram-export';
-import { exportPrisma } from './prisma-export';
+import { exportPrisma, prismaProviderFor } from './prisma-export';
 import { exportDBML } from './dbml-export';
 import { exportDrizzle, type DrizzleDialect } from './drizzle-export';
 import { importDDL } from './ddl-import';
@@ -86,9 +86,9 @@ export const EXPORT_FORMATS: readonly ExportFormatSpec[] = [
   {
     id: 'prisma',
     label: 'Prisma',
-    supportsDialect: false,
+    supportsDialect: true, // the dialect picks the datasource provider and its native types
     supportsDdlOptions: false,
-    export: (schema) => exportPrisma(schema),
+    export: (schema, opts) => exportPrisma(schema, { provider: prismaProviderFor(opts.dialect ?? 'postgresql') }),
     fileExt: '.prisma',
     mime: 'text/plain',
     downloadLabelKey: 'prisma_download',

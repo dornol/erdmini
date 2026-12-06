@@ -310,14 +310,14 @@ model PaymentMethod {
     const statusCol = findCol(sub, 'status');
     expect(statusCol.type).toBe('ENUM');
     expect(statusCol.enumValues).toEqual(['ACTIVE', 'PAST_DUE', 'CANCELED', 'TRIALING', 'INCOMPLETE', 'PAUSED']);
-    expect(statusCol.defaultValue).toBe('ACTIVE');
+    expect(statusCol.defaultValue).toBe("'ACTIVE'");
   });
 
   it('InvoiceStatus enum has 5 values', () => {
     const inv = findTable(result.tables, 'Invoice');
     const statusCol = findCol(inv, 'status');
     expect(statusCol.enumValues).toHaveLength(5);
-    expect(statusCol.defaultValue).toBe('DRAFT');
+    expect(statusCol.defaultValue).toBe("'DRAFT'");
   });
 
   it('Currency has VarChar(3) with string default "usd"', () => {
@@ -325,7 +325,7 @@ model PaymentMethod {
     const currency = findCol(inv, 'currency');
     expect(currency.type).toBe('VARCHAR');
     expect(currency.length).toBe(3);
-    expect(currency.defaultValue).toBe('usd');
+    expect(currency.defaultValue).toBe("'usd'");
   });
 
   it('All cascade FKs are preserved', () => {
@@ -519,7 +519,7 @@ model Audit {
     const result = importPrisma(schema);
     const audit = result.tables[0];
     expect(findCol(audit, 'createdAt').defaultValue).toBe('CURRENT_TIMESTAMP');
-    expect(findCol(audit, 'data').defaultValue).toBe('{}');
+    expect(findCol(audit, 'data').defaultValue).toBe("'{}'");
   });
 
   it('handles enum default with @default(VALUE)', () => {
@@ -536,7 +536,7 @@ model Ticket {
   priority Priority @default(MEDIUM)
 }`;
     const result = importPrisma(schema);
-    expect(findCol(result.tables[0], 'priority').defaultValue).toBe('MEDIUM');
+    expect(findCol(result.tables[0], 'priority').defaultValue).toBe("'MEDIUM'");
   });
 
   it('handles BigInt with autoincrement()', () => {

@@ -1,4 +1,5 @@
 import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
+import { UNSIGNED_TYPES } from '$lib/types/erd';
 import { supportsMaxLength } from './column-length';
 import type { ImportResult } from '$lib/utils/ddl-import-types';
 import { generateId } from '$lib/utils/common';
@@ -22,7 +23,13 @@ const DBML_TYPE_MAP: Record<string, ColumnType> = {
   integer: 'INT',
   bigint: 'BIGINT',
   smallint: 'SMALLINT',
-  tinyint: 'SMALLINT',
+  tinyint: 'TINYINT',
+  mediumint: 'MEDIUMINT',
+  int2: 'SMALLINT',
+  int4: 'INT',
+  int8: 'BIGINT',
+  bit: 'BIT',
+  time: 'TIME',
   varchar: 'VARCHAR',
   char: 'CHAR',
   text: 'TEXT',
@@ -43,14 +50,16 @@ const DBML_TYPE_MAP: Record<string, ColumnType> = {
   date: 'DATE',
   datetime: 'DATETIME',
   timestamp: 'TIMESTAMP',
-  timestamptz: 'TIMESTAMP',
+  timestamptz: 'DATETIMEOFFSET',
   decimal: 'DECIMAL',
-  numeric: 'DECIMAL',
+  numeric: 'NUMERIC',
   float: 'FLOAT',
-  real: 'FLOAT',
+  float4: 'REAL',
+  float8: 'DOUBLE',
+  real: 'REAL',
   double: 'DOUBLE',
   json: 'JSON',
-  jsonb: 'JSON',
+  jsonb: 'JSONB',
   uuid: 'UUID',
   enum: 'ENUM',
   serial: 'INT',
@@ -80,6 +89,7 @@ interface ParsedRef {
   toColumns: string[];
   onDelete: ReferentialAction;
   onUpdate: ReferentialAction;
+  name?: string;
 }
 
 interface TableAlias {
@@ -245,13 +255,15 @@ export function importDBML(
   }
 
   // Parse standalone Ref statements
-  const refRegex = /Ref(?:\s+\w+)?\s*:\s*([^\n{]+?)(?:\s*\[([^\]]*)\])?\s*(?:\n|$)/gi;
+  const refRegex = /Ref(?:\s+(\w+|"(?:[^"\\]|\\.)*"))?\s*:\s*([^\n{]+?)(?:\s*\[([^\]]*)\])?\s*(?:\n|$)/gi;
   let rMatch;
   while ((rMatch = refRegex.exec(cleaned)) !== null) {
-    const refBody = rMatch[1].trim();
-    const settings = rMatch[2] || '';
+    const refBody = rMatch[2].trim();
+    const settings = rMatch[3] || '';
     const parsed = parseRefExpression(refBody, settings);
     if (parsed) {
+      const name = rMatch[1]?.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1');
+      if (name) parsed.name = name;
       pendingRefs.push(parsed);
     }
   }
@@ -308,6 +320,7 @@ export function importDBML(
       referencedColumnIds: toColIds,
       onDelete: ref.onDelete,
       onUpdate: ref.onUpdate,
+      ...(ref.name ? { name: ref.name } : {}),
     });
   }
 
@@ -424,6 +437,22 @@ interface ParsedColumn {
   isSerial: boolean;
 }
 
+/** A DBML string ('…' or "…", with \' \" \\ \n escapes) as plain text; anything else as is. */
+function unescapeDbmlString(raw: string): string {
+  const m = /^(['"])([\s\S]*)\1$/.exec(raw);
+  return m ? m[2].replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c)) : raw.replace(/^`|`$/g, '');
+}
+
+/**
+ * A DBML default as the model keeps defaults (SQL text): a string becomes a
+ * SQL string literal, an `expression` its text, numbers and keywords stay.
+ */
+function dbmlDefaultToSql(raw: string): string {
+  if (/^`[\s\S]*`$/.test(raw)) return raw.slice(1, -1);
+  if (/^(['"])[\s\S]*\1$/.test(raw)) return `'${unescapeDbmlString(raw).replace(/'/g, "''")}'`;
+  return raw;
+}
+
 function parseColumnLine(
   line: string,
   enums: Map<string, string[]>,
@@ -444,7 +473,17 @@ function parseColumnLine(
   if (!tokens) return null;
 
   const colName = tokens[1];
-  const rawType = tokens[2].trim();
+  let rawType = tokens[2].trim();
+  // "int unsigned" (MySQL's UNSIGNED, quoted as the type has two words)
+  let unsigned = false;
+  const quoted = rawType.match(/^"(.*)"$/);
+  if (quoted) {
+    rawType = quoted[1].trim();
+    if (/\s+unsigned$/i.test(rawType)) {
+      rawType = rawType.replace(/\s+unsigned$/i, '');
+      unsigned = true;
+    }
+  }
 
   // Check if this is an enum reference
   let enumValues: string[] | undefined;
@@ -486,9 +525,9 @@ function parseColumnLine(
       } else if (lower === 'increment') {
         autoIncrement = true;
       } else if (lower.startsWith('default:')) {
-        defaultValue = trimmed.slice('default:'.length).trim().replace(/^['"`]|['"`]$/g, '');
+        defaultValue = dbmlDefaultToSql(trimmed.slice('default:'.length).trim());
       } else if (lower.startsWith('note:')) {
-        comment = trimmed.slice('note:'.length).trim().replace(/^['"`]|['"`]$/g, '');
+        comment = unescapeDbmlString(trimmed.slice('note:'.length).trim());
       } else if (lower.startsWith('ref:')) {
         const refExpr = trimmed.slice('ref:'.length).trim();
         parseInlineRef(refExpr, tableName, colName, pendingRefs);
@@ -509,6 +548,7 @@ function parseColumnLine(
       primaryKey: pk,
       unique,
       autoIncrement,
+      ...(unsigned && UNSIGNED_TYPES.has(typeInfo.type) ? { unsigned: true } : {}),
       ...(defaultValue !== undefined ? { defaultValue } : {}),
       ...(comment ? { comment } : {}),
       ...(enumValues ? { enumValues } : {}),

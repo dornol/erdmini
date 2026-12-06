@@ -180,7 +180,7 @@ describe('generateMigrationSQL', () => {
       const currTable = table({ name: 'articles', columns: [] });
       diff.modifiedTables = [tableDiff({ tableName: 'articles', prevName: 'posts' })];
       const sql = generateMigrationSQL(diff, 'mssql', opts, [currTable]);
-      expect(sql).toContain("EXEC sp_rename 'posts', 'articles';");
+      expect(sql).toContain("EXEC sp_rename N'posts', N'articles';");
     });
 
     it('renames table in Oracle', () => {

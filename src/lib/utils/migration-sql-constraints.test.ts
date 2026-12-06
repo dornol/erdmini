@@ -134,7 +134,11 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'mysql', opts, [currTable]);
-      expect(sql).toContain('DROP FOREIGN KEY fk_orders_user_id;');
+      // found by table, referenced table and columns, whatever its name
+      expect(sql).toContain("SET @fk = (SELECT constraint_name FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = 'orders' AND referenced_table_name = 'users'");
+      expect(sql).toContain("= 'user_id' LIMIT 1)");
+      expect(sql).toContain("DROP FOREIGN KEY \`', @fk");
+      expect(sql).toContain('PREPARE ddl FROM @ddl;');
     });
 
     it('drops FK constraint in PostgreSQL', () => {
@@ -156,7 +160,8 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
-      expect(sql).toContain('DROP CONSTRAINT fk_orders_user_id;');
+      expect(sql).toContain("c.conrelid = 'orders'::regclass AND c.contype = 'f' AND c.confrelid = 'users'::regclass");
+      expect(sql).toContain("= 'user_id' LOOP EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', 'orders', r.conname)");
     });
 
     it('omits ON UPDATE for Oracle FKs', () => {
@@ -267,7 +272,7 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'mysql', opts, [currTable]);
-      expect(sql).toContain('DROP INDEX idx_users_email ON users;');
+      expect(sql).toContain("SELECT CONCAT('ALTER TABLE users DROP INDEX \`', index_name, '\`') FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'users' AND non_unique = 1");
     });
 
     it('drops index in PostgreSQL (without ON clause)', () => {
@@ -283,8 +288,8 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
-      expect(sql).toContain('DROP INDEX idx_users_email;');
-      expect(sql).not.toContain('ON users');
+      expect(sql).toContain("WHERE i.indrelid = 'users'::regclass AND i.indisunique = false");
+      expect(sql).toContain("EXECUTE format('DROP INDEX %s', r.ix)");
     });
   });
 
@@ -355,9 +360,10 @@ describe('generateMigrationSQL', () => {
 
       const sql = generateMigrationSQL(diff, 'sqlite', opts, [currTable]);
 
-      expect(sql).toContain('-- Modify columns (SQLite recreate-table)');
-      expect(sql).toContain('CREATE TABLE _temp_users');
+      expect(sql).toContain('-- Rebuild tables');
+      expect(sql).toContain('CREATE TABLE _new_users');
       expect(sql).toContain('UNIQUE (email)');
+      expect(sql).toContain('ALTER TABLE _new_users RENAME TO users;');
       expect(sql).not.toContain('ADD CONSTRAINT uq_users_email');
     });
 
@@ -381,7 +387,8 @@ describe('generateMigrationSQL', () => {
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
 
       expect(sql).toContain('-- Drop indexes / unique keys');
-      expect(sql).toContain('ALTER TABLE users DROP CONSTRAINT uq_users_email;');
+      expect(sql).toContain("c.conrelid = 'users'::regclass AND c.contype = 'u'");
+      expect(sql).toContain("= 'email' LOOP");
     });
 
     it('exports column unique changes and added indexes from the same diff', () => {
@@ -494,7 +501,8 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'mysql', opts, [currTable]);
-      expect(sql).toContain('DROP INDEX uq_users_email');
+      expect(sql).toContain("AND non_unique = 0 AND index_name <> 'PRIMARY'");
+      expect(sql).toContain("SEPARATOR ',') = 'email'");
     });
 
     it('drops unique key in PostgreSQL', () => {
@@ -509,7 +517,8 @@ describe('generateMigrationSQL', () => {
         }],
       })];
       const sql = generateMigrationSQL(diff, 'postgresql', opts, [currTable]);
-      expect(sql).toContain('DROP CONSTRAINT uq_users_email;');
+      expect(sql).toContain("c.contype = 'u' AND");
+      expect(sql).toContain("= 'email' LOOP EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I'");
     });
   });
 

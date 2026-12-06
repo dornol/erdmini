@@ -232,7 +232,9 @@ describe('prisma-export', () => {
         }),
       ]);
       const output = exportPrisma(s);
-      expect(output).toContain('WARNING: No primary key');
+      // Prisma needs a unique criterion to use a model: without one it is ignored, and says why
+      expect(output).toContain('// no primary or unique key');
+      expect(output).toContain('@@ignore');
     });
   });
 
@@ -263,7 +265,8 @@ describe('prisma-export', () => {
       ]);
       const output = exportPrisma(s);
       // Post model should have relation field
-      expect(output).toContain('user User @relation(fields: [authorId], references: [id], onDelete: Cascade)');
+      // the relation field is named after the FK column (authorId → author); every action is spelled out
+      expect(output).toContain('author User @relation(fields: [authorId], references: [id], onDelete: Cascade, onUpdate: Restrict)');
       // User model should have back-relation
       expect(output).toContain('posts Post[]');
     });
@@ -297,8 +300,11 @@ describe('prisma-export', () => {
       ]);
       const output = exportPrisma(s);
       // Should have relation names to disambiguate
-      expect(output).toContain('@relation(name: "User_senderId"');
-      expect(output).toContain('@relation(name: "User_receiverId"');
+      expect(output).toContain('sender User @relation(name: "Message_senderId"');
+      expect(output).toContain('receiver User @relation(name: "Message_receiverId"');
+      // the back-relations carry the same names
+      expect(output).toContain('messagesBySenderId Message[] @relation(name: "Message_senderId")');
+      expect(output).toContain('messagesByReceiverId Message[] @relation(name: "Message_receiverId")');
     });
 
     it('skips FK when includeForeignKeys is false', () => {

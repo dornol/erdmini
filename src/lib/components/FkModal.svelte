@@ -22,6 +22,7 @@
   let fkOnDelete = $state<ReferentialAction>('RESTRICT');
   let fkOnUpdate = $state<ReferentialAction>('RESTRICT');
   let fkLabel = $state('');
+  let fkName = $state('');
 
   // Composite FK: list of column pairs
   let columnPairs = $state<{ srcColId: string; refColId: string }[]>([{ srcColId: '', refColId: '' }]);
@@ -37,12 +38,19 @@
         fkOnDelete = fk.onDelete ?? 'RESTRICT';
         fkOnUpdate = fk.onUpdate ?? 'RESTRICT';
         fkLabel = fk.label ?? '';
+        fkName = fk.name ?? '';
         columnPairs = fk.columnIds.map((srcId, i) => ({
           srcColId: srcId,
           refColId: fk.referencedColumnIds[i] ?? '',
         }));
       }
     }
+  });
+
+  // the name the DDL export gives a constraint without one
+  let defaultFkName = $derived.by(() => {
+    const cols = columnPairs.map((p) => selectedTable?.columns.find((c) => c.id === p.srcColId)?.name).filter(Boolean);
+    return selectedTable && cols.length ? `fk_${selectedTable.name}_${cols.join('_')}` : '';
   });
 
   let refTableColumns = $derived(
@@ -90,14 +98,15 @@
     if (isEditMode && editFkId) {
       erdStore.updateForeignKey(tableId, editFkId, columnIds, fkRefTableId, referencedColumnIds, fkOnDelete, fkOnUpdate);
       erdStore.updateFkLabel(tableId, editFkId, fkLabel.trim());
+      const prevName = selectedTable?.foreignKeys.find((f) => f.id === editFkId)?.name ?? '';
+      if (fkName.trim() !== prevName) erdStore.updateFkName(tableId, editFkId, fkName);
     } else {
       erdStore.addForeignKey(tableId, columnIds, fkRefTableId, referencedColumnIds, fkOnDelete, fkOnUpdate);
       // Set label on newly created FK (last one added)
       const table = erdStore.schema.tables.find((t) => t.id === tableId);
-      if (table && fkLabel.trim()) {
-        const newFk = table.foreignKeys[table.foreignKeys.length - 1];
-        if (newFk) erdStore.updateFkLabel(tableId, newFk.id, fkLabel.trim());
-      }
+      const newFk = table?.foreignKeys[table.foreignKeys.length - 1];
+      if (newFk && fkLabel.trim()) erdStore.updateFkLabel(tableId, newFk.id, fkLabel.trim());
+      if (newFk && fkName.trim()) erdStore.updateFkName(tableId, newFk.id, fkName);
     }
     onclose();
   }
@@ -191,6 +200,19 @@
           class="label-input"
           bind:value={fkLabel}
           placeholder={m.fk_label_placeholder()}
+        />
+      </div>
+
+      <div class="form-row">
+        <label for="fkm-name">{m.fk_constraint_name()}</label>
+        <input
+          id="fkm-name"
+          type="text"
+          class="label-input"
+          data-testid="fk-name-input"
+          maxlength="128"
+          bind:value={fkName}
+          placeholder={defaultFkName}
         />
       </div>
     </div>

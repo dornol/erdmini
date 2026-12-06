@@ -28,6 +28,8 @@ export interface SchemaDiff {
   removedTables: Table[];
   modifiedTables: TableDiff[];
   summary: { added: number; removed: number; modified: number };
+  /** The tables before: migration SQL finds what to drop by their names then. */
+  prevTables?: Table[];
 }
 
 function diffColumn(prev: Column, curr: Column): string[] {
@@ -38,6 +40,7 @@ function diffColumn(prev: Column, curr: Column): string[] {
   if (prev.nullable !== curr.nullable) changes.push(`nullable: ${prev.nullable} → ${curr.nullable}`);
   if (prev.primaryKey !== curr.primaryKey) changes.push(`primaryKey: ${prev.primaryKey} → ${curr.primaryKey}`);
   if (prev.unique !== curr.unique) changes.push(`unique: ${prev.unique} → ${curr.unique}`);
+  if (!!prev.unsigned !== !!curr.unsigned) changes.push(`unsigned: ${!!prev.unsigned} → ${!!curr.unsigned}`);
   if (prev.autoIncrement !== curr.autoIncrement) changes.push(`autoIncrement: ${prev.autoIncrement} → ${curr.autoIncrement}`);
   if ((prev.defaultValue ?? '') !== (curr.defaultValue ?? '')) changes.push(`default: ${prev.defaultValue ?? '-'} → ${curr.defaultValue ?? '-'}`);
   if ((prev.onUpdate ?? '') !== (curr.onUpdate ?? '')) changes.push(`onUpdate: ${prev.onUpdate ?? '-'} → ${curr.onUpdate ?? '-'}`);
@@ -69,7 +72,8 @@ function foreignKeySignature(table: Table, fk: ForeignKey, tables: Table[]): str
   const srcCols = columnNames(table, fk.columnIds).join(',');
   const refTableName = refTable?.name ?? fk.referencedTableId;
   const refCols = refTable ? columnNames(refTable, fk.referencedColumnIds).join(',') : fk.referencedColumnIds.join(',');
-  return [srcCols, refTableName, refCols, fk.onDelete, fk.onUpdate].join('|');
+  // a renamed constraint is dropped and added under its new name
+  return [srcCols, refTableName, refCols, fk.onDelete, fk.onUpdate, fk.name ?? ''].join('|');
 }
 
 function diffBySignature<T>(
@@ -199,6 +203,7 @@ export function diffSchemas(prev: ERDSchema, curr: ERDSchema): SchemaDiff {
     removedTables: [],
     modifiedTables: [],
     summary: { added: 0, removed: 0, modified: 0 },
+    prevTables: prev.tables,
   };
 
   // Build maps by ID, then name fallback

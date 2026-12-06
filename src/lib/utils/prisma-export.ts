@@ -1,62 +1,104 @@
-import type { Column, ColumnType, ERDSchema, ForeignKey, Table } from '$lib/types/erd';
+import type { Column, Dialect, ERDSchema, ForeignKey, Table } from '$lib/types/erd';
+import { writtenColumn, writtenReferentialActions } from './ddl-export';
+import { defaultValueSql } from './ddl-export-expr';
+
+/** The Prisma datasource providers a schema can be written for. */
+export type PrismaProvider = 'postgresql' | 'mysql' | 'sqlserver' | 'sqlite';
 
 export interface PrismaExportOptions {
   includeComments: boolean;
   includeForeignKeys: boolean;
   includeIndexes: boolean;
+  /** Decides the native types (@db.*) and what the database supports (enums, Json, schemas). */
+  provider: PrismaProvider;
+  /** Write the `datasource db` block (Prisma 7: the connection URL lives in prisma.config.ts). */
+  includeDatasource: boolean;
 }
 
 const DEFAULT_OPTIONS: PrismaExportOptions = {
   includeComments: true,
   includeForeignKeys: true,
   includeIndexes: true,
+  provider: 'postgresql',
+  includeDatasource: true,
 };
 
-// ERD ColumnType → Prisma type + optional @db.* hint
+/** The provider for a DDL dialect; Oracle and H2, which Prisma has no connector for, get PostgreSQL. */
+export function prismaProviderFor(dialect: Dialect): PrismaProvider {
+  if (dialect === 'mysql' || dialect === 'mariadb') return 'mysql';
+  if (dialect === 'mssql') return 'sqlserver';
+  if (dialect === 'sqlite') return 'sqlite';
+  return 'postgresql';
+}
+
 interface PrismaTypeInfo {
   prismaType: string;
   nativeHint?: string;
 }
 
-function mapColumnType(col: Column): PrismaTypeInfo {
-  const t = col.type;
-  switch (t) {
+const len = (col: Column) => (typeof col.length === 'number' ? col.length : undefined);
+/** Fractional-second precision: at most 6 (PostgreSQL, MySQL); SQL Server's 7 is its default. */
+const prec = (col: Column) => (len(col) !== undefined ? `(${Math.min(len(col)!, 6)})` : '');
+
+/** The DDL dialect whose export the provider's schema matches. */
+const DIALECT: Record<PrismaProvider, Dialect> = { postgresql: 'postgresql', mysql: 'mysql', sqlserver: 'mssql', sqlite: 'sqlite' };
+
+function mapColumnType(col: Column, p: PrismaProvider): PrismaTypeInfo {
+  const pg = p === 'postgresql', my = p === 'mysql', ms = p === 'sqlserver';
+  const native = (hint: string | false | undefined) => (p !== 'sqlite' && hint ? hint : undefined);
+  const n = len(col);
+  // MySQL's unsigned integers have their own native types
+  if (my && col.unsigned) {
+    const unsigned: Partial<Record<string, string>> = { INT: 'UnsignedInt', BIGINT: 'UnsignedBigInt', SMALLINT: 'UnsignedSmallInt', TINYINT: 'UnsignedTinyInt', MEDIUMINT: 'UnsignedMediumInt' };
+    const t = unsigned[col.type];
+    if (t) return { prismaType: col.type === 'BIGINT' ? 'BigInt' : 'Int', nativeHint: `@db.${t}` };
+  }
+  switch (col.type) {
     case 'INT': return { prismaType: 'Int' };
     case 'BIGINT': return { prismaType: 'BigInt' };
-    case 'SMALLINT': return { prismaType: 'Int', nativeHint: '@db.SmallInt' };
+    case 'SMALLINT': return { prismaType: 'Int', nativeHint: native('@db.SmallInt') };
+    case 'TINYINT': return { prismaType: 'Int', nativeHint: native(pg ? '@db.SmallInt' : '@db.TinyInt') };
+    case 'MEDIUMINT': return { prismaType: 'Int', nativeHint: native(my && '@db.MediumInt') };
     case 'VARCHAR':
-      if (col.length === 'MAX') return { prismaType: 'String', nativeHint: '@db.VarChar(Max)' };
-      if (col.length && col.length !== 255) return { prismaType: 'String', nativeHint: `@db.VarChar(${col.length})` };
-      return { prismaType: 'String' };
-    case 'CHAR':
-      return { prismaType: 'String', nativeHint: `@db.Char(${col.length || 255})` };
+      if (col.length === 'MAX') return { prismaType: 'String', nativeHint: native(ms ? '@db.VarChar(Max)' : my ? '@db.LongText' : '@db.Text') };
+      return { prismaType: 'String', nativeHint: native(n !== undefined && `@db.VarChar(${n})`) };
+    case 'CHAR': return { prismaType: 'String', nativeHint: native(`@db.Char(${n ?? 1})`) };
     case 'NVARCHAR':
-      if (col.length === 'MAX') return { prismaType: 'String', nativeHint: '@db.NVarChar(Max)' };
-      if (col.length && col.length !== 255) return { prismaType: 'String', nativeHint: `@db.NVarChar(${col.length})` };
-      return { prismaType: 'String', nativeHint: '@db.NVarChar(255)' };
-    case 'NCHAR':
-      return { prismaType: 'String', nativeHint: `@db.NChar(${col.length || 255})` };
-    case 'NTEXT': return { prismaType: 'String', nativeHint: '@db.NText' };
-    case 'TEXT': return { prismaType: 'String', nativeHint: '@db.Text' };
-    case 'JSONB': return { prismaType: 'Json', nativeHint: '@db.JsonB' };
-    case 'MONEY': return { prismaType: 'Decimal', nativeHint: '@db.Money' };
-    case 'DATETIMEOFFSET': return { prismaType: 'DateTime', nativeHint: '@db.DateTimeOffset' };
-    case 'YEAR': return { prismaType: 'Int', nativeHint: '@db.Year' };
-    case 'INTERVAL': return { prismaType: 'String' };
+      if (col.length === 'MAX') return { prismaType: 'String', nativeHint: native(ms ? '@db.NVarChar(Max)' : my ? '@db.LongText' : '@db.Text') };
+      return { prismaType: 'String', nativeHint: native(`@db.${ms ? 'NVarChar' : 'VarChar'}(${n ?? 255})`) };
+    case 'NCHAR': return { prismaType: 'String', nativeHint: native(`@db.${ms ? 'NChar' : 'Char'}(${n ?? 1})`) };
+    // SQL Server: the NVARCHAR(MAX) the DDL export writes for TEXT and NTEXT
+    case 'TEXT': return { prismaType: 'String', nativeHint: native(ms ? '@db.NVarChar(Max)' : '@db.Text') };
+    case 'NTEXT': return { prismaType: 'String', nativeHint: native(ms ? '@db.NVarChar(Max)' : my ? '@db.LongText' : '@db.Text') };
     case 'BOOLEAN': return { prismaType: 'Boolean' };
-    case 'DATE': return { prismaType: 'DateTime', nativeHint: '@db.Date' };
-    case 'DATETIME': return { prismaType: 'DateTime' };
-    case 'TIMESTAMP': return { prismaType: 'DateTime', nativeHint: '@db.Timestamp' };
-    case 'DECIMAL': {
-      const p = col.length || 10;
-      const s = col.scale ?? 2;
-      return { prismaType: 'Decimal', nativeHint: `@db.Decimal(${p}, ${s})` };
-    }
-    case 'FLOAT': return { prismaType: 'Float' };
-    case 'DOUBLE': return { prismaType: 'Float', nativeHint: '@db.DoublePrecision' };
-    case 'JSON': return { prismaType: 'Json' };
-    case 'UUID': return { prismaType: 'String', nativeHint: '@db.Uuid' };
-    case 'ENUM': return { prismaType: '__ENUM__' };
+    case 'BIT': return { prismaType: 'Boolean', nativeHint: native(ms && '@db.Bit') };
+    case 'DATE': return { prismaType: 'DateTime', nativeHint: native('@db.Date') };
+    case 'TIME': return { prismaType: 'DateTime', nativeHint: native(ms ? '@db.Time' : `@db.Time${prec(col)}`) };
+    // PostgreSQL: Prisma's DateTime is already a timestamp
+    case 'DATETIME': return { prismaType: 'DateTime', nativeHint: native(ms ? '@db.DateTime2' : my ? `@db.DateTime${prec(col)}` : len(col) !== undefined && `@db.Timestamp${prec(col)}`) };
+    case 'TIMESTAMP': return { prismaType: 'DateTime', nativeHint: native(ms ? `@db.DateTime2` : `@db.Timestamp${prec(col)}`) };
+    // MySQL: the TIMESTAMP the DDL export writes (it is kept in UTC)
+    case 'DATETIMEOFFSET': return { prismaType: 'DateTime', nativeHint: native(pg ? `@db.Timestamptz${prec(col)}` : ms ? '@db.DateTimeOffset' : `@db.Timestamp${prec(col)}`) };
+    case 'YEAR': return { prismaType: 'Int', nativeHint: native(my && '@db.Year') };
+    case 'INTERVAL': return { prismaType: 'String' };
+    case 'DECIMAL':
+    case 'NUMERIC':
+      return { prismaType: 'Decimal', nativeHint: native(n !== undefined && `@db.Decimal(${n}, ${col.scale ?? 0})`) };
+    case 'FLOAT': return { prismaType: 'Float', nativeHint: native(my && '@db.Float') };
+    case 'DOUBLE': return { prismaType: 'Float', nativeHint: native(pg ? '@db.DoublePrecision' : my && '@db.Double') };
+    case 'REAL': return { prismaType: 'Float', nativeHint: native(my ? '@db.Float' : '@db.Real') };
+    // Prisma reads SQL Server's MONEY as Float
+    case 'MONEY': return ms ? { prismaType: 'Float', nativeHint: '@db.Money' } : { prismaType: 'Decimal', nativeHint: native(my ? '@db.Decimal(19, 4)' : '@db.Money') };
+    case 'BINARY': return { prismaType: 'Bytes', nativeHint: native(pg ? '@db.ByteA' : `@db.Binary(${n ?? 1})`) };
+    case 'VARBINARY':
+      if (col.length === 'MAX') return { prismaType: 'Bytes', nativeHint: native(ms ? '@db.VarBinary(Max)' : my ? '@db.LongBlob' : '@db.ByteA') };
+      return { prismaType: 'Bytes', nativeHint: native(pg ? '@db.ByteA' : `@db.VarBinary(${n ?? 255})`) };
+    case 'BLOB': return { prismaType: 'Bytes', nativeHint: native(ms ? '@db.VarBinary(Max)' : my ? '@db.LongBlob' : '@db.ByteA') };
+    // SQL Server has no JSON type: the text it is kept in
+    case 'JSON': return ms ? { prismaType: 'String', nativeHint: '@db.NVarChar(Max)' } : { prismaType: 'Json' };
+    case 'JSONB': return ms ? { prismaType: 'String', nativeHint: '@db.NVarChar(Max)' } : { prismaType: 'Json', nativeHint: native(pg && '@db.JsonB') };
+    case 'UUID': return { prismaType: 'String', nativeHint: native(pg ? '@db.Uuid' : ms ? '@db.UniqueIdentifier' : '@db.Char(36)') };
+    case 'ENUM': return ms ? { prismaType: 'String', nativeHint: '@db.NVarChar(255)' } : { prismaType: '__ENUM__' };
     default: return { prismaType: 'String' };
   }
 }
@@ -72,290 +114,332 @@ function toCamelCase(name: string): string {
   return pascal.charAt(0).toLowerCase() + pascal.slice(1);
 }
 
-function defaultValueToPrisma(col: Column): string | undefined {
-  if (col.autoIncrement) return '@default(autoincrement())';
-  if (!col.defaultValue) return undefined;
-
-  const dv = col.defaultValue;
-  const upper = dv.toUpperCase().trim();
-  if (upper === 'NOW()' || upper === 'CURRENT_TIMESTAMP') return '@default(now())';
-  if (upper === 'UUID()' || upper === 'GEN_RANDOM_UUID()') return '@default(uuid())';
-  if (upper === 'CUID()') return '@default(cuid())';
-
-  // Boolean defaults
-  if (col.type === 'BOOLEAN') {
-    if (upper === 'TRUE' || upper === '1') return '@default(true)';
-    if (upper === 'FALSE' || upper === '0') return '@default(false)';
-  }
-
-  // Numeric defaults
-  if (['INT', 'BIGINT', 'SMALLINT', 'FLOAT', 'DOUBLE', 'DECIMAL'].includes(col.type)) {
-    const num = Number(dv);
-    if (!isNaN(num)) return `@default(${dv})`;
-  }
-
-  // String defaults — quote them
-  if (['VARCHAR', 'NVARCHAR', 'CHAR', 'NCHAR', 'TEXT', 'NTEXT', 'UUID'].includes(col.type)) {
-    const unquoted = dv.replace(/^['"]|['"]$/g, '');
-    return `@default("${unquoted.replace(/"/g, '\\"')}")`;
-  }
-
-  // Enum defaults — unquoted
-  if (col.type === 'ENUM') {
-    const unquoted = dv.replace(/^['"]|['"]$/g, '');
-    return `@default(${unquoted})`;
-  }
-
-  return `@default(${dv})`;
+/** A Prisma identifier — a letter, then letters, digits, _ — for any SQL name. */
+function identifier(name: string, prefix: string): string {
+  const cleaned = name.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!cleaned) return prefix;
+  return /^[A-Za-z]/.test(cleaned) ? cleaned : `${prefix}_${cleaned}`;
 }
 
-function refActionToPrisma(action: string): string | undefined {
+/** Names Prisma or its client claim: no model or enum may take them. */
+const RESERVED_TYPE_NAMES = new Set(['String', 'Boolean', 'Int', 'BigInt', 'Float', 'Decimal', 'DateTime', 'Json', 'Bytes', 'Unsupported', 'Prisma', 'PrismaClient']);
+
+/** The first of base, base2, base3 … not yet taken (taken is updated). */
+function unique(base: string, taken: Set<string>): string {
+  let name = base;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base}${i}`;
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+const str = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+const unquote = (s: string) => (/^'(?:[^']|'')*'$/.test(s) ? s.slice(1, -1).replace(/''/g, "'") : undefined);
+
+function defaultValueToPrisma(col: Column, prismaType: string, provider: PrismaProvider, enumValues?: Map<string, string>): string | undefined {
+  if (col.autoIncrement && (prismaType === 'Int' || prismaType === 'BigInt')) return '@default(autoincrement())';
+  if (!col.defaultValue) return undefined;
+
+  let dv = col.defaultValue.trim();
+  // MySQL expression defaults come in parentheses: (UUID()), ('{}')
+  while (/^\((.*)\)$/s.test(dv) && !/^\(.*\)\s*.+\(.*\)$/s.test(dv)) dv = dv.slice(1, -1).trim();
+  if (/^null$/i.test(dv)) return undefined;
+  const literal = unquote(dv);
+
+  // the expression as the DDL export writes it for this database (SYSDATE, sysutcdatetime() … translated)
+  const dbgenerated = () => `@default(dbgenerated(${str(defaultValueSql(col, DIALECT[provider]) ?? dv)}))`;
+  // now() is CURRENT_TIMESTAMP(3) in MySQL: only a DATETIME(3) / TIMESTAMP(3) takes it
+  if (prismaType === 'DateTime' && /^(?:now\(\)|current_timestamp(?:\(\s*\d*\s*\))?|localtimestamp|getdate\(\)|sysdatetime\(\)|systimestamp)$/i.test(dv)) {
+    return provider === 'mysql' && len(col) !== 3 ? dbgenerated() : '@default(now())';
+  }
+  if (prismaType === 'String' && /^(?:uuid\(\)|gen_random_uuid\(\)|uuid_generate_v4\(\)|newid\(\))$/i.test(dv)) return '@default(uuid())';
+  if (prismaType === 'Boolean') {
+    if (/^(?:true|1|'1'|b'1')$/i.test(dv)) return '@default(true)';
+    if (/^(?:false|0|'0'|b'0')$/i.test(dv)) return '@default(false)';
+  }
+  if (['Int', 'BigInt', 'Float', 'Decimal'].includes(prismaType)) {
+    const num = literal ?? dv;
+    if (/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(num)) return `@default(${num})`;
+  }
+  // Prisma writes a Json default unquoted for SQLite
+  if (prismaType === 'Json' && provider === 'sqlite' && literal !== undefined) return dbgenerated();
+  if ((prismaType === 'String' || prismaType === 'Json') && literal !== undefined) return `@default(${str(literal)})`;
+  if (prismaType === 'String' && /^-?\d+(?:\.\d+)?$/.test(dv)) return `@default(${str(dv)})`;
+  if (enumValues && literal !== undefined && enumValues.has(literal)) return `@default(${enumValues.get(literal)})`;
+  // anything else is an expression the database evaluates
+  return dbgenerated();
+}
+
+function refActionToPrisma(action: string, provider: PrismaProvider): string | undefined {
   switch (action) {
     case 'CASCADE': return 'Cascade';
     case 'SET NULL': return 'SetNull';
-    case 'RESTRICT': return 'Restrict';
+    // SQL Server has no RESTRICT: NO ACTION is what it does
+    case 'RESTRICT': return provider === 'sqlserver' ? 'NoAction' : 'Restrict';
     case 'NO ACTION': return 'NoAction';
+    case 'SET DEFAULT': return 'SetDefault';
     default: return undefined;
   }
 }
 
-// Generate a unique enum name from table + column
-function enumName(tableName: string, colName: string): string {
-  return toPascalCase(tableName) + toPascalCase(colName);
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** Column-id sets a table holds unique: the primary key, unique columns, unique keys and unique indexes. */
+function uniqueSets(table: Table): string[][] {
+  const pk = table.columns.filter((c) => c.primaryKey).map((c) => c.id);
+  return [
+    ...(pk.length ? [pk] : []),
+    ...table.columns.filter((c) => c.unique && !c.primaryKey).map((c) => [c.id]),
+    ...(table.uniqueKeys ?? []).map((uk) => uk.columnIds),
+    ...(table.indexes ?? []).filter((ix) => ix.unique).map((ix) => ix.columnIds),
+  ].filter((s) => s.length > 0);
 }
+
+const DEFAULT_SCHEMA: Partial<Record<PrismaProvider, string>> = { postgresql: 'public', sqlserver: 'dbo' };
 
 export function exportPrisma(schema: ERDSchema, options?: Partial<PrismaExportOptions>): string {
   const opts: PrismaExportOptions = { ...DEFAULT_OPTIONS, ...options };
+  const provider = opts.provider;
   const sections: string[] = [];
+  const tables = schema.tables;
 
-  // Collect all enums from columns
-  const enumBlocks = new Map<string, string[]>(); // enumName → values
-  for (const table of schema.tables) {
-    for (const col of table.columns) {
-      if (col.type === 'ENUM' && col.enumValues?.length) {
-        const eName = enumName(table.name, col.name);
-        if (!enumBlocks.has(eName)) {
-          enumBlocks.set(eName, col.enumValues);
-        }
-      }
-    }
-  }
+  // Multi-schema (PostgreSQL, SQL Server): every model and enum names its schema
+  const defaultSchema = DEFAULT_SCHEMA[provider];
+  // public / dbo / main of any database is the default schema (H2's PUBLIC is SQL Server's public role)
+  const isDefault = (schema?: string) => !schema || /^(?:public|dbo|main)$/i.test(schema);
+  const multiSchema = !!defaultSchema && tables.some((t) => !isDefault(t.schema));
+  const schemaOf = (t: Table) => (isDefault(t.schema) ? defaultSchema! : t.schema!);
 
-  // Emit enum blocks
-  for (const [name, values] of enumBlocks) {
-    const lines = [`enum ${name} {`];
-    for (const v of values) {
-      lines.push(`  ${v}`);
-    }
+  if (opts.includeDatasource) {
+    const lines = ['datasource db {', `  provider = "${provider}"`];
+    if (multiSchema) lines.push(`  schemas  = [${[...new Set(tables.map(schemaOf))].sort().map(str).join(', ')}]`);
     lines.push('}');
     sections.push(lines.join('\n'));
   }
 
-  // Build FK lookup: for each table, which tables reference it (for back-relations)
-  interface FkInfo {
+  // Model names: unique, PascalCase; a table in a named schema is told apart by it
+  const typeNames = new Set([...RESERVED_TYPE_NAMES].map((n) => n.toLowerCase()));
+  const modelName = new Map<string, string>();
+  for (const t of tables) {
+    const base = toPascalCase(identifier(t.name, 'T'));
+    const taken = typeNames.has(base.toLowerCase());
+    const qualified = !isDefault(t.schema) && taken ? toPascalCase(identifier(`${t.schema}_${t.name}`, 'T')) : base;
+    modelName.set(t.id, unique(qualified, typeNames));
+  }
+
+  // Field names per table: column fields first (in column order), relation fields after
+  const fieldNames = new Map<string, Set<string>>();
+  const columnField = new Map<string, Map<string, string>>();
+  for (const t of tables) {
+    const taken = new Set<string>();
+    const map = new Map<string, string>();
+    for (const c of t.columns) map.set(c.id, unique(identifier(c.name, 'c'), taken));
+    fieldNames.set(t.id, taken);
+    columnField.set(t.id, map);
+  }
+  const field = (t: Table, colId: string) => columnField.get(t.id)!.get(colId)!;
+
+  // A model needs something unique to be a Prisma model; without, it is @@ignore'd
+  const ignored = new Set(tables.filter((t) => uniqueSets(t).length === 0).map((t) => t.id));
+
+  // Enums: one per ENUM column, values made identifiers (@map keeps the real value)
+  const enumOf = new Map<string, { name: string; values: Map<string, string> }>();
+  if (provider !== 'sqlserver') {
+    for (const t of tables) {
+      for (const c of t.columns) {
+        if (c.type !== 'ENUM' || !c.enumValues?.length) continue;
+        const name = unique(toPascalCase(identifier(`${t.name}_${c.name}`, 'E')), typeNames);
+        const taken = new Set<string>();
+        const values = new Map<string, string>();
+        for (const v of c.enumValues) if (!values.has(v)) values.set(v, unique(identifier(v, 'v'), taken));
+        enumOf.set(c.id, { name, values });
+        const lines = [`enum ${name} {`];
+        for (const [value, id] of values) lines.push(`  ${id}${id !== value ? ` @map(${str(value)})` : ''}`);
+        // the type name the DDL export gives it (PostgreSQL)
+        if (provider === 'postgresql') lines.push('', `  @@map(${str(`${t.name}_${c.name}_enum`)})`);
+        if (multiSchema) lines.push(...(provider === 'postgresql' ? [] : ['']), `  @@schema(${str(schemaOf(t))})`);
+        lines.push('}');
+        sections.push(lines.join('\n'));
+      }
+    }
+  }
+
+  // Field types. The column as the DDL export writes it: a key on TEXT becomes VARCHAR(255)
+  // (MySQL, SQL Server); an identity NUMBER(p) is an integer — and so are FK columns referencing it,
+  // since Prisma wants a relation's fields of the referenced fields' type
+  const fieldType = new Map<string, PrismaTypeInfo>();
+  for (const t of tables) {
+    for (const c of t.columns) {
+      const col = writtenColumn(c, t, tables, DIALECT[provider]);
+      let info = mapColumnType(col, provider);
+      if (info.prismaType === '__ENUM__') info = enumOf.has(col.id) ? { prismaType: enumOf.get(col.id)!.name } : { prismaType: 'String' };
+      if (col.autoIncrement && info.prismaType === 'Decimal' && !col.scale) info = { prismaType: (len(col) ?? 10) > 9 ? 'BigInt' : 'Int' };
+      fieldType.set(c.id, info);
+    }
+  }
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const t of tables) {
+      for (const fk of t.foreignKeys) {
+        fk.columnIds.forEach((id, i) => {
+          const own = fieldType.get(id), ref = fieldType.get(fk.referencedColumnIds[i]);
+          if (own && ref && own.prismaType !== ref.prismaType) { fieldType.set(id, ref); changed = true; }
+        });
+      }
+    }
+  }
+
+  // Relations: each FK a relation field on its table and a back-relation on the referenced one
+  interface Relation {
     fk: ForeignKey;
-    srcTable: Table;
-    refTable: Table;
+    src: Table;
+    ref: Table;
+    srcCols: Column[];
+    refCols: Column[];
+    name?: string;
+    optional: boolean;
+    oneToOne: boolean;
+    forwardField: string;
+    backField: string;
   }
-  const allFks: FkInfo[] = [];
+  const relations: Relation[] = [];
+  const skipped = new Map<string, string[]>();
   if (opts.includeForeignKeys) {
-    for (const table of schema.tables) {
-      for (const fk of table.foreignKeys) {
-        const refTable = schema.tables.find(t => t.id === fk.referencedTableId);
-        if (refTable) {
-          allFks.push({ fk, srcTable: table, refTable });
+    const pairCount = new Map<string, number>();
+    const pairKey = (a: string, b: string) => [a, b].sort().join('|');
+    const candidates: Omit<Relation, 'name' | 'forwardField' | 'backField' | 'optional' | 'oneToOne'>[] = [];
+    for (const src of tables) {
+      for (const fk of src.foreignKeys) {
+        const ref = tables.find((t) => t.id === fk.referencedTableId);
+        const srcCols = fk.columnIds.map((id) => src.columns.find((c) => c.id === id));
+        const refCols = ref ? fk.referencedColumnIds.map((id) => ref.columns.find((c) => c.id === id)) : [];
+        if (!ref || srcCols.some((c) => !c) || refCols.some((c) => !c) || !srcCols.length || srcCols.length !== refCols.length) continue;
+        const why = ignored.has(src.id) || ignored.has(ref.id) ? 'a model without a unique key is @@ignore\'d'
+          : !uniqueSets(ref).some((s) => sameSet(s, fk.referencedColumnIds)) ? 'the referenced columns are not unique' : undefined;
+        if (why) {
+          const list = skipped.get(src.id) ?? [];
+          list.push(`// relation to ${ref.name} (${refCols.map((c) => c!.name).join(', ')}) left out: ${why}`);
+          skipped.set(src.id, list);
+          continue;
         }
+        // Prisma on SQL Server wants references in a unique key's own order: there the pairs are reordered to it
+        const sets = uniqueSets(ref);
+        const key = provider !== 'sqlserver' ? fk.referencedColumnIds
+          : sets.find((u) => u.join() === fk.referencedColumnIds.join()) ?? sets.find((u) => sameSet(u, fk.referencedColumnIds))!;
+        const order = key.map((id) => fk.referencedColumnIds.indexOf(id));
+        candidates.push({ fk, src, ref, srcCols: order.map((i) => srcCols[i]) as Column[], refCols: order.map((i) => refCols[i]) as Column[] });
+        pairCount.set(pairKey(src.id, ref.id), (pairCount.get(pairKey(src.id, ref.id)) ?? 0) + 1);
       }
+    }
+    for (const c of candidates) {
+      // Prisma needs a name for a self relation and wherever two models have more than one
+      const named = c.src.id === c.ref.id || (pairCount.get(pairKey(c.src.id, c.ref.id)) ?? 0) > 1;
+      const srcFields = c.srcCols.map((col) => field(c.src, col.id));
+      const name = named ? `${modelName.get(c.src.id)}_${srcFields.join('_')}` : undefined;
+      const single = c.srcCols.length === 1 ? c.srcCols[0].name : undefined;
+      const fromColumn = single && /^(.+?)_?(?:id|Id|ID)$/.exec(single)?.[1];
+      const forwardField = unique(toCamelCase(identifier(fromColumn || c.ref.name, 'r')), fieldNames.get(c.src.id)!);
+      const oneToOne = uniqueSets(c.src).some((s) => sameSet(s, c.fk.columnIds));
+      const plural = toCamelCase(identifier(c.src.name, 'r'));
+      const back = plural + (oneToOne || /s$/i.test(plural) ? '' : 's') + (named ? `By${toPascalCase(srcFields.join('_'))}` : '');
+      const backField = unique(back, fieldNames.get(c.ref.id)!);
+      relations.push({ ...c, name, optional: c.srcCols.some((col) => col.nullable), oneToOne, forwardField, backField });
     }
   }
 
-  // Count FKs per (srcTable, refTable) pair for relation naming
-  const fkCountMap = new Map<string, number>();
-  for (const { srcTable, refTable } of allFks) {
-    const key = `${srcTable.id}→${refTable.id}`;
-    fkCountMap.set(key, (fkCountMap.get(key) || 0) + 1);
-  }
-
-  // Track emitted relation names per pair
-  const emittedRelNames = new Map<string, number>();
-
-  for (const table of schema.tables) {
+  for (const table of tables) {
     const lines: string[] = [];
+    const mName = modelName.get(table.id)!;
 
-    // Table comment
     if (opts.includeComments && table.comment) {
-      for (const line of table.comment.split('\n')) {
-        lines.push(`/// ${line}`);
-      }
+      for (const line of table.comment.split('\n')) lines.push(`/// ${line}`);
     }
+    lines.push(`model ${mName} {`);
 
-    const modelName = toPascalCase(table.name);
-    lines.push(`model ${modelName} {`);
-
-    // Check if table name differs from PascalCase model name
-    const needsMapTable = modelName !== table.name;
-
-    // Detect composite PK (>1 PK columns → use @@id, not @id)
-    const pkCols = table.columns.filter(c => c.primaryKey);
+    const pkCols = table.columns.filter((c) => c.primaryKey);
     const isCompositePk = pkCols.length > 1;
+    const declaredUnique: string[][] = pkCols.length ? [pkCols.map((c) => c.id)] : [];
 
-    // Columns
-    for (const col of table.columns) {
-      // Column comment
-      if (opts.includeComments && col.comment) {
-        lines.push(`  /// ${col.comment}`);
+    for (const modelCol of table.columns) {
+      if (opts.includeComments && modelCol.comment) {
+        for (const line of modelCol.comment.split('\n')) lines.push(`  /// ${line}`);
       }
+      const col = writtenColumn(modelCol, table, tables, DIALECT[provider]);
+      const { prismaType, nativeHint } = fieldType.get(col.id)!;
+      const enumInfo = enumOf.get(col.id);
 
-      const typeInfo = mapColumnType(col);
-      let prismaType = typeInfo.prismaType;
-
-      // Handle ENUM — reference generated enum name
-      if (prismaType === '__ENUM__') {
-        prismaType = enumName(table.name, col.name);
-      }
-
-      // Optional suffix
-      const typeSuffix = col.nullable ? '?' : '';
       const attrs: string[] = [];
-
-      // @id (only for single-column PK)
       if (col.primaryKey && !isCompositePk) attrs.push('@id');
-
-      // @unique
-      if (col.unique && !col.primaryKey) attrs.push('@unique');
-
-      // @default
-      const defStr = defaultValueToPrisma(col);
+      if (col.unique && !col.primaryKey) {
+        attrs.push('@unique');
+        declaredUnique.push([col.id]);
+      }
+      const defStr = defaultValueToPrisma(col, prismaType, provider, enumInfo?.values);
       if (defStr) attrs.push(defStr);
-
       // ON UPDATE CURRENT_TIMESTAMP is what Prisma's @updatedAt does
       if (prismaType === 'DateTime' && col.onUpdate && /^current_timestamp\b/i.test(col.onUpdate.trim())) attrs.push('@updatedAt');
+      const fieldName = field(table, col.id);
+      if (fieldName !== col.name) attrs.push(`@map(${str(col.name)})`);
+      if (nativeHint) attrs.push(nativeHint);
 
-      // @map if column name differs from field name (non-camelCase)
-      // We keep column names as-is (no camelCase conversion)
-
-      // @db.* native type hint
-      if (typeInfo.nativeHint) attrs.push(typeInfo.nativeHint);
-
-      const attrStr = attrs.length > 0 ? ' ' + attrs.join(' ') : '';
-      lines.push(`  ${col.name} ${prismaType}${typeSuffix}${attrStr}`);
+      lines.push(`  ${fieldName} ${prismaType}${col.nullable ? '?' : ''}${attrs.length ? ' ' + attrs.join(' ') : ''}`);
     }
 
-    // Relation fields for FKs originating from this table
-    if (opts.includeForeignKeys) {
-      const tableFks = allFks.filter(f => f.srcTable.id === table.id);
-      for (const { fk, refTable } of tableFks) {
-        const srcCols = fk.columnIds
-          .map(id => table.columns.find(c => c.id === id))
-          .filter((c): c is Column => !!c);
-        const refCols = fk.referencedColumnIds
-          .map(id => refTable.columns.find(c => c.id === id))
-          .filter((c): c is Column => !!c);
-
-        if (srcCols.length === 0 || refCols.length === 0) continue;
-
-        const refModelName = toPascalCase(refTable.name);
-        const fieldName = toCamelCase(refTable.name);
-
-        // Relation name if there are multiple FKs to the same target
-        const pairKey = `${table.id}→${refTable.id}`;
-        const pairCount = fkCountMap.get(pairKey) || 1;
-        let relName = '';
-        if (pairCount > 1) {
-          const idx = emittedRelNames.get(pairKey) || 0;
-          emittedRelNames.set(pairKey, idx + 1);
-          relName = `"${refModelName}_${srcCols.map(c => c.name).join('_')}"`;
-        }
-
-        const fieldsStr = srcCols.map(c => c.name).join(', ');
-        const refsStr = refCols.map(c => c.name).join(', ');
-
-        const relParts = [
-          relName ? `name: ${relName}, ` : '',
-          `fields: [${fieldsStr}], references: [${refsStr}]`,
-        ];
-
-        const onDel = refActionToPrisma(fk.onDelete);
-        const onUpd = refActionToPrisma(fk.onUpdate);
-        if (onDel && onDel !== 'Restrict') relParts.push(`, onDelete: ${onDel}`);
-        if (onUpd && onUpd !== 'Restrict') relParts.push(`, onUpdate: ${onUpd}`);
-
-        lines.push(`  ${fieldName} ${refModelName} @relation(${relParts.join('')})`);
-      }
-
-      // Back-relation fields: other tables referencing this one
-      const incomingFks = allFks.filter(f => f.refTable.id === table.id);
-      // Group by source table
-      const incomingByTable = new Map<string, FkInfo[]>();
-      for (const fkInfo of incomingFks) {
-        const arr = incomingByTable.get(fkInfo.srcTable.id) || [];
-        arr.push(fkInfo);
-        incomingByTable.set(fkInfo.srcTable.id, arr);
-      }
-
-      for (const [, fkInfos] of incomingByTable) {
-        const srcTable = fkInfos[0].srcTable;
-        const srcModelName = toPascalCase(srcTable.name);
-        const backFieldName = toCamelCase(srcTable.name) + 's';
-
-        if (fkInfos.length === 1) {
-          lines.push(`  ${backFieldName} ${srcModelName}[]`);
-        } else {
-          // Multiple FKs from same source table — need relation names
-          for (const { fk } of fkInfos) {
-            const srcCols = fk.columnIds
-              .map(id => srcTable.columns.find(c => c.id === id))
-              .filter((c): c is Column => !!c);
-            const relName = `${srcModelName}_${srcCols.map(c => c.name).join('_')}`;
-            const fieldSuffix = srcCols.map(c => toPascalCase(c.name)).join('');
-            lines.push(`  ${backFieldName}By${fieldSuffix} ${srcModelName}[] @relation("${relName}")`);
-          }
-        }
-      }
+    for (const r of relations.filter((x) => x.src.id === table.id)) {
+      const parts = [
+        ...(r.name ? [`name: ${str(r.name)}`] : []),
+        `fields: [${r.srcCols.map((c) => field(r.src, c.id)).join(', ')}]`,
+        `references: [${r.refCols.map((c) => field(r.ref, c.id)).join(', ')}]`,
+        // SQLite has no named foreign keys in Prisma
+        ...(r.fk.name && provider !== 'sqlite' ? [`map: ${str(r.fk.name)}`] : []),
+      ];
+      const actions = writtenReferentialActions(r.fk, tables, DIALECT[provider]);
+      // SQL Server: a self relation cannot cascade
+      const self = provider === 'sqlserver' && r.src.id === r.ref.id;
+      const onDel = refActionToPrisma(self ? 'NO ACTION' : actions.onDelete, provider);
+      const onUpd = refActionToPrisma(self ? 'NO ACTION' : actions.onUpdate, provider);
+      // SET NULL on a required column is refused by the database as well: left to its default
+      if (onDel && !(onDel === 'SetNull' && !r.optional)) parts.push(`onDelete: ${onDel}`);
+      if (onUpd && !(onUpd === 'SetNull' && !r.optional)) parts.push(`onUpdate: ${onUpd}`);
+      lines.push(`  ${r.forwardField} ${modelName.get(r.ref.id)}${r.optional ? '?' : ''} @relation(${parts.join(', ')})`);
     }
-
-    // Composite PK (@@id)
-    if (isCompositePk) {
-      lines.push(`  @@id([${pkCols.map(c => c.name).join(', ')}])`);
+    for (const r of relations.filter((x) => x.ref.id === table.id)) {
+      lines.push(`  ${r.backField} ${modelName.get(r.src.id)}${r.oneToOne ? '?' : '[]'}${r.name ? ` @relation(name: ${str(r.name)})` : ''}`);
     }
+    for (const note of skipped.get(table.id) ?? []) lines.push(`  ${note}`);
 
-    // No PK warning
-    if (pkCols.length === 0) {
-      lines.push('  // WARNING: No primary key defined. Prisma requires @id or @@id.');
+    if (isCompositePk) lines.push(`  @@id([${pkCols.map((c) => field(table, c.id)).join(', ')}])`);
+
+    const keyLine = (kind: '@@unique' | '@@index', colIds: string[], name?: string) =>
+      `  ${kind}([${colIds.map((id) => field(table, id)).join(', ')}]${name ? `, map: ${str(name)}` : ''})`;
+    for (const uk of table.uniqueKeys ?? []) {
+      const ids = uk.columnIds.filter((id) => table.columns.some((c) => c.id === id));
+      if (!ids.length || declaredUnique.some((s) => s.join() === ids.join())) continue;
+      declaredUnique.push(ids);
+      lines.push(keyLine('@@unique', ids, uk.name));
     }
-
-    // Composite unique keys (@@unique)
-    if (table.uniqueKeys) {
-      for (const uk of table.uniqueKeys) {
-        const ukColNames = uk.columnIds
-          .map(id => table.columns.find(c => c.id === id))
-          .filter((c): c is Column => !!c)
-          .map(c => c.name);
-        if (ukColNames.length < 2) continue;
-        lines.push(`  @@unique([${ukColNames.join(', ')}])`);
-      }
-    }
-
-    // Indexes (@@index)
-    if (opts.includeIndexes && table.indexes) {
-      for (const idx of table.indexes) {
-        const idxColNames = idx.columnIds
-          .map(id => table.columns.find(c => c.id === id))
-          .filter((c): c is Column => !!c)
-          .map(c => c.name);
-        if (idxColNames.length === 0) continue;
+    if (opts.includeIndexes) {
+      const declaredIndexes: string[][] = [];
+      for (const idx of table.indexes ?? []) {
+        const ids = idx.columnIds.filter((id) => table.columns.some((c) => c.id === id));
+        if (!ids.length) continue;
         if (idx.unique) {
-          lines.push(`  @@unique([${idxColNames.join(', ')}])`);
+          if (declaredUnique.some((s) => s.join() === ids.join())) continue;
+          declaredUnique.push(ids);
+          lines.push(keyLine('@@unique', ids, idx.name));
         } else {
-          lines.push(`  @@index([${idxColNames.join(', ')}])`);
+          if (declaredIndexes.some((s) => s.join() === ids.join())) continue;
+          declaredIndexes.push(ids);
+          lines.push(keyLine('@@index', ids, idx.name));
         }
       }
     }
 
-    // @@map if table name is not PascalCase
-    if (needsMapTable) {
-      lines.push(`  @@map("${table.name}")`);
+    if (ignored.has(table.id)) {
+      lines.push('  // no primary or unique key: Prisma needs one to use the model');
+      lines.push('  @@ignore');
     }
+    if (mName !== table.name) lines.push(`  @@map(${str(table.name)})`);
+    if (multiSchema) lines.push(`  @@schema(${str(schemaOf(table))})`);
 
     lines.push('}');
     sections.push(lines.join('\n'));

@@ -48,7 +48,8 @@ describe('real dumps — mysqldump', () => {
     const orders = r.table('orders');
     expect(fk(r.tables, orders, ['user_id'])).toEqual({ to: 'users', toCols: ['id'], onDelete: 'CASCADE', onUpdate: 'CASCADE' });
     expect(col(orders, 'total').check).toMatch(/total`?\s*>=\s*0/);
-    expect(index(orders, 'fk_orders_user').cols).toEqual(['user_id']);
+    // the index InnoDB made for the FK (named after it) is not an index of the model
+    expect(orders.indexes.map((ix) => ix.name)).not.toContain('fk_orders_user');
     expect(pk(r.table('order_items'))).toEqual(['order_id', 'line_no']);
     expect(fk(r.tables, r.table('shipments'), ['order_id', 'line_no'])).toMatchObject({ to: 'order_items', toCols: ['order_id', 'line_no'], onDelete: 'SET NULL' });
   });

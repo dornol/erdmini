@@ -119,6 +119,7 @@ export function addColumn(
     primaryKey?: boolean;
     unique?: boolean;
     autoIncrement?: boolean;
+    unsigned?: boolean;
     defaultValue?: string;
     onUpdate?: string;
     comment?: string;
@@ -141,6 +142,7 @@ export function addColumn(
     primaryKey: column?.primaryKey ?? false,
     unique: column?.unique ?? false,
     autoIncrement: column?.autoIncrement ?? false,
+    ...(column?.unsigned ? { unsigned: true } : {}),
     defaultValue: column?.defaultValue,
     ...(column?.onUpdate ? { onUpdate: column.onUpdate } : {}),
     comment: column?.comment,
@@ -223,6 +225,7 @@ export function addForeignKey(
     referencedColumnIds: string[];
     onDelete?: ReferentialAction;
     onUpdate?: ReferentialAction;
+    name?: string;
   },
 ): { schema: ERDSchema; fkId: string } | null {
   const table = schema.tables.find(t => t.id === tableId);
@@ -239,6 +242,7 @@ export function addForeignKey(
     referencedColumnIds: fk.referencedColumnIds,
     onDelete: fk.onDelete || 'RESTRICT',
     onUpdate: fk.onUpdate || 'RESTRICT',
+    ...(fk.name?.trim() ? { name: fk.name.trim() } : {}),
   };
 
   return {
@@ -440,6 +444,8 @@ export function updateForeignKey(
     onDelete?: ReferentialAction;
     onUpdate?: ReferentialAction;
     label?: string;
+    /** '' clears the name: the exports name the constraint fk_<table>_<columns> again */
+    name?: string;
   },
 ): ERDSchema | null {
   const table = schema.tables.find(t => t.id === tableId);
@@ -455,9 +461,13 @@ export function updateForeignKey(
       if (t.id !== tableId) return t;
       return {
         ...t,
-        foreignKeys: t.foreignKeys.map(f =>
-          f.id === fkId ? { ...f, ...patch } : f
-        ),
+        foreignKeys: t.foreignKeys.map(f => {
+          if (f.id !== fkId) return f;
+          const next: ForeignKey = { ...f, ...patch };
+          if (patch.name !== undefined && !patch.name.trim()) delete next.name;
+          else if (next.name) next.name = next.name.trim();
+          return next;
+        }),
       };
     }),
     updatedAt: now(),

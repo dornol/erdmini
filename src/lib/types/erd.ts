@@ -22,6 +22,9 @@ export const COLUMN_TYPES: ColumnType[] = [
 /** A column length, or 'MAX' for SQL Server's VARCHAR(MAX) / NVARCHAR(MAX) / VARBINARY(MAX). */
 export type ColumnLength = number | 'MAX';
 
+/** The types MySQL and MariaDB take UNSIGNED on. */
+export const UNSIGNED_TYPES: ReadonlySet<string> = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'BIGINT', 'DECIMAL', 'NUMERIC', 'FLOAT', 'DOUBLE']);
+
 export interface Column {
   id: string;
   name: string;
@@ -33,6 +36,8 @@ export interface Column {
   primaryKey: boolean;
   unique: boolean;
   autoIncrement: boolean;
+  /** MySQL / MariaDB UNSIGNED (numeric types only, see UNSIGNED_TYPES): other databases have no unsigned types */
+  unsigned?: boolean;
   defaultValue?: string;
   /** MySQL / MariaDB `ON UPDATE CURRENT_TIMESTAMP`: the value the row gets on every update */
   onUpdate?: string;
@@ -93,6 +98,8 @@ export interface ForeignKey {
   onDelete: ReferentialAction;
   onUpdate: ReferentialAction;
   label?: string;
+  /** Constraint name; without one the exports name it fk_<table>_<columns>. */
+  name?: string;
 }
 
 export interface Table {

@@ -9,7 +9,7 @@ import { canvasState } from '$lib/store/canvas.svelte';
 // Ops
 import { createTable, pasteTables, deleteTableOp, deleteTablesOp, duplicateTableOp, moveTableOp, moveTablesOp, cleanupOrphanedGroupColors } from '$lib/store/ops/table-ops';
 import { addColumnOp, updateColumnOp, deleteColumnOp, moveColumnUpOp, moveColumnDownOp, moveColumnToIndexOp, duplicateColumnOp } from '$lib/store/ops/column-ops';
-import { addForeignKeyOp, updateForeignKeyOp, updateFkLabelOp, deleteForeignKeyOp, addUniqueKeyOp, deleteUniqueKeyOp, addIndexOp, deleteIndexOp } from '$lib/store/ops/fk-ops';
+import { addForeignKeyOp, updateForeignKeyOp, updateFkLabelOp, updateFkNameOp, deleteForeignKeyOp, addUniqueKeyOp, deleteUniqueKeyOp, addIndexOp, deleteIndexOp } from '$lib/store/ops/fk-ops';
 import { createMemo, deleteMemoOp, deleteMemosOp, updateMemoOp, attachMemoOp, detachMemoOp } from '$lib/store/ops/memo-ops';
 import { addDomainOp, updateDomainOp, deleteDomainOp } from '$lib/store/ops/domain-ops';
 import { addSchemaOp, renameSchemaOp, reorderSchemasOp, deleteSchemaOp, updateTableSchemaOp } from '$lib/store/ops/schema-ns-ops';
@@ -405,6 +405,13 @@ class ERDStore {
     updateForeignKeyOp(this.schema, tableId, fkId, columnIds, referencedTableId, referencedColumnIds, onDelete, onUpdate);
     const table = this._t(tableId);
     const fk = table?.foreignKeys.find((f) => f.id === fkId);
+    if (fk) this._emitOp({ kind: 'update-fk', tableId, fk: { ...fk } });
+  }
+
+  /** The constraint name the DDL export writes; '' goes back to fk_<table>_<columns>. */
+  updateFkName(tableId: string, fkId: string, name: string) {
+    updateFkNameOp(this.schema, tableId, fkId, name);
+    const fk = this._t(tableId)?.foreignKeys.find((f) => f.id === fkId);
     if (fk) this._emitOp({ kind: 'update-fk', tableId, fk: { ...fk } });
   }
 

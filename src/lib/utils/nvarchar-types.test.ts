@@ -760,7 +760,7 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'name', type: 'NVARCHAR', length: 200 }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NVarChar(200)');
   });
 
@@ -769,7 +769,7 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'name', type: 'NVARCHAR', length: 255 }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NVarChar(255)');
   });
 
@@ -778,17 +778,17 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'code', type: 'NCHAR', length: 10 }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     expect(prisma).toContain('@db.NChar(10)');
   });
 
-  it('NTEXT exports with @db.NText hint', () => {
+  it('NTEXT exports as the NVARCHAR(MAX) the DDL export writes', () => {
     const schema = makeSchema([
       makeCol({ id: 'c1', name: 'id', type: 'INT', primaryKey: true }),
       makeCol({ id: 'c2', name: 'bio', type: 'NTEXT' }),
     ]);
-    const prisma = exportPrisma(schema);
-    expect(prisma).toContain('@db.NText');
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
+    expect(prisma).toContain('@db.NVarChar(Max)');
   });
 
   it('all NVARCHAR types map to Prisma String', () => {
@@ -798,7 +798,7 @@ describe('Prisma export — NVARCHAR/NCHAR/NTEXT', () => {
       makeCol({ id: 'c3', name: 'b', type: 'NCHAR' }),
       makeCol({ id: 'c4', name: 'c', type: 'NTEXT' }),
     ]);
-    const prisma = exportPrisma(schema);
+    const prisma = exportPrisma(schema, { provider: 'sqlserver' });
     // All should be String type (3 String fields + 1 Int)
     const stringCount = (prisma.match(/String/g) || []).length;
     expect(stringCount).toBe(3);

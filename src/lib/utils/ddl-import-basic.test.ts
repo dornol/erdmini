@@ -42,8 +42,8 @@ describe('normalizeType', () => {
     expect(normalizeType('DATETIME2')).toBe('TIMESTAMP');
   });
 
-  it('maps TIMESTAMPTZ → TIMESTAMP', () => {
-    expect(normalizeType('TIMESTAMPTZ')).toBe('TIMESTAMP');
+  it('maps TIMESTAMPTZ → DATETIMEOFFSET (it keeps the time zone)', () => {
+    expect(normalizeType('TIMESTAMPTZ')).toBe('DATETIMEOFFSET');
   });
 
   it('maps NUMERIC → NUMERIC', () => {

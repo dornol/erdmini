@@ -232,7 +232,7 @@ model Review {
     const role = findCol(user, 'role');
     expect(role.type).toBe('ENUM');
     expect(role.enumValues).toEqual(['USER', 'ADMIN', 'SELLER']);
-    expect(role.defaultValue).toBe('USER');
+    expect(role.defaultValue).toBe("'USER'");
 
     const active = findCol(user, 'active');
     expect(active.type).toBe('BOOLEAN');

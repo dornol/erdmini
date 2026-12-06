@@ -1,5 +1,5 @@
-import type { ColumnType, ERDSchema } from '$lib/types/erd';
-import { DIALECT_COLUMN_TYPES } from '$lib/types/erd';
+import type { Column, ColumnType, ERDSchema } from '$lib/types/erd';
+import { DIALECT_COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
 import type { EffectiveNamingRules, NamingConvention } from '$lib/types/naming-rules';
 import { validateHierarchy } from '$lib/utils/domain-hierarchy';
 
@@ -341,14 +341,16 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
       for (let i = 0; i < fk.columnIds.length; i++) {
         const srcCol = colById.get(fk.columnIds[i]);
         const refCol = refColById.get(fk.referencedColumnIds[i]);
-        if (srcCol && refCol && typeGroup(srcCol.type) !== typeGroup(refCol.type)) {
+        // MySQL refuses an FK between a signed and an UNSIGNED column as well
+        const sign = (c: Column) => (c.unsigned && UNSIGNED_TYPES.has(c.type) ? ' UNSIGNED' : '');
+        if (srcCol && refCol && (typeGroup(srcCol.type) !== typeGroup(refCol.type) || sign(srcCol) !== sign(refCol))) {
           issues.push({
             id: nextId(),
             severity: 'warning',
             ruleId: 'fk-type-mismatch',
             tableId: table.id,
             columnId: srcCol.id,
-            message: `${table.name}.${srcCol.name}(${srcCol.type}) → ${refTable.name}.${refCol.name}(${refCol.type})`,
+            message: `${table.name}.${srcCol.name}(${srcCol.type}${sign(srcCol)}) → ${refTable.name}.${refCol.name}(${refCol.type}${sign(refCol)})`,
           });
         }
       }

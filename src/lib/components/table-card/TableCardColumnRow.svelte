@@ -94,7 +94,7 @@
   <!-- Type + nullable indicator -->
   {#if canvasState.columnDisplayMode !== 'names-only'}
     <span class="col-type">
-      {col.type}{col.length ? `(${col.length})` : ''}{col.nullable ? '?' : ''}
+      {col.type}{col.length ? `(${col.length})` : ''}{col.unsigned ? ' UN' : ''}{col.nullable ? '?' : ''}
     </span>
 
     <!-- Attribute badges: UQ / AI / CK -->
@@ -129,7 +129,7 @@
 
     <div class="tt-row">
       <span class="tt-label">{m.column_type()}</span>
-      <span class="tt-mono">{col.type}{col.length ? `(${col.length})` : ''}</span>
+      <span class="tt-mono">{col.type}{col.length ? `(${col.length})` : ''}{col.unsigned ? ' UNSIGNED' : ''}</span>
     </div>
     <div class="tt-row">
       <span class="tt-label">{m.tt_nullable()}</span>

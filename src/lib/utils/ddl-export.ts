@@ -1,4 +1,5 @@
 import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
+import { UNSIGNED_TYPES } from '$lib/types/erd';
 import { isMaxLength, withoutMaxLength } from './column-length';
 import { checkSql, defaultValueSql, isJsonValidCheck } from './ddl-export-expr';
 
@@ -164,6 +165,36 @@ function cascadeConflicts(allTables: Table[], dialect: Dialect): ExportPlan['dow
   return result;
 }
 
+/**
+ * The column as the export writes it: identity DECIMAL(p,0) as an integer,
+ * unbounded key columns as bounded strings. Migration SQL compares and writes
+ * these, so that it ends where a fresh export starts.
+ */
+export function writtenColumn(col: Column, table: Table, allTables: Table[], dialect: Dialect): Column {
+  const intType = exportPlan(allTables, dialect).integerColumns.get(col.id);
+  if (intType) return { ...col, type: intType, length: undefined, scale: undefined };
+  return keyColumnIds(table, allTables).has(col.id) ? keyableColumn(col, dialect) : col;
+}
+
+/** The ON DELETE / ON UPDATE actions a foreign key is written with: SQL Server's cascade conflicts become NO ACTION. */
+export function writtenReferentialActions(fk: ForeignKey, allTables: Table[], dialect: Dialect): { onDelete: ReferentialAction; onUpdate: ReferentialAction } {
+  const dropped = exportPlan(allTables, dialect).downgraded.get(fk.id);
+  return { onDelete: dropped?.onDelete ? 'NO ACTION' : fk.onDelete, onUpdate: dropped?.onUpdate ? 'NO ACTION' : fk.onUpdate };
+}
+
+/** Names of UNIQUE and CHECK constraints the model does not name. */
+export const uniqueConstraintName = (tableName: string, columnNames: string[]) => `uq_${tableName}_${columnNames.join('_')}`;
+export const checkConstraintName = (tableName: string, columnName: string) => `ck_${tableName}_${columnName}`;
+
+/**
+ * H2 cannot drop a constraint it named itself from a script (it has no
+ * dynamic SQL), so UNIQUE and CHECK constraints are named there; the other
+ * databases find them by their columns and keep their own names.
+ */
+function constraintPrefix(dialect: Dialect, name: string, opts: DDLExportOptions): string {
+  return dialect === 'h2' ? `${kw('CONSTRAINT', opts.upperCaseKeywords)} ${q(name, opts.quoteStyle)} ` : '';
+}
+
 function keyColumnIds(table: Table, allTables: Table[]): Set<string> {
   const ids = new Set<string>();
   for (const c of table.columns) if (c.primaryKey || c.unique) ids.add(c.id);
@@ -185,6 +216,9 @@ export function kw(keyword: string, upper: boolean): string {
 }
 
 export function columnTypeSql(col: Column, dialect: Dialect, upper: boolean, tableName?: string): string {
+  if (col.unsigned && (dialect === 'mysql' || dialect === 'mariadb') && UNSIGNED_TYPES.has(col.type)) {
+    return `${columnTypeSql({ ...col, unsigned: false }, dialect, upper, tableName)} ${kw('UNSIGNED', upper)}`;
+  }
   // VARCHAR(MAX) & co. exist only in SQL Server; elsewhere use the unbounded type of the same kind
   if (isMaxLength(col) && dialect !== 'mssql') {
     if ((dialect === 'mysql' || dialect === 'mariadb') && col.type !== 'VARBINARY') return kw('LONGTEXT', upper);
@@ -385,7 +419,7 @@ export function columnSql(col: Column, dialect: Dialect, opts: DDLExportOptions,
 
   const check = columnCheck(col, table, dialect, qs);
   if (check?.inline) {
-    parts.push(`${kw('CHECK', up)} (${check.sql})`);
+    parts.push(`${constraintPrefix(dialect, checkConstraintName(table?.name ?? tableName ?? '', col.name), opts)}${kw('CHECK', up)} (${check.sql})`);
   }
 
   if (opts.includeComments && col.comment && (dialect === 'mysql' || dialect === 'mariadb')) {
@@ -429,12 +463,8 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
   const lines: string[] = [];
   const tq = qualifiedTableName(table, dialect, qs);
 
-  const keyed = keyColumnIds(table, allTables);
-  const { integerColumns } = exportPlan(allTables, dialect);
   for (const col of table.columns) {
-    const intType = integerColumns.get(col.id);
-    const written = intType ? { ...col, type: intType, length: undefined, scale: undefined } : keyed.has(col.id) ? keyableColumn(col, dialect) : col;
-    lines.push(columnSql(written, dialect, opts, domains, table.name, table));
+    lines.push(columnSql(writtenColumn(col, table, allTables, dialect), dialect, opts, domains, table.name, table));
   }
 
   // SQLite: auto-increment PK is inline, skip from table-level PK clause
@@ -448,7 +478,7 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
 
   const uqCols = table.columns.filter((c) => c.unique && !c.primaryKey);
   for (const col of uqCols) {
-    lines.push(`${ind}${kw('UNIQUE', up)} (${q(col.name, qs)})`);
+    lines.push(`${ind}${constraintPrefix(dialect, uniqueConstraintName(table.name, [col.name]), opts)}${kw('UNIQUE', up)} (${q(col.name, qs)})`);
   }
 
   // Composite unique keys
@@ -462,7 +492,8 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
       if (uk.name) {
         lines.push(`${ind}${kw('CONSTRAINT', up)} ${q(uk.name, qs)} ${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
       } else {
-        lines.push(`${ind}${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
+        const names = uk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
+        lines.push(`${ind}${constraintPrefix(dialect, uniqueConstraintName(table.name, names), opts)}${kw('UNIQUE', up)} (${ukColNames.join(', ')})`);
       }
     }
   }
@@ -470,7 +501,7 @@ export function createTableSql(table: Table, dialect: Dialect, opts: DDLExportOp
   // CHECKs that name other columns than their own are table constraints
   for (const col of table.columns) {
     const check = columnCheck(col, table, dialect, qs);
-    if (check && !check.inline) lines.push(`${ind}${kw('CHECK', up)} (${check.sql})`);
+    if (check && !check.inline) lines.push(`${ind}${constraintPrefix(dialect, checkConstraintName(table.name, col.name), opts)}${kw('CHECK', up)} (${check.sql})`);
   }
 
   // SQLite has no ALTER TABLE … ADD CONSTRAINT: foreign keys go inside CREATE TABLE
@@ -546,7 +577,7 @@ export function foreignKeyClause(table: Table, fk: ForeignKey, dialect: Dialect,
   const srcCols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id));
   const refCols = fk.referencedColumnIds.map((id) => refTable.columns.find((c) => c.id === id));
   if (srcCols.some((c) => !c) || refCols.some((c) => !c)) return undefined;
-  const name = `fk_${table.name}_${srcCols.map((c) => c!.name).join('_')}`;
+  const name = fk.name || `fk_${table.name}_${srcCols.map((c) => c!.name).join('_')}`;
   const refName = dialect === 'h2' && table.schema && table.schema !== 'PUBLIC' && !isForeignDefaultSchema(table.schema, dialect) && (!refTable.schema || isForeignDefaultSchema(refTable.schema, dialect))
     ? `${q('PUBLIC', qs)}.${q(refTable.name, qs)}`
     : qualifiedTableName(refTable, dialect, qs);
@@ -607,6 +638,14 @@ export function exportDDL(schema: ERDSchema, dialect: Dialect, options?: Partial
       } else {
         sections.push(`IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '${sn}') EXEC('CREATE SCHEMA ${sn}');`);
       }
+    }
+  }
+
+  // UNSIGNED is MySQL's: elsewhere the column is signed, and the upper half of its range does not fit
+  if (dialect !== 'mysql' && dialect !== 'mariadb') {
+    const unsigned = schema.tables.flatMap((t) => t.columns.filter((c) => c.unsigned && UNSIGNED_TYPES.has(c.type)).map((c) => `${t.name}.${c.name}`));
+    if (unsigned.length) {
+      sections.unshift(`-- NOTE: ${dialect} has no UNSIGNED types, written signed: ${unsigned.join(', ')}`);
     }
   }
 

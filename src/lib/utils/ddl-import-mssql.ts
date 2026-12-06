@@ -1,3 +1,4 @@
+import { splitSqlStatements, stripSqlComments } from './sql-text';
 import type { ColumnLength, ColumnType, ReferentialAction } from '$lib/types/erd';
 import { parseRefAction } from './ddl-import-types';
 
@@ -107,11 +108,8 @@ function stripKeywordWithParens(sql: string, keyword: RegExp): string {
 
 /** Clean MSSQL-specific syntax that node-sql-parser can't handle */
 export function cleanMSSQLSyntax(sql: string): string {
-  // Strip SQL single-line comments (they contain keywords that confuse cleanup regexes)
-  sql = sql.replace(/--.*$/gm, '');
-
-  // Strip block comments
-  sql = sql.replace(/\/\*[\s\S]*?\*\//g, '');
+  // Strip comments (they contain keywords that confuse cleanup regexes), not '--' in strings
+  sql = stripSqlComments(sql);
 
   // Strip [bracket] identifiers → bare names (preserve reserved words as double-quoted)
   // Excludes SQL structural keywords (PRIMARY, UNIQUE, etc.) that appear in constraint/filegroup contexts
@@ -321,7 +319,7 @@ export function preprocessMSSQL(sql: string): MSSQLPreprocessResult {
   const batches: string[] = [];
   for (const goBatch of goBatches) {
     // Further split by semicolons to handle multiple statements within a batch
-    const stmtParts = goBatch.split(/;\s*/).filter((s) => s.trim());
+    const stmtParts = splitSqlStatements(goBatch);
     batches.push(...stmtParts);
   }
 
