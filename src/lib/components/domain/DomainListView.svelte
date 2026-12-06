@@ -147,7 +147,7 @@
                       <button class="doc-icon" title={m.domain_has_docs()} onclick={(e) => { e.stopPropagation(); onToggleExpanded(domain.id); }}>&#x1F4CB;</button>
                     {/if}
                   </td>
-                  <td class="td-mono">{domain.type}</td>
+                  <td class="td-mono">{domain.type}{domain.unsigned ? ' UN' : ''}</td>
                   <td class="td-mono">{domain.length ?? '—'}</td>
                   <td class="td-null">{domain.nullable ? 'NULL' : 'NOT NULL'}</td>
                   <td class="td-badge">{#if domain.primaryKey}<span class="badge pk">PK</span>{/if}</td>

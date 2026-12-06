@@ -272,6 +272,7 @@
   "lint_circular_fk": "循环FK引用",
   "lint_empty_table": "空表（无列）",
   "lint_fk_type_mismatch": "FK列类型不匹配",
+  "lint_duplicate_fk_name": "FK约束名称重复",
   "lint_nullable_pk": "可为空的PK列",
   "lint_fk_column_count_mismatch": "FK列数不匹配",
   "lint_fk_references_non_unique": "FK引用非唯一列",

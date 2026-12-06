@@ -403,7 +403,8 @@ describe('exportDBML', () => {
         }),
       ]);
       const out = exportDBML(schema);
-      expect(out).toContain('// User accounts');
+      // a Note in the table, which the import reads back (a // comment is dropped)
+      expect(out).toContain("  Note: 'User accounts'\n}");
     });
 
     it('should not output comments when includeComments is false', () => {

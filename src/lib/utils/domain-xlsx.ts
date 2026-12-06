@@ -1,6 +1,7 @@
 import { parseDomainDimension, DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from './domain-dimensions';
 import * as XLSX from 'xlsx';
 import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
+import { UNSIGNED_TYPES } from '$lib/types/erd';
 import { supportsMaxLength } from './column-length';
 import { normalizeType } from '$lib/utils/ddl-import';
 import { downloadXlsx } from './xlsx-download';
@@ -33,6 +34,7 @@ export function exportDomainsToXlsx(domains: ColumnDomain[]) {
     PrimaryKey: boolToY(d.primaryKey),
     Unique: boolToY(d.unique),
     AutoIncrement: boolToY(d.autoIncrement),
+    Unsigned: boolToY(!!d.unsigned),
     Default: d.defaultValue ?? '',
     Check: d.check ?? '',
     EnumValues: d.enumValues?.join(', ') ?? '',
@@ -105,6 +107,8 @@ export async function importDomainsFromXlsx(
       primaryKey: yToBool(row.PrimaryKey),
       unique: yToBool(row.Unique),
       autoIncrement: yToBool(row.AutoIncrement),
+      // an older sheet has no Unsigned column
+      ...(yToBool(row.Unsigned) && UNSIGNED_TYPES.has(type) ? { unsigned: true } : {}),
       defaultValue: cellText(row.Default),
       check: cellText(row.Check, true),
       enumValues,

@@ -121,9 +121,6 @@ export function exportDBML(
   // Output tables
   for (const table of schema.tables) {
     const qName = qualifiedName(table);
-    if (opts.includeComments && table.comment) {
-      for (const line of table.comment.split('\n')) lines.push(`// ${line}`);
-    }
     lines.push(`Table ${qName} {`);
 
     for (const col of table.columns) {
@@ -193,6 +190,8 @@ export function exportDBML(
       }
     }
 
+    // the table's comment: a Note, which DBML tools show and the import reads back
+    if (opts.includeComments && table.comment) lines.push(`  Note: ${dbmlString(table.comment)}`);
     lines.push('}');
     lines.push('');
   }

@@ -3,7 +3,7 @@
   import { erdStore } from '$lib/store/erd.svelte';
   import { dialogStore } from '$lib/store/dialog.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
-  import { COLUMN_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
+  import { COLUMN_TYPES, UNSIGNED_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
   import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
   import { supportsMaxLength } from '$lib/utils/column-length';
   import { computeImpact } from '$lib/utils/domain-analysis';
@@ -30,6 +30,7 @@
   let formPrimaryKey = $state(false);
   let formUnique = $state(false);
   let formAutoIncrement = $state(false);
+  let formUnsigned = $state(false);
   let formScale = $state<number | null | undefined>(undefined);
   let formCheck = $state('');
   let formEnumValues = $state('');
@@ -68,6 +69,7 @@
     formPrimaryKey = false;
     formUnique = false;
     formAutoIncrement = false;
+    formUnsigned = false;
     formDefaultValue = '';
     formComment = '';
     formDescription = '';
@@ -92,6 +94,7 @@
     formPrimaryKey = domain.primaryKey;
     formUnique = domain.unique;
     formAutoIncrement = domain.autoIncrement;
+    formUnsigned = !!domain.unsigned;
     formDefaultValue = domain.defaultValue ?? '';
     formComment = domain.comment ?? '';
     formDescription = domain.description ?? '';
@@ -128,6 +131,7 @@
       primaryKey: formPrimaryKey,
       unique: formUnique,
       autoIncrement: formAutoIncrement,
+      unsigned: formUnsigned && UNSIGNED_TYPES.has(formType) ? true : undefined,
       defaultValue: formDefaultValue || undefined,
       comment: formComment || undefined,
       description: formDescription.trim() || undefined,
@@ -250,6 +254,9 @@
     <label class="edit-flag"><input type="checkbox" bind:checked={formPrimaryKey} /> PK</label>
     <label class="edit-flag"><input type="checkbox" bind:checked={formUnique} /> UQ</label>
     <label class="edit-flag"><input type="checkbox" bind:checked={formAutoIncrement} /> AI</label>
+    {#if UNSIGNED_TYPES.has(formType)}
+      <label class="edit-flag" title={m.column_unsigned_hint()}><input type="checkbox" data-testid="domain-unsigned" bind:checked={formUnsigned} /> UN</label>
+    {/if}
     <label class="edit-field edit-field-grow">
       <span class="edit-label">{m.column_default()}</span>
       <input class="edit-input" type="text" bind:value={formDefaultValue} placeholder={m.optional()} />

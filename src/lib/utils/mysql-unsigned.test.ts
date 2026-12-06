@@ -108,3 +108,21 @@ describe('MySQL UNSIGNED — ORM formats and MCP', () => {
     expect(colOf(r.schema.tables, 'users', 'score').unsigned).toBe(true);
   });
 });
+
+describe('MySQL UNSIGNED — domains', () => {
+  it('a domain carries unsigned to its columns and its child domains', async () => {
+    const { propagateWithHierarchy, resolveEffectiveDomain } = await import('./domain-hierarchy');
+    const s = schema();
+    s.domains = [
+      { id: 'd_id', name: 'id', type: 'BIGINT', nullable: false, primaryKey: false, unique: false, autoIncrement: false },
+      { id: 'd_fk', name: 'fk_id', type: 'BIGINT', nullable: true, primaryKey: false, unique: false, autoIncrement: false, parentId: 'd_id' },
+    ] as ERDSchema['domains'];
+    s.tables[1].columns[1] = { ...s.tables[1].columns[1], domainId: 'd_fk', unsigned: undefined };
+    const next = propagateWithHierarchy(s, 'd_id', { unsigned: true });
+    expect(resolveEffectiveDomain('d_fk', next.domains)!.unsigned).toBe(true);
+    expect(colOf(next.tables, 'posts', 'user_id').unsigned).toBe(true);
+    // the child says otherwise: its own value wins
+    const own = propagateWithHierarchy(next, 'd_fk', { unsigned: false });
+    expect(colOf(own.tables, 'posts', 'user_id').unsigned).toBe(false);
+  });
+});

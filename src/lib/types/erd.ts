@@ -56,6 +56,8 @@ export interface ColumnDomain {
   primaryKey: boolean;
   unique: boolean;
   autoIncrement: boolean;
+  /** MySQL / MariaDB UNSIGNED, as on Column */
+  unsigned?: boolean;
   defaultValue?: string;
   check?: string;
   enumValues?: string[];
@@ -156,7 +158,7 @@ export interface ERDSchema {
 }
 
 export const DOMAIN_FIELDS: (keyof Column)[] = [
-  'type', 'length', 'scale', 'nullable', 'primaryKey', 'unique', 'autoIncrement', 'defaultValue', 'check', 'enumValues',
+  'type', 'length', 'scale', 'nullable', 'primaryKey', 'unique', 'autoIncrement', 'unsigned', 'defaultValue', 'check', 'enumValues',
 ];
 
 export type Dialect = 'mysql' | 'postgresql' | 'mariadb' | 'mssql' | 'sqlite' | 'oracle' | 'h2';

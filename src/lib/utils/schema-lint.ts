@@ -357,6 +357,30 @@ export function lintSchema(schema: ERDSchema, namingRules?: EffectiveNamingRules
     }
   }
 
+  // duplicate-fk-name — two FK constraints of one schema with the same name
+  // (MySQL, MariaDB, Oracle, SQL Server and H2 refuse it). Unnamed FKs get fk_<table>_<columns>.
+  const fkNames = new Map<string, { table: string; tableId: string; name: string }[]>();
+  for (const table of schema.tables) {
+    for (const fk of table.foreignKeys) {
+      const cols = fk.columnIds.map((id) => table.columns.find((c) => c.id === id)?.name ?? '');
+      const name = fk.name || `fk_${table.name}_${cols.join('_')}`;
+      const key = `${(table.schema ?? '').toLowerCase()}|${name.toLowerCase()}`;
+      fkNames.set(key, [...(fkNames.get(key) ?? []), { table: table.name, tableId: table.id, name }]);
+    }
+  }
+  for (const uses of fkNames.values()) {
+    if (uses.length < 2) continue;
+    for (const use of uses) {
+      issues.push({
+        id: nextId(),
+        severity: 'warning',
+        ruleId: 'duplicate-fk-name',
+        tableId: use.tableId,
+        message: `${use.name}: ${uses.map((u) => u.table).join(', ')}`,
+      });
+    }
+  }
+
   // Naming convention rules (server mode, admin-configured)
   if (namingRules) {
     const tablePrefix = namingRules.tablePrefix;

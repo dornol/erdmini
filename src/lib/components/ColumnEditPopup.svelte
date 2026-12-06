@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '$lib/utils/domain-dimensions';
   import { supportsMaxLength } from '$lib/utils/column-length';
+  import { resolveEffectiveDomain } from '$lib/utils/domain-hierarchy';
   import { erdStore } from '$lib/store/erd.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
   import { COLUMN_TYPES, DOMAIN_FIELDS, UNSIGNED_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
@@ -134,17 +135,12 @@
 
   function applyDomain(domainId: string) {
     if (permissionStore.isReadOnly) return;
-    const domain = erdStore.schema.domains.find((d) => d.id === domainId);
+    // every propagated field, with what the domain inherits from its parents
+    const domain = resolveEffectiveDomain(domainId, erdStore.schema.domains);
     if (!domain) return;
     erdStore.updateColumn(tableId, columnId, {
       domainId,
-      type: domain.type,
-      length: domain.length,
-      nullable: domain.nullable,
-      primaryKey: domain.primaryKey,
-      unique: domain.unique,
-      autoIncrement: domain.autoIncrement,
-      defaultValue: domain.defaultValue,
+      ...Object.fromEntries(DOMAIN_FIELDS.map((field) => [field, domain[field as keyof typeof domain]])),
     });
   }
 

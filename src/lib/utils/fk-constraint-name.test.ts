@@ -138,3 +138,26 @@ describe('FK constraint names — MCP ops', () => {
     expect('name' in fkOf(cleared.tables, 'posts')).toBe(false);
   });
 });
+
+describe('FK constraint names — lint', () => {
+  it('duplicate-fk-name: the same name twice in one schema, named or by default', async () => {
+    const { lintSchema } = await import('./schema-lint');
+    const s = schema('fk_shared');
+    const comments: Table = { id: 'c', name: 'comments', position: { x: 0, y: 0 }, uniqueKeys: [], indexes: [],
+      columns: [{ id: 'c1', name: 'id', type: 'INT', nullable: false, primaryKey: true, unique: false, autoIncrement: false }, { id: 'c2', name: 'user_id', type: 'INT', nullable: true, primaryKey: false, unique: false, autoIncrement: false }],
+      foreignKeys: [{ id: 'g', columnIds: ['c2'], referencedTableId: 'u', referencedColumnIds: ['u1'], onDelete: 'NO ACTION', onUpdate: 'NO ACTION', name: 'FK_SHARED' }] };
+    s.tables.push(comments);
+    const dup = (x: ERDSchema) => lintSchema(x).filter((i) => i.ruleId === 'duplicate-fk-name');
+    expect(dup(s).map((i) => i.message)).toEqual(['fk_shared: posts, comments', 'FK_SHARED: posts, comments']);
+    // another schema is another namespace
+    comments.schema = 'other';
+    expect(dup(s)).toEqual([]);
+    // a name that is some other FK's default name
+    comments.schema = undefined;
+    comments.foreignKeys[0].name = 'fk_posts_author_id';
+    expect(dup(schema()).length).toBe(0);
+    const s2 = schema();
+    s2.tables.push(comments);
+    expect(dup(s2).map((i) => i.message)).toEqual(['fk_posts_author_id: posts, comments', 'fk_posts_author_id: posts, comments']);
+  });
+});
