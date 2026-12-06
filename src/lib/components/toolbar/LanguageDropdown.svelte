@@ -51,3 +51,27 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .btn-lang {
+    background: transparent;
+    color: #94a3b8;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, color 0.15s;
+    flex-shrink: 0;
+    letter-spacing: 0.5px;
+  }
+
+  .btn-lang:hover {
+    background: #334155;
+    color: white;
+  }
+</style>
