@@ -137,3 +137,9 @@ export function preprocessPostgres(sql: string): PostgresPreprocessResult {
 
   return { sql, warnings, inherits };
 }
+
+/** U&'\bd80\c11c' (H2 SCRIPT, PostgreSQL) → '부서': the plain string literal it stands for. */
+export function decodeUnicodeStrings(sql: string): string {
+  return sql.replace(/\bU&'((?:[^']|'')*)'/gi, (_, body: string) => `'${body.replace(/\\(\\|\+[0-9a-f]{6}|[0-9a-f]{4})/gi, (e: string, code: string) =>
+    code === '\\' ? '\\' : String.fromCodePoint(parseInt(code.replace('+', ''), 16)))}'`);
+}

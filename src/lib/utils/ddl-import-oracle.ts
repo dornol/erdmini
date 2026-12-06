@@ -194,3 +194,46 @@ export function normalizeH2Types(sql: string): string {
     // arrays keep their element type, as for PostgreSQL
     .replace(/(\w|\))\s+ARRAY(?:\s*\[\s*\d*\s*\])?(?=[\s,)])/gi, '$1');
 }
+
+/**
+ * H2 SCRIPT writes comments inside CREATE TABLE — `CREATE CACHED TABLE t COMMENT 'x'(`
+ * and `col INT COMMENT 'y' NOT NULL` — which no grammar here reads: move them
+ * out as the COMMENT ON statements H2 also accepts.
+ */
+export function hoistH2Comments(sql: string): string {
+  const NAME = String.raw`(?:"(?:[^"]|"")+"|\w+)`;
+  const head = new RegExp(String.raw`\bCREATE\s+(?:CACHED\s+|MEMORY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(${NAME}(?:\s*\.\s*${NAME})?)\s*(?:COMMENT\s+'((?:[^']|'')*)'\s*)?\(`, 'gi');
+  let out = '', last = 0;
+  for (let m: RegExpExecArray | null; (m = head.exec(sql)) !== null;) {
+    // the column list, to its closing parenthesis; split at top-level commas
+    const parts: [number, number][] = [];
+    let depth = 1, i = m.index + m[0].length, start = i;
+    for (; i < sql.length && depth > 0; i++) {
+      const ch = sql[i];
+      if (ch === "'" || ch === '"') { const end = sql.indexOf(ch, i + 1); i = end < 0 ? sql.length : end; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) parts.push([start, i]);
+      else if (ch === ',' && depth === 1) { parts.push([start, i]); start = i + 1; }
+    }
+    if (depth !== 0) break;
+    const table = m[1];
+    const comments: string[] = m[2] !== undefined ? [`COMMENT ON TABLE ${table} IS '${m[2]}';\n`] : [];
+    let body = sql.slice(last, m.index) + m[0].replace(/\s*COMMENT\s+'(?:[^']|'')*'\s*\($/i, '(');
+    let pos = m.index + m[0].length;
+    for (const [a, b] of parts) {
+      const part = sql.slice(a, b);
+      const col = new RegExp(String.raw`^\s*(${NAME})\s`).exec(part);
+      const c = /\sCOMMENT\s+'((?:[^']|'')*)'/i.exec(part);
+      body += sql.slice(pos, a);
+      if (col && c && !/^(?:CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK)$/i.test(col[1])) {
+        comments.push(`COMMENT ON COLUMN ${table}.${col[1]} IS '${c[1]}';\n`);
+        body += part.slice(0, c.index) + part.slice(c.index + c[0].length);
+      } else body += part;
+      pos = b;
+    }
+    out += comments.join('') + body;
+    last = pos;
+    head.lastIndex = pos;
+  }
+  return out + sql.slice(last);
+}
