@@ -23,7 +23,7 @@
 		"test:e2e:server": "playwright test --config=playwright.server.config.ts"
 	},
 	"devDependencies": {
-		"@inlang/paraglide-js": "^3.2.2",
+		"@inlang/paraglide-js": "^3.3.0",
 		"@sveltejs/adapter-auto": "^7.0.0",
 		"@sveltejs/adapter-static": "^3.0.10",
 		"@sveltejs/kit": "^2.69.1",
@@ -36,7 +36,7 @@
 		"cross-env": "^10.1.0",
 		"happy-dom": "^21.0.4",
 		"playwright": "^1.65.2",
-		"svelte": "^5.60.0",
+		"svelte": "^5.60.2",
 		"svelte-check": "^4.7.9",
 		"tailwindcss": "^4.3.2",
 		"typescript": "^6.0.3",
