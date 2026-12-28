@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema } from './helpers/local-schema';
+import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
 
 for (const format of ['Mermaid', 'PlantUML'] as const) {
   for (const nullable of [false, true]) {
@@ -53,7 +53,7 @@ for (const format of ['Mermaid', 'PlantUML'] as const) {
       expect(await readFile(path, 'utf8')).toBe(text);
       expect(await savedSchema(page)).toEqual(before);
       await page.reload(); await expect(page.getByTestId('table-card')).toHaveCount(2);
-      expect(await savedSchema(page)).toEqual(before);
+      expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
     });
   }
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema } from './helpers/local-schema';
+import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
 
 async function open(page: Page) {
   await page.getByTestId('export-menu-toggle').click();
@@ -31,7 +31,7 @@ for (const [indent, prefix] of [['2spaces', '  '], ['4spaces', '    '], ['tab', 
     await page.reload(); const reopened = await open(page);
     await expect(reopened.locator('.ddl-options select').nth(0)).toHaveValue(indent);
     await expect(reopened.locator('.code-area')).toHaveValue(text);
-    expect(await savedSchema(page)).toEqual(before);
+    expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
   });
 }
 
@@ -49,7 +49,7 @@ for (const [style, name] of [['none', 'users'], ['backtick', '`users`'], ['doubl
     await expect(reopened.locator('.ddl-options select').nth(1)).toHaveValue(style);
     await expect(reopened.locator('.ddl-options > .opt-check input').nth(0)).not.toBeChecked();
     await expect(reopened.locator('.code-area')).toHaveValue(text);
-    expect(await savedSchema(page)).toEqual(before);
+    expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
   });
 }
 
@@ -72,5 +72,5 @@ test('DDL include switches remove and restore comments indexes foreign keys and 
   expect(await savedSchema(page)).toEqual(before);
   await page.reload(); const reopened = await open(page);
   await expect(reopened.locator('.code-area')).toHaveValue(baseline);
-  expect(await savedSchema(page)).toEqual(before);
+  expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
 });

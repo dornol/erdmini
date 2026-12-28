@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 import type { ERDSchema, ForeignKey } from '../src/lib/types/erd';
-import { importSchema, savedSchema } from './helpers/local-schema';
+import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
 
 function fixture(): ERDSchema {
   const tables = ['parent', 'child', 'alternate'].map((name, i) => ({
@@ -228,7 +228,7 @@ test('viewport-only pan and zoom preserve relation world geometry and minimap ob
   expect(await savedSchema(page)).toEqual(before);
   await page.reload(); await expect(page.getByRole('button', { name: 'FK line', exact: true })).toHaveCount(2);
   expect(await geometry()).toEqual(originalGeometry); expect(await miniObjects()).toEqual(originalMini);
-  expect(await savedSchema(page)).toEqual(before);
+  expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
 });
 
 for (const style of ['Orthogonal', 'Bezier', 'Rounded']) {

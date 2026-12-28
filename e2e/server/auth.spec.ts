@@ -548,6 +548,7 @@ test.describe('server-mode authentication', () => {
       const projectInput = page.locator('.project-rename-input');
       await projectInput.fill(`E2E Collaboration ${Date.now()}`);
       await projectInput.press('Enter');
+      await expect(projectInput).toBeHidden(); // the menu closes once the project exists
     }
     await expect(page.getByTestId('canvas-empty-state')).toBeVisible();
 
@@ -580,6 +581,7 @@ test.describe('server-mode authentication', () => {
       const projectInput = page.locator('.project-rename-input');
       await projectInput.fill(`E2E Embed ${Date.now()}`);
       await projectInput.press('Enter');
+      await expect(projectInput).toBeHidden(); // the menu closes once the project exists
     }
     await expect(page.getByTestId('canvas-empty-state')).toBeVisible();
 
@@ -614,6 +616,7 @@ test.describe('server-mode authentication', () => {
       const projectInput = page.locator('.project-rename-input');
       await projectInput.fill(projectName);
       await projectInput.press('Enter');
+      await expect(projectInput).toBeHidden(); // the menu closes once the project exists
     }
     await expect(page.getByTestId('canvas-empty-state')).toBeVisible();
     await page.getByTestId('project-menu-toggle').click();

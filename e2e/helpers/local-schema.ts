@@ -45,3 +45,10 @@ export async function savedSchema(page: Page, projectId?: string): Promise<ERDSc
 export async function savedCanvas(page: Page, projectId?: string): Promise<CanvasData | undefined> {
   return await savedRecord(page, 'canvas', projectId) as CanvasData | undefined;
 }
+
+/** Everything but the save time: opening a project saves it again with a new updatedAt. */
+export function schemaContent(schema: ERDSchema | undefined) {
+  if (!schema) return undefined;
+  const { updatedAt: _saveTime, ...content } = schema;
+  return content;
+}

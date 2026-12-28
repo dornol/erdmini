@@ -23,7 +23,7 @@ for (const dismiss of [false, true]) {
       (window as unknown as { restoreSchemaWrites: () => void }).restoreSchemaWrites = () => { IDBObjectStore.prototype.put = original; };
     });
     const rename = async (name: string) => {
-      if (!await page.getByTestId('table-name-input').isVisible()) await page.locator('.table-name').dblclick();
+      if (!await page.getByTestId('table-name-input').isVisible()) await page.locator('.table-name').click();
       await page.getByTestId('table-name-input').fill(name); await page.getByTestId('table-name-input').press('Enter');
     };
     await rename('unsaved_users'); await expect(page.locator('.storage-banner')).toBeVisible();

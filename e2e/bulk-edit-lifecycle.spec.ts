@@ -1,6 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema } from './helpers/local-schema';
+import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
 
 function fixture(): ERDSchema {
   return { version: '1', schemas: ['core', 'analytics'], domains: [],
@@ -56,7 +56,7 @@ test('bulk edit cancel discards all enabled fields and leaves schema untouched t
   await modal.locator('input.text-input').nth(1).fill('Discard comment');
   await modal.locator('select').selectOption('analytics');
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
-  expect(await savedSchema(page)).toEqual(before); await page.reload(); expect(await savedSchema(page)).toEqual(before);
+  expect(await savedSchema(page)).toEqual(before); await page.reload(); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
 });
 
 test('bulk lock and unlock preserve unrelated metadata with single-step history and reload', async ({ page }) => {

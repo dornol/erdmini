@@ -1877,7 +1877,7 @@ test('OIDC browser login exchanges an S256 code for a verified identity, reuses 
     providerId = (await created.json()).id;
     const page = await resources.anonymous({ ignoreHTTPSErrors: true });
     const loginOidc = async () => {
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.getByRole('link', { name: 'Local OIDC login', exact: true }).click();
       await page.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(page).toHaveURL(`${baseURL}/`);
@@ -1896,6 +1896,7 @@ test('OIDC browser login exchanges an S256 code for a verified identity, reuses 
     expect((await page.request.post('/api/auth/logout')).status()).toBe(200);
     await page.goto(oidc.lastCallback);
     await expect(page).toHaveURL(/\/login\?error=auth_failed/);
+    await page.waitForLoadState('networkidle');
     expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
     await loginOidc();
     const again = await resources.admin.get('/api/admin/users').then(r => r.json());
@@ -1923,7 +1924,7 @@ for (const boundary of ['jwks-unavailable', 'jwks-empty', 'authorization-denied'
       providerId = (await response.json()).id;
       const page = await resources.anonymous({ ignoreHTTPSErrors: true });
       const start = async () => {
-        await page.goto('/login');
+        await page.goto('/login', { waitUntil: 'networkidle' });
         await page.getByRole('link', { name: 'OIDC boundary', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Continue with test identity' })).toBeVisible();
       };
@@ -1940,6 +1941,7 @@ for (const boundary of ['jwks-unavailable', 'jwks-empty', 'authorization-denied'
       if (boundary === 'disabled-provider') expect((await resources.admin.put(`/api/admin/oidc-providers/${providerId}`, { data: { enabled: false } })).status()).toBe(200);
       await page.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(page).toHaveURL(new RegExp(`/login\\?error=${boundary === 'pending' ? 'pending_approval' : 'auth_failed'}$`));
+      await page.waitForLoadState('networkidle');
       expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
       expect((await page.context().cookies()).filter(c => c.name === 'erdmini_session')).toHaveLength(0);
       const users = await getUsers();
@@ -1947,6 +1949,7 @@ for (const boundary of ['jwks-unavailable', 'jwks-empty', 'authorization-denied'
       const exchangesAfterFailure = oidc.exchanges.length;
       await page.goto(oidc.lastCallback);
       await expect(page).toHaveURL(/auth_failed$/);
+      await page.waitForLoadState('networkidle');
       expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
       expect(oidc.exchanges).toHaveLength(exchangesAfterFailure);
       expect(await getUsers()).toEqual(users);
@@ -1968,6 +1971,7 @@ for (const boundary of ['jwks-unavailable', 'jwks-empty', 'authorization-denied'
         expect((await resources.admin.put(`/api/admin/oidc-providers/${providerId}`, { data: { enabled: true } })).status()).toBe(200);
         await page.goto(oidc.lastCallback);
         await expect(page).toHaveURL(/auth_failed$/);
+        await page.waitForLoadState('networkidle');
         expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
       }
       await start();
@@ -1996,7 +2000,7 @@ test('OIDC group and admin claims synchronize on relogin, revoke old-session pri
   let userId: string | undefined;
   const getUser = async () => (await resources.admin.get('/api/admin/users').then(r => r.json())).find((user: { email: string }) => user.email === oidc.identity.email);
   const loginOidc = async (page: Page) => {
-    await page.goto('/login');
+    await page.goto('/login', { waitUntil: 'networkidle' });
     await page.getByRole('link', { name: 'OIDC group sync', exact: true }).click();
     await page.getByRole('button', { name: 'Continue with test identity' }).click();
     await expect(page).toHaveURL(`${baseURL}/`);
@@ -2068,7 +2072,7 @@ test('OIDC custom scalar group claim takes precedence over default groups and em
     providerId = (await created.json()).id;
     const page = await resources.anonymous({ ignoreHTTPSErrors: true });
     const loginOidc = async () => {
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.getByRole('link', { name: 'OIDC custom claim', exact: true }).click();
       await page.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(page).toHaveURL(`${baseURL}/`);
@@ -2108,7 +2112,7 @@ test('LDAP browser login rejects incorrect credentials, binds over TLS and reuse
     providerId = (await created.json()).id;
     const page = await resources.anonymous();
     const select = async () => {
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.waitForLoadState('networkidle');
       await page.getByRole('button', { name: 'Local LDAP login', exact: true }).click();
       await expect(page.locator('.ldap-mode-label')).toHaveText('Local LDAP login');
@@ -2325,7 +2329,7 @@ test('LDAP registration, provider activation and account approval policies deny 
     expect((await loginLdap()).status()).toBe(404);
     expect(ldap.binds).toHaveLength(bindCount);
     expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
-    await page.goto('/login');
+    await page.goto('/login', { waitUntil: 'networkidle' });
     await expect(page.getByRole('button', { name: 'LDAP policy boundaries', exact: true })).toHaveCount(0);
     expect((await resources.admin.put(`/api/admin/ldap-providers/${providerId}`, { data: { enabled: true } })).status()).toBe(200);
     expect((await loginLdap('not-a-directory-user')).status()).toBe(401);
@@ -2389,7 +2393,7 @@ test('OIDC admin edits preserve an empty secret field and rotated secrets take e
     providerId = (await created.json()).id;
     const userPage = await resources.anonymous({ ignoreHTTPSErrors: true });
     const loginOidc = async (name: string) => {
-      await userPage.goto('/login');
+      await userPage.goto('/login', { waitUntil: 'networkidle' });
       await userPage.getByRole('link', { name, exact: true }).click();
       await userPage.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(userPage).toHaveURL(`${baseURL}/`);
@@ -2443,7 +2447,7 @@ test('database restore invalidates a warm OIDC configuration so restored credent
     providerId = (await created.json()).id;
     const page = await resources.anonymous({ ignoreHTTPSErrors: true });
     const loginOidc = async () => {
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.getByRole('link', { name: 'OIDC restore cache', exact: true }).click();
       await page.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(page).toHaveURL(`${baseURL}/`);
@@ -2487,7 +2491,7 @@ for (const binding of ['missing', 'mismatch'] as const) {
       const initiator = await resources.anonymous({ ignoreHTTPSErrors: true });
       const other = await resources.anonymous({ ignoreHTTPSErrors: true });
       oidc.deferCallback = true;
-      await initiator.goto('/login');
+      await initiator.goto('/login', { waitUntil: 'networkidle' });
       await initiator.getByRole('link', { name: 'OIDC browser binding', exact: true }).click();
       await initiator.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(initiator.getByText('Authorization ready', { exact: true })).toBeVisible();
@@ -2497,7 +2501,7 @@ for (const binding of ['missing', 'mismatch'] as const) {
       expect(flowCookie).toMatchObject({ httpOnly: true, sameSite: 'Lax', value: new URL(callback).searchParams.get('state') });
       let ownCallback = '';
       if (binding === 'mismatch') {
-        await other.goto('/login');
+        await other.goto('/login', { waitUntil: 'networkidle' });
         await other.getByRole('link', { name: 'OIDC browser binding', exact: true }).click();
         await other.getByRole('button', { name: 'Continue with test identity' }).click();
         await expect(other.getByText('Authorization ready', { exact: true })).toBeVisible();
@@ -2789,7 +2793,7 @@ for (const origin of ['manual', 'other-provider'] as const) {
       const { id } = await response.json(); providerIds.push(id); return id;
     };
     const login = async (displayName: string) => {
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.getByRole('link', { name: displayName, exact: true }).click();
       await page.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(page).toHaveURL(`${baseURL}/`);
@@ -2938,9 +2942,10 @@ for (const failure of ['unavailable', 'malformed-json', 'wrong-issuer', 'missing
       expect(response.status()).toBe(201); providerId = (await response.json()).id;
       oidc.discoveryFailure = failure;
       const page = await resources.anonymous({ ignoreHTTPSErrors: true });
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.getByRole('link', { name: 'OIDC discovery failure', exact: true }).click();
       await expect(page).toHaveURL(/\/login\?error=auth_failed$/);
+      await page.waitForLoadState('networkidle');
       await expect(page.locator('.error-banner')).toBeVisible();
       expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
       expect((await page.context().cookies()).filter(cookie => ['erdmini_session', 'erdmini_oidc_state'].includes(cookie.name))).toHaveLength(0);
@@ -2975,7 +2980,7 @@ for (const boundary of ['expired-state', 'missing-code'] as const) {
       expect(created.status()).toBe(201); providerId = (await created.json()).id;
       oidc.deferCallback = true;
       const page = await resources.anonymous({ ignoreHTTPSErrors: true });
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await page.getByRole('link', { name: 'OIDC callback state boundary', exact: true }).click();
       await page.getByRole('button', { name: 'Continue with test identity' }).click();
       await expect(page.getByText('Authorization ready', { exact: true })).toBeVisible();
@@ -3003,6 +3008,7 @@ for (const boundary of ['expired-state', 'missing-code'] as const) {
       }
       await page.goto(callback.href);
       await expect(page).toHaveURL(/\/login\?error=auth_failed$/);
+      await page.waitForLoadState('networkidle');
       await expect(page.locator('.error-banner')).toBeVisible();
       expect((await page.request.get('/api/my/api-keys')).status()).toBe(401);
       expect((await page.context().cookies()).filter(cookie => ['erdmini_session', 'erdmini_oidc_state'].includes(cookie.name))).toHaveLength(0);
@@ -5617,7 +5623,10 @@ for (const scenario of mcpMutationCases) {
     const projection = (model: ERDSchema) => Object.fromEntries(['tables', 'memos', 'domains', 'schemas', 'dbObjects', 'dbObjectCategories', 'groupColors', 'dictionaryId', 'namingRules'].map(field => [field, field === 'namingRules' ? model.namingRules ?? {} : model[field as keyof ERDSchema]]));
     try {
       if (namingScenario) expect((await resources.admin.put('/api/admin/naming-rules', { data: siteRules })).status()).toBe(200);
-      const page = await resources.session(account); page.setDefaultTimeout(10_000); await page.setViewportSize({ width: 1440, height: 1000 }); await page.goto('/');
+      const page = await resources.session(account); page.setDefaultTimeout(10_000); await page.setViewportSize({ width: 1440, height: 1000 });
+      // Opening a project saves it once; until then that save could replace what the tool writes.
+      const openSave = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(url));
+      await page.goto('/'); expect((await openSave).status()).toBe(200);
       await expect(page.getByTestId('table-card')).toHaveCount(3); await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible();
       const raw = async (args: Record<string, unknown>) => {
         args = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v === '$dictionary' ? dictionary!.id : v === '$base' ? baseSnapshotId : v === '$foreign' ? foreignSnapshotId : v]));
@@ -6165,15 +6174,22 @@ for (const rule of [
     const project = await resources.project(), schemaUrl = `/api/storage/schemas/${project.id}`;
     const page = await resources.anonymous();
     await page.context().addCookies((await resources.admin.storageState()).cookies);
-    const writes: string[] = [];
-    page.on('request', request => { if (request.method() === 'PUT' && request.url().endsWith(schemaUrl)) writes.push(request.url()); });
+    // Opening a project saves it once; validating must not change what is stored.
+    const opened = async (open: () => Promise<unknown>) => {
+      const saved = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(schemaUrl));
+      await open(); expect((await saved).status()).toBe(200);
+    };
+    const expectStored = async (expected: typeof project.schema) => {
+      const { updatedAt: _saveTime, ...content } = expected;
+      expect(await resources.admin.get(schemaUrl).then(r => r.json())).toMatchObject(content);
+    };
     const openLint = async () => {
       await page.locator('.btn-tools').click(); await page.getByRole('menuitem', { name: /^Validate/ }).click();
       return page.locator('.lint-item').filter({ has: page.locator('.lint-rule', { hasText: rule.label }) });
     };
     try {
       expect((await resources.admin.put('/api/admin/naming-rules', { data: { [rule.key]: { enabled: true, value: rule.value, allowOverride: false } } })).status()).toBe(200);
-      await page.goto('/'); await expect(page.getByTestId('table-card')).toHaveCount(1);
+      await opened(() => page.goto('/')); await expect(page.getByTestId('table-card')).toHaveCount(1);
       const issue = await openLint(); await expect(issue).toHaveCount(1); await expect(issue).toHaveClass(/lint-warning/);
       const table = project.schema.tables[0], col = table.columns[0];
       const detail = rule.column ? `${table.name}.${col.name}` : table.name;
@@ -6181,15 +6197,14 @@ for (const rule of [
       await expect(issue.locator('.lint-detail')).toContainText(rule.value);
       await issue.click(); await expect(page.getByTestId('table-name-input')).toHaveValue(table.name);
       if (rule.column) await expect(page.locator(`.column-row[data-column-id="${col.id}"]`)).toHaveClass(/lint-highlighted/);
-      expect(await resources.admin.get(schemaUrl).then(r => r.json())).toEqual(project.schema);
-      await page.reload(); await expect(await openLint()).toHaveCount(1);
+      await expectStored(project.schema);
+      await opened(() => page.reload()); await expect(await openLint()).toHaveCount(1);
       const corrected = structuredClone(project.schema);
       if (rule.column) corrected.tables[0].columns[0].name = rule.corrected;
       else corrected.tables[0].name = rule.corrected;
       expect((await resources.admin.put(schemaUrl, { data: corrected })).status()).toBe(200);
-      await page.reload(); await expect(await openLint()).toHaveCount(0);
-      expect(await resources.admin.get(schemaUrl).then(r => r.json())).toEqual(corrected);
-      expect(writes).toEqual([]);
+      await opened(() => page.reload()); await expect(await openLint()).toHaveCount(0);
+      await expectStored(corrected);
     } finally {
       expect((await resources.admin.put('/api/admin/naming-rules', { data: originalRules })).status()).toBe(200);
     }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema } from './helpers/local-schema';
+import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
 
 function model(): ERDSchema {
   const flags = { nullable: false, primaryKey: false, unique: false, autoIncrement: false };
@@ -28,7 +28,7 @@ for (const mode of ['PK/FK Only', 'Names Only']) {
     } else { await expect(cards.locator('.column-row')).toHaveCount(9); await expect(cards.locator('.col-type')).toHaveCount(0); }
     await expect(page.getByRole('button', { name: 'FK line', exact: true })).toHaveCount(1); expect(await savedSchema(page)).toEqual(before); expect(await page.getByRole('button', { name: /^Undo/ }).isEnabled()).toBe(undoEnabled);
     await page.locator('.canvas-bottom-bar button[title="Column View"]').click(); await page.getByRole('menuitem', { name: 'All', exact: true }).click(); await expect(cards.locator('.column-row')).toHaveCount(9); await expect(cards.locator('.col-type')).toHaveCount(9);
-    await page.reload(); expect(await savedSchema(page)).toEqual(before); await expect(cards.locator('.column-row')).toHaveCount(9);
+    await page.reload(); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before)); await expect(cards.locator('.column-row')).toHaveCount(9);
   });
 }
 
