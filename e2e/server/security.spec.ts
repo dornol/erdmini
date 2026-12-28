@@ -356,7 +356,7 @@ test('locale changes wait for an in-flight save and persist the latest editor ch
   const project = await resources.project();
   const page = await resources.anonymous();
   await page.context().addCookies((await resources.admin.storageState()).cookies);
-  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith('/api/storage/index'));
+  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith(`/api/storage/canvas/${project.id}`));
   await page.goto('/');
   await initialized;
   await expect(page.getByTestId('table-card')).toHaveCount(1);
@@ -393,7 +393,7 @@ test('failed locale saves preserve edits and the current language until a succes
   const project = await resources.project();
   const page = await resources.anonymous();
   await page.context().addCookies((await resources.admin.storageState()).cookies);
-  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith('/api/storage/index'));
+  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith(`/api/storage/canvas/${project.id}`));
   await page.goto('/');
   await initialized;
   await page.getByTestId('table-card').click();
@@ -423,7 +423,7 @@ test('pan and zoom persist only canvas state without rewriting the shared schema
   const project = await resources.project();
   const page = await resources.anonymous();
   await page.context().addCookies((await resources.admin.storageState()).cookies);
-  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith('/api/storage/index'));
+  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith(`/api/storage/canvas/${project.id}`));
   await page.goto('/');
   await initialized;
   await expect(page.getByTestId('table-card')).toHaveCount(1);
@@ -458,7 +458,7 @@ test('deleting a project waits for pending saves so delayed writes cannot recrea
   const deleted = await resources.project();
   const page = await resources.anonymous();
   await page.context().addCookies((await resources.admin.storageState()).cookies);
-  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith('/api/storage/index'));
+  const initialized = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith(`/api/storage/canvas/${deleted.id}`));
   await page.goto('/');
   await initialized;
   await expect(page.getByTestId('project-menu-toggle')).toContainText(deleted.name);
@@ -5624,9 +5624,7 @@ for (const scenario of mcpMutationCases) {
     try {
       if (namingScenario) expect((await resources.admin.put('/api/admin/naming-rules', { data: siteRules })).status()).toBe(200);
       const page = await resources.session(account); page.setDefaultTimeout(10_000); await page.setViewportSize({ width: 1440, height: 1000 });
-      // Opening a project saves it once; until then that save could replace what the tool writes.
-      const openSave = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(url));
-      await page.goto('/'); expect((await openSave).status()).toBe(200);
+      await page.goto('/');
       await expect(page.getByTestId('table-card')).toHaveCount(3); await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible();
       const raw = async (args: Record<string, unknown>) => {
         args = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v === '$dictionary' ? dictionary!.id : v === '$base' ? baseSnapshotId : v === '$foreign' ? foreignSnapshotId : v]));
@@ -6130,7 +6128,7 @@ for (const permission of ['viewer', 'editor'] as const) {
     for (const page of [owner, peer]) {
       await page.setViewportSize({ width: 1600, height: 1000 });
       const initialSave = page === owner || permission === 'editor'
-        ? page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith(url)) : undefined;
+        ? page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith(`/api/storage/canvas/${project.id}`)) : undefined;
       await page.goto('/'); if (initialSave) expect((await initialSave).status()).toBe(200);
     }
     await expect(owner.locator('.peer-count')).toHaveText('2'); await expect(peer.locator('.peer-count')).toHaveText('2'); const before = await resources.admin.get(url).then(r => r.json());
@@ -6174,22 +6172,15 @@ for (const rule of [
     const project = await resources.project(), schemaUrl = `/api/storage/schemas/${project.id}`;
     const page = await resources.anonymous();
     await page.context().addCookies((await resources.admin.storageState()).cookies);
-    // Opening a project saves it once; validating must not change what is stored.
-    const opened = async (open: () => Promise<unknown>) => {
-      const saved = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(schemaUrl));
-      await open(); expect((await saved).status()).toBe(200);
-    };
-    const expectStored = async (expected: typeof project.schema) => {
-      const { updatedAt: _saveTime, ...content } = expected;
-      expect(await resources.admin.get(schemaUrl).then(r => r.json())).toMatchObject(content);
-    };
+    const writes: string[] = [];
+    page.on('request', request => { if (request.method() === 'PUT' && request.url().endsWith(schemaUrl)) writes.push(request.url()); });
     const openLint = async () => {
       await page.locator('.btn-tools').click(); await page.getByRole('menuitem', { name: /^Validate/ }).click();
       return page.locator('.lint-item').filter({ has: page.locator('.lint-rule', { hasText: rule.label }) });
     };
     try {
       expect((await resources.admin.put('/api/admin/naming-rules', { data: { [rule.key]: { enabled: true, value: rule.value, allowOverride: false } } })).status()).toBe(200);
-      await opened(() => page.goto('/')); await expect(page.getByTestId('table-card')).toHaveCount(1);
+      await page.goto('/'); await expect(page.getByTestId('table-card')).toHaveCount(1);
       const issue = await openLint(); await expect(issue).toHaveCount(1); await expect(issue).toHaveClass(/lint-warning/);
       const table = project.schema.tables[0], col = table.columns[0];
       const detail = rule.column ? `${table.name}.${col.name}` : table.name;
@@ -6197,14 +6188,15 @@ for (const rule of [
       await expect(issue.locator('.lint-detail')).toContainText(rule.value);
       await issue.click(); await expect(page.getByTestId('table-name-input')).toHaveValue(table.name);
       if (rule.column) await expect(page.locator(`.column-row[data-column-id="${col.id}"]`)).toHaveClass(/lint-highlighted/);
-      await expectStored(project.schema);
-      await opened(() => page.reload()); await expect(await openLint()).toHaveCount(1);
+      expect(await resources.admin.get(schemaUrl).then(r => r.json())).toEqual(project.schema);
+      await page.reload(); await expect(await openLint()).toHaveCount(1);
       const corrected = structuredClone(project.schema);
       if (rule.column) corrected.tables[0].columns[0].name = rule.corrected;
       else corrected.tables[0].name = rule.corrected;
       expect((await resources.admin.put(schemaUrl, { data: corrected })).status()).toBe(200);
-      await opened(() => page.reload()); await expect(await openLint()).toHaveCount(0);
-      await expectStored(corrected);
+      await page.reload(); await expect(await openLint()).toHaveCount(0);
+      expect(await resources.admin.get(schemaUrl).then(r => r.json())).toEqual(corrected);
+      expect(writes).toEqual([]);
     } finally {
       expect((await resources.admin.put('/api/admin/naming-rules', { data: originalRules })).status()).toBe(200);
     }

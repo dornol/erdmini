@@ -140,6 +140,37 @@ test('deleting a user hands over projects the admin already had a share on', asy
   for (const p of ids) expect((await admin.delete(`/api/storage/schemas/${p}`)).ok()).toBeTruthy();
 });
 
+test('opening a project never overwrites a change stored meanwhile, and edits still save', async ({ page }) => {
+  const { ids } = await userWithProjects(page, 1);
+  const path = `/api/storage/schemas/${ids[0]}`;
+  const stored = async () => (await (await page.request.get(path)).json()).tables.map((t: { name: string }) => t.name);
+  const writes: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith(path)) writes.push(r.url()); });
+  // The page gets the schema as it was just before someone else changes it.
+  let stale = true;
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== 'GET' || !stale) return route.continue();
+    stale = false;
+    const response = await route.fetch();
+    expect((await admin.put(path, { data: schema('stored_meanwhile') })).ok()).toBeTruthy();
+    await route.fulfill({ response });
+  });
+  // The viewport is saved by the same autosave, so its write shows that autosave has run.
+  const autosaved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/storage/canvas/${ids[0]}`));
+  await page.goto('/');
+  await autosaved;
+  await page.waitForLoadState('networkidle');
+  expect(writes).toEqual([]);
+  expect(await stored()).toEqual(['stored_meanwhile']);
+
+  await page.reload();
+  await expect(page.getByTestId('table-card')).toContainText('stored_meanwhile');
+  await page.getByTestId('table-card').click();
+  await page.getByTestId('table-name-input').fill('edited');
+  await page.getByTestId('table-name-input').press('Enter');
+  await expect.poll(stored).toEqual(['edited']);
+});
+
 test('the last active admin cannot be deactivated', async () => {
   const others = (await (await admin.get('/api/admin/users')).json()).filter((u: { id: string; role: string; status: string }) => u.id !== adminId && u.role === 'admin' && u.status === 'active');
   test.skip(others.length > 0, 'another active admin exists');

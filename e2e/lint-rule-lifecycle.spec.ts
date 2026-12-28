@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
+import { importSchema, savedSchema } from './helpers/local-schema';
 
 function fixture(): ERDSchema {
   return { version: '1', domains: [], memos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -41,7 +41,7 @@ for (const [index, scenario] of scenarios.entries()) {
       await expect(issue.locator('.lint-rule')).toHaveText(scenario.label); await expect(issue.locator('.lint-detail')).toHaveText(scenario.detail);
     };
     await show(); expect(await savedSchema(page)).toEqual(before);
-    await page.reload(); await show(); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+    await page.reload(); await show(); expect(await savedSchema(page)).toEqual(before);
   });
 }
 

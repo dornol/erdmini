@@ -1,6 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedCanvas, savedSchema, schemaContent } from './helpers/local-schema';
+import { importSchema, savedCanvas, savedSchema } from './helpers/local-schema';
 
 function fixture(): ERDSchema {
   return {
@@ -190,7 +190,7 @@ test('Space plus left drag pans without moving or selecting objects and persists
   const final = await viewport(page); expect(final.x - initial.x).toBeCloseTo(110, 4); expect(final.y - initial.y).toBeCloseTo(80, 4); expect(final.scale).toBe(initial.scale);
   await expect(page.locator('[data-testid=table-card].selected')).toHaveCount(0); await expect(area).toHaveCSS('cursor', 'default');
   await waitForSavedViewport(page, final); expect(await savedSchema(page)).toEqual(before);
-  await page.reload(); await expect.poll(() => viewport(page)).toEqual(final); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+  await page.reload(); await expect.poll(() => viewport(page)).toEqual(final); expect(await savedSchema(page)).toEqual(before);
 });
 
 test('mouse-wheel zoom preserves the world point under the cursor and persists without schema edits', async ({ page }) => {
@@ -250,7 +250,7 @@ for (const zoomSteps of [0, 5]) {
         const restored = await viewport(page);
         return Math.max(Math.abs(restored.x - moved.x), Math.abs(restored.y - moved.y), Math.abs(restored.scale - moved.scale));
       }).toBeLessThan(0.001);
-      expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+      expect(await savedSchema(page)).toEqual(before);
     });
   }
 }

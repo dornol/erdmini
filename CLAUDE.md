@@ -47,7 +47,7 @@ scripts/verify-ddl.sh [--keep] [export|roundtrip|orm|migration]   # default: all
 All stores use **Svelte 5 Runes** (`.svelte.ts` files with `$state`). They are singleton class instances — no legacy Svelte stores API.
 
 - **`erd.svelte.ts`**: Central store. Two exports: `erdStore` (schema, selection, undo/redo stack, all CRUD methods) and `canvasState` (viewport transform, grid snap, display mode, active schema). Every mutation calls `_emitOp()` to publish a `CollabOperation`.
-- **`project.svelte.ts`**: Multi-project management. Delegates to the injected `StorageProvider`. New projects save the index before the schema (the server grants ownership from the index). `loadError` (storage unreadable) and `previewing` (share link on screen) block all saving.
+- **`project.svelte.ts`**: Multi-project management. Delegates to the injected `StorageProvider`. New projects save the index before the schema (the server grants ownership from the index). `loadError` (storage unreadable) and `previewing` (share link on screen) block all saving. A schema is written only when it changed since it was opened or last saved, so opening a project never overwrites MCP or peer changes.
 - **`collab.svelte.ts`**: WebSocket connection state, peers, remote cursors/selections.
 - **`memo-drag.svelte.ts`**: Memo drag hover state for memo-table attachment.
 - **`auth.svelte.ts`**, **`permission.svelte.ts`**, **`theme.svelte.ts`**, **`language.svelte.ts`**, **`dialog.svelte.ts`**, **`fk-drag.svelte.ts`**
@@ -102,7 +102,7 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 
 - **`PUBLIC_STORAGE_MODE` env var** gates everything: adapter selection, storage provider, auth middleware, collab features
 - **`hooks.server.ts`** dynamically imports server modules to avoid loading them in static builds
-- All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (133 test files, ~3950 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
+- All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (133 test files, ~3960 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
 - 49 collab operation types in `src/lib/types/collab.ts` covering all schema mutations (tables, columns, FKs, domains, memos, schemas)
 - `_isRemoteOp` and `_isUndoRedoing` flags on `erdStore` prevent unwanted undo history entries
 - The main page (`src/routes/+page.svelte`) orchestrates all top-level effects: collab lifecycle, undo snapshots, debounced auto-save, keyboard shortcuts

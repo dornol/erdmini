@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
+import { importSchema, savedSchema } from './helpers/local-schema';
 
 for (const modifier of ['Control', 'Meta']) {
   test(`${modifier} marquee adds tables and memos while ordinary marquee replaces selection without saving edits`, async ({ page }) => {
@@ -21,6 +21,6 @@ for (const modifier of ['Control', 'Meta']) {
     };
     await marquee(true, true); await expect(page.locator('[data-testid=table-card].selected')).toHaveCount(2); await expect(memo).toHaveClass(/selected/);
     await marquee(false, false); await expect(page.locator('[data-testid=table-card].selected')).toHaveCount(1); await expect(second).toHaveClass(/selected/); await expect(memo).not.toHaveClass(/selected/);
-    expect(await savedSchema(page)).toEqual(before); await page.reload(); await expect(page.locator('[data-testid=table-card].selected')).toHaveCount(0); await expect(page.locator('[data-testid=memo-card].selected')).toHaveCount(0); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+    expect(await savedSchema(page)).toEqual(before); await page.reload(); await expect(page.locator('[data-testid=table-card].selected')).toHaveCount(0); await expect(page.locator('[data-testid=memo-card].selected')).toHaveCount(0); expect(await savedSchema(page)).toEqual(before);
   });
 }

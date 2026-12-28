@@ -25,6 +25,8 @@ class ProjectStore {
   private _loading = $state(false);
   private provider!: StorageProvider;
   private _saving: Promise<void> | null = null;
+  /** The open project as storage last had it, from opening or saving it. */
+  private _stored: { id: string; opVersion: number; content: string } | null = null;
 
   get initialized(): boolean {
     return this._initialized;
@@ -131,6 +133,7 @@ class ProjectStore {
     erdStore.loadSchema(schema);
     // Opening a stored schema is not an edit: broadcast, it would replace peers' newer work.
     erdStore.drainOperations();
+    this._stored = this.currentState(this.index.activeProjectId, $state.snapshot(erdStore.schema) as ERDSchema);
     canvasState.x = canvas?.x ?? 0;
     canvasState.y = canvas?.y ?? 0;
     canvasState.scale = canvas?.scale ?? 1;
@@ -215,16 +218,29 @@ class ProjectStore {
     }
   }
 
+  private currentState(id: string, schema: ERDSchema) {
+    const { updatedAt: _loadTime, ...content } = schema;
+    return { id, opVersion: erdStore._opVersion, content: JSON.stringify(content) };
+  }
+
   private async saveProjectState(id: string) {
     try {
       const schema = $state.snapshot(erdStore.schema) as ERDSchema;
-      await this.provider.saveSchema(id, schema);
+      const current = this.currentState(id, schema);
+      // Writing back what was only opened would undo changes made meanwhile by MCP or a peer.
+      // The version catches local edits that end at the same content, such as undoing a sync.
+      const changed = this._stored?.id !== id || this._stored.opVersion !== current.opVersion
+        || this._stored.content !== current.content;
+      if (changed) {
+        await this.provider.saveSchema(id, schema);
+        this._stored = current;
+      }
       await this.provider.saveCanvasState(id, {
         x: canvasState.x, y: canvasState.y, scale: canvasState.scale,
       });
       this.storageFull = false;
       const meta = this.index.projects.find((p) => p.id === id);
-      if (meta) {
+      if (changed && meta) {
         meta.updatedAt = now();
         await this.saveIndex();
       }

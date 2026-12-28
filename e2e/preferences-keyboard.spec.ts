@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
+import { importSchema, savedSchema } from './helpers/local-schema';
 
 function fixture(): ERDSchema {
   return {
@@ -117,7 +117,7 @@ for (const theme of ['Modern', 'Classic', 'Blueprint', 'Minimal']) {
     await page.getByTestId('theme-toggle').click(); await expect(page.locator('.app')).toHaveAttribute('data-dark', 'true');
     const dark = await colors(); expect(dark).toEqual(light); await expect.poll(panelColor).not.toBe(lightPanel); const darkPanel = await panelColor();
     await page.reload(); await expect(canvas).toHaveAttribute('data-theme', theme.toLowerCase()); await expect(page.locator('.app')).toHaveAttribute('data-dark', 'true'); expect(await colors()).toEqual(dark); expect(await panelColor()).toBe(darkPanel);
-    expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before)); await expect(page.getByTestId('memo-card')).toContainText('번역하지 않는 메모');
+    expect(await savedSchema(page)).toEqual(before); await expect(page.getByTestId('memo-card')).toContainText('번역하지 않는 메모');
     await page.getByTestId('theme-toggle').click(); await expect(page.locator('.app')).not.toHaveAttribute('data-dark'); expect(await colors()).toEqual(light); await expect.poll(panelColor).toBe(lightPanel);
   });
 }
@@ -132,6 +132,6 @@ for (const modifier of ['Control', 'Meta']) {
     await page.keyboard.press(`${modifier}+k`); await input.fill(''); const items = palette.locator('.cmd-item'); const count = await items.count(); expect(count).toBeGreaterThan(1); await input.press('ArrowUp'); await expect(items.last()).toHaveClass(/highlighted/); await input.press('ArrowDown'); await expect(items.first()).toHaveClass(/highlighted/);
     await input.fill('SEARCHABLE_PAYLOAD'); await expect(items).toHaveCount(1); await input.press('Enter'); await expect(palette).toHaveCount(0);
     const table = page.getByTestId('table-card').filter({ has: page.locator('.table-name', { hasText: /^hidden_report$/ }) }); await expect(table).toBeInViewport(); await expect(table).toHaveClass(/selected/); await expect(page.getByTestId('table-name-input')).toHaveValue('hidden_report'); expect(await savedSchema(page)).toEqual(before);
-    await page.reload(); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+    await page.reload(); expect(await savedSchema(page)).toEqual(before);
   });
 }

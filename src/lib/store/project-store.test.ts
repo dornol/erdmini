@@ -93,6 +93,56 @@ describe('ProjectStore with server ownership rules', () => {
     expect(erdStore.drainOperations()).toMatchObject([{ kind: 'load-schema', schema: { tables: [{ name: 'restored' }] } }]);
   });
 
+  it('does not write a project that was only opened, so a concurrent change survives', async () => {
+    provider.seed('a', 'b');
+    await projectStore.init(provider);
+    provider.schemas.set('a', schemaWith('from_mcp'));
+    await projectStore.saveCurrentSchema();
+    expect(stored(provider, 'a')).toEqual(['from_mcp']);
+    await projectStore.switchProject('b');
+    expect(stored(provider, 'a')).toEqual(['from_mcp']);
+    provider.schemas.set('b', schemaWith('from_mcp_b'));
+    await projectStore.saveCurrentSchema();
+    expect(stored(provider, 'b')).toEqual(['from_mcp_b']);
+    expect(provider.index!.projects.map((p) => p.updatedAt)).toEqual([TS, TS]);
+  });
+
+  it('writes each edit once, retries a failed write and keeps saving the viewport', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    const save = vi.spyOn(provider, 'saveSchema');
+    canvasState.x = 42;
+    await projectStore.saveCurrentSchema();
+    expect(save).not.toHaveBeenCalled();
+    expect(provider.canvases.get('a')).toMatchObject({ x: 42 });
+    erdStore.updateTableName('t-table_a', 'renamed');
+    provider.failing.add('saveSchema');
+    await projectStore.saveCurrentSchema();
+    expect(projectStore.storageFull).toBe(true);
+    provider.failing.clear();
+    await projectStore.saveCurrentSchema();
+    expect(projectStore.storageFull).toBe(false);
+    expect(stored(provider, 'a')).toEqual(['renamed']);
+    await projectStore.saveCurrentSchema();
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes a synced change, and an undo back to the opened content', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    const opened = structuredClone(provider.schemas.get('a')!);
+    erdStore.loadSchemaFromMcp(schemaWith('synced'));
+    provider.schemas.set('a', schemaWith('synced'));
+    erdStore._isRemoteOp = false;
+    erdStore.undo();
+    await projectStore.saveCurrentSchema();
+    expect(stored(provider, 'a')).toEqual(opened.tables.map((t) => t.name));
+    erdStore.loadSchemaFromMcp(schemaWith('synced_again'));
+    await projectStore.saveCurrentSchema();
+    expect(stored(provider, 'a')).toEqual(['synced_again']);
+    erdStore._isRemoteOp = false;
+  });
+
   it('keeps the open project and index when a new project cannot be stored', async () => {
     provider.seed('a');
     await projectStore.init(provider);

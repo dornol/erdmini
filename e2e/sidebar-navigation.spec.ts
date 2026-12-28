@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 import type { ERDSchema } from '../src/lib/types/erd';
-import { importSchema, savedSchema, schemaContent } from './helpers/local-schema';
+import { importSchema, savedSchema } from './helpers/local-schema';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/'); await page.getByTestId('create-project').click();
@@ -19,7 +19,7 @@ test('sidebar name sorting and group collapse change visible rows without changi
   await expect(core.locator('.group-count')).toHaveText('2'); await core.click(); await expect(names).toHaveText(['middle']);
   expect(await savedSchema(page)).toEqual(before); await page.reload();
   await page.locator('.search-bar .sort-btn').filter({ hasText: 'Group' }).click(); await expect(core.locator('.group-chevron')).toHaveClass(/collapsed/); await expect(names).toHaveText(['middle']);
-  await core.click(); await expect(names).toHaveText(['zulu', 'alpha', 'middle']); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+  await core.click(); await expect(names).toHaveText(['zulu', 'alpha', 'middle']); expect(await savedSchema(page)).toEqual(before);
 });
 
 test('sidebar column and comment search resolves the matching table and clearing restores all rows', async ({ page }) => {
@@ -29,7 +29,7 @@ test('sidebar column and comment search resolves the matching table and clearing
   await search.fill('BILLING CONTACT'); await expect(names).toHaveText(['alpha']); await page.locator('.table-item').click(); await expect(page.getByTestId('table-name-input')).toHaveValue('alpha');
   await search.fill('unmatched_column'); await expect(names).toHaveCount(0); await expect(page.locator('.empty-hint')).toBeVisible();
   await page.locator('.clear-search').click(); await expect(names).toHaveText(['zulu', 'alpha', 'middle']); expect(await savedSchema(page)).toEqual(before);
-  await page.reload(); await expect(names).toHaveText(['zulu', 'alpha', 'middle']); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+  await page.reload(); await expect(names).toHaveText(['zulu', 'alpha', 'middle']); expect(await savedSchema(page)).toEqual(before);
 });
 
 test('sidebar width clamps at both limits and restores the final width without schema changes', async ({ page }) => {
@@ -43,5 +43,5 @@ test('sidebar width clamps at both limits and restores the final width without s
   await resize(600); await expect.poll(width).toBe(480); await resize(-400); await expect.poll(width).toBe(180);
   await resize(140); await expect.poll(width).toBe(320);
   expect(await page.evaluate(() => localStorage.getItem('erdmini_sidebar_width'))).toBe('320'); expect(await savedSchema(page)).toEqual(before);
-  await page.reload(); await expect.poll(width).toBe(320); expect(schemaContent(await savedSchema(page))).toEqual(schemaContent(before));
+  await page.reload(); await expect.poll(width).toBe(320); expect(await savedSchema(page)).toEqual(before);
 });
