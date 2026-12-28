@@ -156,6 +156,8 @@
   "storage_full_export": "导出 JSON",
   "no_project_title": "没有项目",
   "no_project_desc": "您没有创建项目的权限。请联系管理员共享项目或授予项目创建权限。",
+  "project_load_failed": "无法加载项目。数据未被更改，请稍后重试。",
+  "project_load_retry": "重试",
   "no_project_shared_hint": "共享的项目将自动显示在这里。",
   "no_project_loading_shared": "正在加载共享项目...",
   "no_project_load_shared": "加载共享项目",

@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import db from '$lib/server/db';
 import { checkProjectAccess } from '$lib/server/auth/guards';
+import { deleteProjectData } from '$lib/server/project-data';
 import { auditSchemaChanges, type SchemaBlob } from '$lib/server/audit';
 
 export const GET: RequestHandler = ({ params, locals }) => {
@@ -50,9 +51,6 @@ export const DELETE: RequestHandler = ({ params, locals }) => {
   const err = checkProjectAccess(db, locals, params.id, 'owner');
   if (err) return err;
 
-  db.prepare('DELETE FROM schemas WHERE project_id = ?').run(params.id);
-  db.prepare('DELETE FROM schema_snapshots WHERE project_id = ?').run(params.id);
-  db.prepare('DELETE FROM project_permissions WHERE project_id = ?').run(params.id);
-  db.prepare('DELETE FROM embed_tokens WHERE project_id = ?').run(params.id);
+  deleteProjectData(db, params.id);
   return json({ ok: true });
 };

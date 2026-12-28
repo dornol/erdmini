@@ -7,6 +7,11 @@ import { appPath } from '$lib/utils/paths';
 export function usePermission(): void {
   $effect(() => {
     const projectId = projectStore.index.activeProjectId;
+    // A share link is always read-only, whatever this user may do with the open project.
+    if (projectStore.previewing) {
+      permissionStore.set('viewer');
+      return;
+    }
     if (!projectId || !authStore.isLoggedIn) {
       permissionStore.set(null);
       return;

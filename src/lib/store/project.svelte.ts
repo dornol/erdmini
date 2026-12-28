@@ -1,8 +1,11 @@
 import type { ERDSchema, ProjectIndex, ProjectMeta } from '$lib/types/erd';
-import type { StorageProvider } from '$lib/storage/types';
+import type { CanvasData, StorageProvider } from '$lib/storage/types';
 import { erdStore, defaultSchema, canvasState } from '$lib/store/erd.svelte';
 import { snapshotStore } from '$lib/store/snapshot.svelte';
 import { authStore } from '$lib/store/auth.svelte';
+import { permissionStore } from '$lib/store/permission.svelte';
+import { dialogStore } from '$lib/store/dialog.svelte';
+import * as m from '$lib/paraglide/messages';
 import { generateId, now } from '$lib/utils/common';
 import { normalizeSchema } from '$lib/utils/schema-normalize';
 
@@ -14,6 +17,10 @@ function migrateSchema(schema: ERDSchema): ERDSchema {
 class ProjectStore {
   index = $state<ProjectIndex>({ version: '1', activeProjectId: '', projects: [] });
   storageFull = $state(false);
+  /** Storage could not be read. Nothing may be saved until the page reloads successfully. */
+  loadError = $state(false);
+  /** A share link is on screen; it belongs to no project and must never be saved into one. */
+  previewing = $state(false);
   private _initialized = $state(false);
   private _loading = $state(false);
   private provider!: StorageProvider;
@@ -25,18 +32,22 @@ class ProjectStore {
 
   /** True when it's safe for auto-save to write (init done, no async project switch in progress) */
   get safeToSave(): boolean {
-    return this._initialized && !this._loading;
+    return this._initialized && !this._loading && !this.loadError && !this.previewing;
   }
 
   async init(provider: StorageProvider) {
     this.provider = provider;
     this._loading = true;
+    this.loadError = false;
     try {
       await this.migrate();
+      this._initialized = true;
+    } catch (e) {
+      console.error('[projectStore] Failed to load projects', e);
+      this.loadError = true;
     } finally {
       this._loading = false;
     }
-    this._initialized = true;
   }
 
   private async migrate() {
@@ -76,31 +87,23 @@ class ProjectStore {
     erdStore.loadSchema(defaultSchema());
   }
 
-  private async createDefaultProject() {
-    const id = generateId();
-    const ts = now();
-    const meta: ProjectMeta = {
-      id,
-      name: 'My Project',
-      createdAt: ts,
-      updatedAt: ts,
-      lastOpenedAt: ts,
-    };
-    this.index = { version: '1', activeProjectId: id, projects: [meta] };
-    const schema = defaultSchema();
-    // Save index first to establish owner permission, then save schema
-    await this.saveIndex();
-    await this.provider.saveSchema(id, schema);
-    erdStore.loadSchema(schema);
-  }
-
   /**
    * Load schema for a project. Returns false if the project is inaccessible
    * (e.g. shared access revoked → 403), in which case the project is pruned
-   * from the index and a fallback is attempted.
+   * from the index and a fallback is attempted. A storage failure is not
+   * inaccessibility: it blocks saving and throws, leaving the index alone.
    */
-  private async loadProjectSchema(projectId: string): Promise<boolean> {
-    const schema = await this.provider.loadSchema(projectId);
+  private async loadProjectSchema(projectId: string, preloaded?: ERDSchema | null): Promise<boolean> {
+    let schema = preloaded;
+    if (schema === undefined) {
+      try {
+        schema = await this.provider.loadSchema(projectId);
+      } catch (e) {
+        // The canvas may still hold another project's schema.
+        this.loadError = true;
+        throw e;
+      }
+    }
     if (!schema) {
       // Project inaccessible — prune from index
       const had = this.index.projects.some((p) => p.id === projectId);
@@ -115,24 +118,53 @@ class ProjectStore {
         this.index.activeProjectId = '';
         await this.provider.saveIndex($state.snapshot(this.index) as ProjectIndex);
       }
-      erdStore.loadSchema(defaultSchema());
-      canvasState.x = 0;
-      canvasState.y = 0;
-      canvasState.scale = 1;
+      this.showSchema(defaultSchema());
       return false;
     }
-    erdStore.loadSchema(migrateSchema(schema));
-    const canvas = await this.provider.loadCanvasState(projectId);
-    if (canvas) {
-      canvasState.x = canvas.x ?? 0;
-      canvasState.y = canvas.y ?? 0;
-      canvasState.scale = canvas.scale ?? 1;
-    } else {
-      canvasState.x = 0;
-      canvasState.y = 0;
-      canvasState.scale = 1;
-    }
+    // The viewport is not worth failing for once the schema has loaded.
+    const canvas = await this.provider.loadCanvasState(projectId).catch(() => null);
+    this.showSchema(migrateSchema(schema), canvas);
     return true;
+  }
+
+  private showSchema(schema: ERDSchema, canvas?: CanvasData | null) {
+    erdStore.loadSchema(schema);
+    // Opening a stored schema is not an edit: broadcast, it would replace peers' newer work.
+    erdStore.drainOperations();
+    canvasState.x = canvas?.x ?? 0;
+    canvasState.y = canvas?.y ?? 0;
+    canvasState.scale = canvas?.scale ?? 1;
+    this.previewing = false;
+  }
+
+  /** Show a schema from a share link without making it part of any project. */
+  async previewSchema(schema: ERDSchema) {
+    if (!permissionStore.isReadOnly) await this.saveCurrentSchema();
+    this.previewing = true;
+    permissionStore.set('viewer');
+    erdStore.clearHistory();
+    erdStore.loadSchema(schema);
+  }
+
+  /**
+   * Store a new project and open it. The index goes first because the server
+   * grants ownership from it; the open project changes only once both writes
+   * succeed, so a failure cannot leave one project's schema under another's id.
+   */
+  private async addProject(meta: ProjectMeta, schema: ERDSchema) {
+    const previous = $state.snapshot(this.index) as ProjectIndex;
+    const next: ProjectIndex = { ...previous, activeProjectId: meta.id, projects: [...previous.projects, meta] };
+    await this.provider.saveIndex(next);
+    try {
+      await this.provider.saveSchema(meta.id, schema);
+    } catch (e) {
+      await this.provider.saveIndex(previous).catch(() => {});
+      throw e;
+    }
+    this.index = next;
+    erdStore.clearHistory();
+    this.showSchema(schema);
+    await snapshotStore.init(this.provider, meta.id);
   }
 
   private async saveIndex() {
@@ -173,7 +205,7 @@ class ProjectStore {
     // A caller switching projects/locales must flush its latest edits, even if
     // an older autosave is still in flight. Serialize instead of dropping it.
     while (this._saving) await this._saving;
-    if (this._loading) return;
+    if (this._loading || this.loadError || this.previewing) return;
     const saving = save();
     this._saving = saving;
     try {
@@ -202,18 +234,26 @@ class ProjectStore {
   }
 
   async switchProject(id: string) {
-    if (id === this.index.activeProjectId || this._loading) return;
+    if ((id === this.index.activeProjectId && !this.previewing) || this._loading) return;
     await this.saveCurrentSchema();
     this._loading = true;
     try {
+      let schema: ERDSchema | null;
+      try {
+        schema = await this.provider.loadSchema(id);
+      } catch {
+        // Stay on the current project instead of saving its schema under the new id.
+        void dialogStore.alert(m.project_load_failed());
+        return;
+      }
       erdStore.clearHistory();
       this.index.activeProjectId = id;
       const meta = this.index.projects.find((p) => p.id === id);
       if (meta) meta.lastOpenedAt = now();
-      await this.saveIndex();
-      const ok = await this.loadProjectSchema(id);
-      if (ok) {
-        await snapshotStore.init(this.provider, id);
+      const ok = await this.loadProjectSchema(id, schema);
+      if (ok) await this.saveIndex();
+      if (this.index.activeProjectId) {
+        await snapshotStore.init(this.provider, this.index.activeProjectId);
       }
     } finally {
       this._loading = false;
@@ -234,18 +274,7 @@ class ProjectStore {
         updatedAt: ts,
         lastOpenedAt: ts,
       };
-      this.index.projects = [...this.index.projects, meta];
-      this.index.activeProjectId = id;
-      const schema = defaultSchema();
-      // Save index first to establish owner permission, then save schema
-      await this.saveIndex();
-      await this.provider.saveSchema(id, schema);
-      erdStore.clearHistory();
-      erdStore.loadSchema(schema);
-      canvasState.x = 0;
-      canvasState.y = 0;
-      canvasState.scale = 1;
-      await snapshotStore.init(this.provider, id);
+      await this.addProject(meta, defaultSchema());
     } finally {
       this._loading = false;
     }
@@ -266,9 +295,10 @@ class ProjectStore {
     if (this.index.projects.length <= 1 || this._loading) return;
     this._loading = true;
     try {
-      this.index.projects = this.index.projects.filter((p) => p.id !== id);
-      await this.provider.deleteSchema(id);
+      // Canvas first: deleting the schema also removes the owner permission.
       await this.provider.deleteCanvasState(id);
+      await this.provider.deleteSchema(id);
+      this.index.projects = this.index.projects.filter((p) => p.id !== id);
       if (this.index.activeProjectId === id) {
         const next = this.index.projects[0];
         this.index.activeProjectId = next.id;
@@ -306,22 +336,13 @@ class ProjectStore {
         updatedAt: ts,
         lastOpenedAt: ts,
       };
+      const canvas = await this.provider.loadCanvasState(projectId);
       this.index.projects = [...this.index.projects, meta];
       this.index.activeProjectId = projectId;
-      await this.saveIndex();
       erdStore.clearHistory();
-      erdStore.loadSchema(schema);
-      // Load canvas state if available
-      const canvas = await this.provider.loadCanvasState(projectId);
-      if (canvas) {
-        canvasState.x = canvas.x ?? 0;
-        canvasState.y = canvas.y ?? 0;
-        canvasState.scale = canvas.scale ?? 1;
-      } else {
-        canvasState.x = 0;
-        canvasState.y = 0;
-        canvasState.scale = 1;
-      }
+      this.showSchema(schema, canvas);
+      await this.saveIndex();
+      await snapshotStore.init(this.provider, projectId);
     } finally {
       this._loading = false;
     }
@@ -341,12 +362,7 @@ class ProjectStore {
         updatedAt: ts,
         lastOpenedAt: ts,
       };
-      this.index.projects = [...this.index.projects, meta];
-      this.index.activeProjectId = id;
-      await this.provider.saveSchema(id, schema);
-      await this.saveIndex();
-      erdStore.clearHistory();
-      erdStore.loadSchema(schema);
+      await this.addProject(meta, schema);
     } finally {
       this._loading = false;
     }
@@ -381,6 +397,17 @@ class ProjectStore {
       if (!index?.projects?.length) {
         return { ok: false, error: 'No projects in backup' };
       }
+      // Projects new to this server need the index first to be granted ownership.
+      const knownIds = new Set(this.index.projects.map((p) => p.id));
+      const added = index.projects.filter((p) => !knownIds.has(p.id) && schemas[p.id]);
+      const previous = $state.snapshot(this.index) as ProjectIndex;
+      if (added.length > 0) {
+        try {
+          await this.provider.saveIndex({ ...previous, projects: [...previous.projects, ...added] });
+        } catch {
+          // Not allowed to create projects: those fail below, existing ones still restore.
+        }
+      }
       const failedIds = new Set<string>();
       for (const proj of index.projects) {
         const schema = schemas[proj.id];
@@ -390,6 +417,8 @@ class ProjectStore {
           } catch {
             failedIds.add(proj.id);
           }
+        } else if (!knownIds.has(proj.id)) {
+          failedIds.add(proj.id);
         }
       }
       // Exclude projects that failed to save (e.g. no permission)
@@ -397,6 +426,7 @@ class ProjectStore {
         index.projects = index.projects.filter((p) => !failedIds.has(p.id));
       }
       if (index.projects.length === 0) {
+        if (added.length > 0) await this.provider.saveIndex(previous).catch(() => {});
         return { ok: false, error: 'No projects could be restored (permission denied)' };
       }
       if (!index.projects.some((p) => p.id === index.activeProjectId)) {
@@ -406,6 +436,11 @@ class ProjectStore {
       await this.saveIndex();
       erdStore.clearHistory();
       await this.loadProjectSchema(this.index.activeProjectId);
+      // Peers in the restored project must take it over, or their next save would undo it.
+      if (this.index.activeProjectId === previous.activeProjectId) {
+        erdStore.loadSchema($state.snapshot(erdStore.schema) as ERDSchema);
+      }
+      await snapshotStore.init(this.provider, this.index.activeProjectId);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -433,12 +468,7 @@ class ProjectStore {
         lastOpenedAt: ts,
       };
       const schema = await this.provider.loadSchema(id);
-      await this.provider.saveSchema(newId, schema ?? defaultSchema());
-      this.index.projects = [...this.index.projects, meta];
-      this.index.activeProjectId = newId;
-      await this.saveIndex();
-      erdStore.clearHistory();
-      await this.loadProjectSchema(newId);
+      await this.addProject(meta, schema ? migrateSchema(schema) : defaultSchema());
     } finally {
       this._loading = false;
     }

@@ -44,9 +44,14 @@ describe('ServerStorageProvider', () => {
       expect(mockFetch).toHaveBeenCalledWith('/api/storage/index');
     });
 
-    it('returns null on error', async () => {
-      mockFetch.mockResolvedValue(jsonResponse(null, 500));
+    it('returns null only when the server has no index', async () => {
+      mockFetch.mockResolvedValue(jsonResponse(null, 404));
       expect(await provider.loadIndex()).toBeNull();
+    });
+
+    it.each([401, 500, 503])('throws on %i instead of reporting an empty account', async (status) => {
+      mockFetch.mockResolvedValue(jsonResponse(null, status));
+      await expect(provider.loadIndex()).rejects.toThrow(String(status));
     });
   });
 
@@ -85,6 +90,32 @@ describe('ServerStorageProvider', () => {
     it('returns null on 404', async () => {
       mockFetch.mockResolvedValue(jsonResponse(null, 404));
       expect(await provider.loadSchema('nonexistent')).toBeNull();
+    });
+  });
+
+  describe('deleting a project', () => {
+    it('lets a shared project leave the list without deleting it for the owner', async () => {
+      mockFetch.mockResolvedValue(jsonResponse(null, 403));
+      await expect(provider.deleteCanvasState('p')).resolves.toBeUndefined();
+      await expect(provider.deleteSchema('p')).resolves.toBeUndefined();
+    });
+
+    it('reports a server error', async () => {
+      mockFetch.mockResolvedValue(jsonResponse(null, 500));
+      await expect(provider.deleteCanvasState('p')).rejects.toThrow('500');
+      await expect(provider.deleteSchema('p')).rejects.toThrow('500');
+    });
+  });
+
+  describe('loadSchema failures', () => {
+    it('returns null when access was revoked', async () => {
+      mockFetch.mockResolvedValue(jsonResponse(null, 403));
+      expect(await provider.loadSchema('p')).toBeNull();
+    });
+
+    it('throws on a server error', async () => {
+      mockFetch.mockResolvedValue(jsonResponse(null, 503));
+      await expect(provider.loadSchema('p')).rejects.toThrow('503');
     });
   });
 

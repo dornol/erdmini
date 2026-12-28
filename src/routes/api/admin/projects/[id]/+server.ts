@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import db from '$lib/server/db';
 import { logAudit } from '$lib/server/audit';
 import { randomUUID } from 'crypto';
+import { deleteProjectData } from '$lib/server/project-data';
 import { requireAdmin } from '$lib/server/auth/guards';
 
 // GET /api/admin/projects/[id] — get project members
@@ -85,14 +86,7 @@ export const DELETE: RequestHandler = ({ locals, params }) => {
   const projectId = params.id;
 
   const deleteTx = db.transaction(() => {
-    // Delete permissions
-    db.prepare('DELETE FROM project_permissions WHERE project_id = ?').run(projectId);
-
-    // Delete schema
-    db.prepare('DELETE FROM schemas WHERE project_id = ?').run(projectId);
-
-    // Delete canvas state
-    db.prepare('DELETE FROM canvas_states WHERE project_id = ?').run(projectId);
+    deleteProjectData(db, projectId);
 
     // Remove from project_index JSON data
     const rows = db.prepare('SELECT id, data FROM project_index').all() as { id: string; data: string }[];

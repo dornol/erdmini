@@ -81,6 +81,7 @@
   onMount(async () => {
     const provider = await getStorageProvider();
     await projectStore.init(provider);
+    if (projectStore.loadError) return;
     if (projectStore.index.activeProjectId) {
       await snapshotStore.init(provider, projectStore.index.activeProjectId);
     }
@@ -89,7 +90,7 @@
     await loadShareFromHash();
 
     // Auto-load shared projects for users with no projects
-    if (projectStore.index.projects.length === 0 && authStore.user) {
+    if (projectStore.index.projects.length === 0 && authStore.user && !projectStore.previewing) {
       loadingSharedProjects = true;
       await autoLoadSharedProjects();
       loadingSharedProjects = false;
@@ -171,7 +172,14 @@
 
 </script>
 
-{#if !projectStore.initialized}
+{#if projectStore.loadError}
+  <div class="app-loading" role="alert" data-testid="project-load-error">
+    <div class="load-error">
+      <p>{m.project_load_failed()}</p>
+      <button onclick={() => window.location.reload()}>{m.project_load_retry()}</button>
+    </div>
+  </div>
+{:else if !projectStore.initialized}
   <div class="app-loading">
     <div class="loading-spinner"></div>
   </div>
@@ -356,6 +364,20 @@
     border-top-color: #60a5fa;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
+  }
+
+  .load-error {
+    color: #f1f5f9;
+    text-align: center;
+  }
+
+  .load-error button {
+    margin-top: 16px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    background: #3b82f6;
+    color: white;
+    cursor: pointer;
   }
 
   @keyframes spin {

@@ -5,7 +5,13 @@ import { hashPassword } from '$lib/server/auth/password';
 import { deleteUserSessions } from '$lib/server/auth/session';
 import { logAudit } from '$lib/server/audit';
 import type { UserRow } from '$lib/types/auth';
+import { transferUserProjects } from '$lib/server/project-data';
 import { requireAdmin } from '$lib/server/auth/guards';
+
+/** True when no other admin could still log in. */
+function isLastActiveAdmin(userId: string): boolean {
+  return !db.prepare("SELECT 1 FROM users WHERE role = 'admin' AND status = 'active' AND id != ?").get(userId);
+}
 
 export const GET: RequestHandler = ({ params, locals }) => {
   const err = requireAdmin(locals);
@@ -35,13 +41,11 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   const { displayName, email, role, password, status, canCreateProject, canCreateApiKey, canCreateEmbed } = body;
 
   // Prevent demoting the last admin
-  if (role && role !== 'admin' && user.role === 'admin') {
-    const adminCount = db.prepare(
-      "SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'"
-    ).get() as { cnt: number };
-    if (adminCount.cnt <= 1) {
-      return json({ error: 'Cannot demote the last admin' }, { status: 400 });
-    }
+  if (role && role !== 'admin' && user.role === 'admin' && isLastActiveAdmin(params.id)) {
+    return json({ error: 'Cannot demote the last admin' }, { status: 400 });
+  }
+  if (status === 'pending' && user.role === 'admin' && isLastActiveAdmin(params.id)) {
+    return json({ error: 'Cannot deactivate the last admin' }, { status: 400 });
   }
 
   const updates: string[] = [];
@@ -121,26 +125,15 @@ export const DELETE: RequestHandler = ({ params, locals }) => {
   }
 
   // Prevent deleting the last admin
-  if (user.role === 'admin') {
-    const adminCount = db.prepare(
-      "SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'"
-    ).get() as { cnt: number };
-    if (adminCount.cnt <= 1) {
-      return json({ error: 'Cannot delete the last admin' }, { status: 400 });
-    }
+  if (user.role === 'admin' && isLastActiveAdmin(params.id)) {
+    return json({ error: 'Cannot delete the last admin' }, { status: 400 });
   }
 
   // Transfer ownership and delete user atomically
   const adminId = locals.user!.id;
   const deleteUser = db.transaction(() => {
-    db.prepare(
-      `UPDATE project_permissions SET user_id = ? WHERE user_id = ? AND permission = 'owner'`
-    ).run(adminId, params.id);
-    db.prepare(
-      `UPDATE project_index SET user_id = ? WHERE user_id = ?`
-    ).run(adminId, params.id);
+    transferUserProjects(db, params.id, adminId);
     db.prepare('UPDATE groups SET created_by = ? WHERE created_by = ?').run(adminId, params.id);
-    db.prepare('DELETE FROM project_permissions WHERE user_id = ?').run(params.id);
     db.prepare('DELETE FROM users WHERE id = ?').run(params.id);
   });
   deleteUser();

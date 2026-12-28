@@ -1,8 +1,12 @@
 import { createServer } from 'http';
-import { handler } from './build/handler.js';
 import Database from 'better-sqlite3';
 import { initCollabServer } from './collab-server.js';
 import { createLogger, isBenignSocketError } from './logger.js';
+
+// adapter-node reads this when its handler loads, so set it before importing.
+// Its own default (512K) rejects large schemas and database restores.
+process.env.BODY_SIZE_LIMIT ||= '50M';
+const { handler } = await import('./build/handler.js');
 
 const log = createLogger('server');
 const collabLog = createLogger('collab');

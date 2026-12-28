@@ -156,6 +156,8 @@
   "storage_full_export": "JSON エクスポート",
   "no_project_title": "プロジェクトがありません",
   "no_project_desc": "プロジェクト作成権限がありません。管理者にプロジェクトの共有またはプロジェクト作成権限の付与を依頼してください。",
+  "project_load_failed": "プロジェクトを読み込めませんでした。データは変更されていません。しばらくしてから再試行してください。",
+  "project_load_retry": "再試行",
   "no_project_shared_hint": "共有されたプロジェクトは自動的に表示されます。",
   "no_project_loading_shared": "共有プロジェクトを読み込み中...",
   "no_project_load_shared": "共有プロジェクトを読み込む",

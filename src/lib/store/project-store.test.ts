@@ -1,0 +1,204 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ERDSchema, ProjectIndex, SchemaSnapshot } from '$lib/types/erd';
+import type { CanvasData, StorageProvider } from '$lib/storage/types';
+import { canvasState, defaultSchema, erdStore } from './erd.svelte';
+import { permissionStore } from './permission.svelte';
+import { dialogStore } from './dialog.svelte';
+import { snapshotStore } from './snapshot.svelte';
+import { projectStore } from './project.svelte';
+
+const TS = '2026-01-01T00:00:00.000Z';
+const meta = (id: string) => ({ id, name: id, createdAt: TS, updatedAt: TS, lastOpenedAt: TS });
+
+function schemaWith(name: string): ERDSchema {
+  const schema = defaultSchema();
+  schema.tables = [{ id: `t-${name}`, name, columns: [], foreignKeys: [], uniqueKeys: [], indexes: [], position: { x: 0, y: 0 } }];
+  return schema;
+}
+
+/** Applies the server's rules: ownership comes from the index, and goes away with the schema. */
+class ServerLikeProvider implements StorageProvider {
+  index: ProjectIndex | null = null;
+  schemas = new Map<string, ERDSchema>();
+  canvases = new Map<string, CanvasData>();
+  owned = new Set<string>();
+  snapshots: string[] = [];
+  failing = new Set<string>();
+
+  seed(...ids: string[]) {
+    this.index = { version: '1', activeProjectId: ids[0], projects: ids.map(meta) };
+    for (const id of ids) {
+      this.owned.add(id);
+      this.schemas.set(id, schemaWith(`table_${id}`));
+    }
+  }
+  private check(key: string, id?: string) {
+    if (this.failing.has(key)) throw new Error(`${key} (503)`);
+    if (id && !this.owned.has(id)) throw new Error(`${key} (403)`);
+  }
+  async loadIndex() { this.check('loadIndex'); return structuredClone(this.index); }
+  async saveIndex(index: ProjectIndex) {
+    this.check('saveIndex');
+    for (const p of index.projects) if (!this.schemas.has(p.id)) this.owned.add(p.id);
+    this.index = structuredClone(index);
+  }
+  async loadSchema(id: string) { this.check(`loadSchema:${id}`); return structuredClone(this.owned.has(id) ? this.schemas.get(id) ?? null : null); }
+  async saveSchema(id: string, schema: ERDSchema) { this.check('saveSchema', id); this.schemas.set(id, structuredClone(schema)); }
+  async deleteSchema(id: string) { this.check('deleteSchema', id); this.schemas.delete(id); this.owned.delete(id); }
+  async loadCanvasState(id: string) { this.check('loadCanvas'); return this.canvases.get(id) ?? null; }
+  async saveCanvasState(id: string, data: CanvasData) { this.check('saveCanvas', id); this.canvases.set(id, data); }
+  async deleteCanvasState(id: string) { this.check('deleteCanvas', id); this.canvases.delete(id); }
+  async listSnapshots() { return []; }
+  async saveSnapshot(id: string, _snapshot: SchemaSnapshot) { this.snapshots.push(id); }
+  async loadSnapshot() { return null; }
+  async deleteSnapshot() {}
+  async loadLegacySchema() { return null; }
+  async deleteLegacyKey() {}
+}
+
+const shown = () => erdStore.schema.tables.map((t) => t.name);
+const stored = (provider: ServerLikeProvider, id: string) => provider.schemas.get(id)?.tables.map((t) => t.name);
+
+describe('ProjectStore with server ownership rules', () => {
+  let provider: ServerLikeProvider;
+
+  beforeEach(() => {
+    provider = new ServerLikeProvider();
+    projectStore.previewing = false;
+    projectStore.storageFull = false;
+    permissionStore.set(null);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('duplicates a project the user owns and saves later edits and snapshots to the copy', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    await projectStore.duplicateProject('a');
+    const copy = projectStore.index.activeProjectId;
+    expect(copy).not.toBe('a');
+    expect(provider.index?.projects.map((p) => p.id)).toEqual(['a', copy]);
+    expect(stored(provider, copy)).toEqual(['table_a']);
+    await snapshotStore.create('on the copy');
+    expect(provider.snapshots).toEqual([copy]);
+  });
+
+  it('does not broadcast a schema that was only opened, but does broadcast a restored one', async () => {
+    provider.seed('a', 'b');
+    await projectStore.init(provider);
+    expect(erdStore.drainOperations()).toEqual([]);
+    await projectStore.switchProject('b');
+    expect(erdStore.drainOperations()).toEqual([]);
+    const backup = { _type: 'erdmini_backup', index: { version: '1', activeProjectId: 'b', projects: [meta('b')] }, schemas: { b: schemaWith('restored') } };
+    await projectStore.importAll(JSON.stringify(backup));
+    expect(erdStore.drainOperations()).toMatchObject([{ kind: 'load-schema', schema: { tables: [{ name: 'restored' }] } }]);
+  });
+
+  it('keeps the open project and index when a new project cannot be stored', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    const save = vi.spyOn(provider, 'saveSchema').mockImplementation(async (id, schema) => {
+      if (!provider.schemas.has(id)) throw new Error('503');
+      provider.schemas.set(id, structuredClone(schema));
+    });
+    await expect(projectStore.createProject('new')).rejects.toThrow('503');
+    save.mockRestore();
+    expect(projectStore.index.activeProjectId).toBe('a');
+    expect(provider.index?.projects.map((p) => p.id)).toEqual(['a']);
+    expect(shown()).toEqual(['table_a']);
+  });
+
+  it('deletes schema and canvas and removes the project from the index', async () => {
+    provider.seed('a', 'b');
+    provider.canvases.set('b', { x: 1, y: 2, scale: 1 });
+    await projectStore.init(provider);
+    await projectStore.deleteProject('b');
+    expect(provider.schemas.has('b')).toBe(false);
+    expect(provider.canvases.has('b')).toBe(false);
+    expect(provider.index?.projects.map((p) => p.id)).toEqual(['a']);
+  });
+
+  it('keeps a project listed when deleting it fails', async () => {
+    provider.seed('a', 'b');
+    await projectStore.init(provider);
+    provider.failing.add('deleteSchema');
+    await expect(projectStore.deleteProject('b')).rejects.toThrow();
+    expect(projectStore.index.projects.map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
+  it('restores a backup holding projects that are new to this account', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    const backup = { _type: 'erdmini_backup', index: { version: '1', activeProjectId: 'n', projects: [meta('a'), meta('n')] }, schemas: { a: schemaWith('restored_a'), n: schemaWith('restored_n') } };
+    expect(await projectStore.importAll(JSON.stringify(backup))).toEqual({ ok: true });
+    expect(stored(provider, 'a')).toEqual(['restored_a']);
+    expect(stored(provider, 'n')).toEqual(['restored_n']);
+    expect(shown()).toEqual(['restored_n']);
+  });
+
+  it('leaves the index alone and refuses to save when a schema fails to load', async () => {
+    provider.seed('a', 'b');
+    provider.failing.add('loadSchema:a');
+    await projectStore.init(provider);
+    expect(projectStore.loadError).toBe(true);
+    expect(projectStore.safeToSave).toBe(false);
+    await projectStore.saveCurrentSchema();
+    expect(provider.index?.projects.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(stored(provider, 'a')).toEqual(['table_a']);
+  });
+
+  it('does not treat a failed index load as an empty account', async () => {
+    provider.seed('a', 'b');
+    provider.failing.add('loadIndex');
+    await projectStore.init(provider);
+    expect(projectStore.loadError).toBe(true);
+    expect(provider.index?.projects).toHaveLength(2);
+  });
+
+  it('still prunes a project whose access was revoked', async () => {
+    provider.seed('a', 'b');
+    provider.owned.delete('a');
+    await projectStore.init(provider);
+    expect(projectStore.loadError).toBe(false);
+    expect(provider.index?.projects.map((p) => p.id)).toEqual(['b']);
+    expect(shown()).toEqual(['table_b']);
+  });
+
+  it('stays on the current project when switching fails', async () => {
+    provider.seed('a', 'b');
+    await projectStore.init(provider);
+    const alert = vi.spyOn(dialogStore, 'alert').mockResolvedValue(true);
+    provider.failing.add('loadSchema:b');
+    await projectStore.switchProject('b');
+    expect(alert).toHaveBeenCalledOnce();
+    expect(projectStore.index.activeProjectId).toBe('a');
+    await projectStore.saveCurrentSchema();
+    expect(stored(provider, 'b')).toEqual(['table_b']);
+    alert.mockRestore();
+  });
+
+  it('opens a project whose viewport cannot be read', async () => {
+    provider.seed('a');
+    provider.failing.add('loadCanvas');
+    await projectStore.init(provider);
+    expect(projectStore.loadError).toBe(false);
+    expect(shown()).toEqual(['table_a']);
+    expect(canvasState.scale).toBe(1);
+  });
+
+  it('never saves a previewed share link and reopens the project afterwards', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    await projectStore.previewSchema(schemaWith('shared'));
+    expect(shown()).toEqual(['shared']);
+    expect(permissionStore.isReadOnly).toBe(true);
+    // The periodic refresh used to restore the owner's own permission here.
+    permissionStore.set('owner');
+    expect(projectStore.safeToSave).toBe(false);
+    await projectStore.saveCurrentSchema();
+    await projectStore.saveCurrentCanvas();
+    expect(stored(provider, 'a')).toEqual(['table_a']);
+    await projectStore.switchProject('a');
+    expect(projectStore.previewing).toBe(false);
+    expect(shown()).toEqual(['table_a']);
+  });
+});

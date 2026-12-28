@@ -1,5 +1,7 @@
 import type { ClientMessage, ServerMessage } from '$lib/types/collab';
 
+import { appPath } from '$lib/utils/paths';
+
 type MessageHandler = (msg: ServerMessage) => void;
 
 export class CollabClient {
@@ -80,7 +82,7 @@ export class CollabClient {
     this.detachAndClose();
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/collab`;
+    const url = `${proto}//${window.location.host}${appPath('/collab')}`;
 
     try {
       this.ws = new WebSocket(url);

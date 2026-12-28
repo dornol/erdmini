@@ -163,6 +163,8 @@
   "storage_full_export": "JSON 내보내기",
   "no_project_title": "프로젝트가 없습니다",
   "no_project_desc": "프로젝트 생성 권한이 없습니다. 관리자에게 프로젝트 공유를 요청하거나 프로젝트 생성 권한을 요청하세요.",
+  "project_load_failed": "프로젝트를 불러오지 못했습니다. 데이터는 변경되지 않았습니다. 잠시 후 다시 시도하세요.",
+  "project_load_retry": "다시 시도",
   "no_project_shared_hint": "공유된 프로젝트가 있으면 자동으로 표시됩니다.",
   "no_project_loading_shared": "공유된 프로젝트를 불러오는 중...",
   "no_project_load_shared": "공유된 프로젝트 불러오기",

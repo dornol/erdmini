@@ -406,8 +406,10 @@ export function createCollabHandler(db) {
       log.warn('Socket error during upgrade', { error: err.message });
     });
 
-    const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
-    if (url.pathname !== '/collab') {
+    // Not parsed with new URL(): it throws on targets such as "//", which any
+    // unauthenticated client can send. A BASE_PATH prefix is allowed.
+    const pathname = (request.url || '/').split('?')[0];
+    if (!pathname.endsWith('/collab')) {
       return false;
     }
 
@@ -472,7 +474,10 @@ export function initCollabServer(server, db) {
         log.warn('Socket error', { error: err.message });
       });
     }
-    handleUpgrade(request, socket, head);
+    // Nothing else handles upgrades here: an unanswered socket would stay open.
+    if (!handleUpgrade(request, socket, head)) {
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    }
   });
 
   return { wss, notifySchemaChange, suspendDatabase, resumeDatabase };

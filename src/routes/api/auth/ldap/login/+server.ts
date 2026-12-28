@@ -64,12 +64,12 @@ export const POST: RequestHandler = async ({ request, cookies, url, getClientAdd
     return json({ error: 'pending_approval' }, { status: 403 });
   }
 
-  if (provider.admin_group_dn) {
+  if (provider.admin_group_dn && authResult.groups) {
     syncAdminRole(db, result.userId, authResult.groups, [provider.admin_group_dn], provider.display_name, 'ldap');
   }
 
   // Sync groups from LDAP
-  if (provider.sync_groups) {
+  if (provider.sync_groups && authResult.groups) {
     const groupNames = authResult.groups.map(dn => extractCN(dn));
     syncUserGroups(db, result.userId, groupNames, 'ldap', provider.id);
   }

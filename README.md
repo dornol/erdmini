@@ -179,6 +179,9 @@ pnpm check            # svelte-check
 | `PUBLIC_SITE_URL` | — | Canonical URL for SEO |
 | `PUBLIC_APP_URL` | `http://localhost:3000` | App URL for OIDC redirect URIs |
 | `SESSION_MAX_AGE_DAYS` | `30` | Session cookie expiry |
+| `BODY_SIZE_LIMIT` | `50M` | Largest accepted request body; also caps schema saves and database restore uploads (server mode) |
+| `ORIGIN` | — | Public URL of the server, e.g. `http://erd.local:3000`. Required when served over plain HTTP or behind a proxy that does not forward the host and protocol |
+| `ADDRESS_HEADER` | — | Header holding the client IP behind a proxy, e.g. `X-Forwarded-For`. Without it every user shares one login rate limit |
 | `LOG_FORMAT` | `text` | `json` or `text` |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 

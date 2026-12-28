@@ -28,7 +28,7 @@ export function useCollab(): () => void {
 
   $effect(() => {
     const projectId = projectStore.index.activeProjectId;
-    if (!projectId || !authStore.isLoggedIn) {
+    if (!projectId || !authStore.isLoggedIn || projectStore.previewing) {
       collabClient.disconnect();
       collabStore.reset();
       return;
@@ -43,7 +43,9 @@ export function useCollab(): () => void {
 
   $effect(() => {
     void erdStore._opVersion;
-    for (const op of erdStore.drainOperations()) sendOperation(op);
+    const operations = erdStore.drainOperations();
+    if (projectStore.previewing) return;
+    for (const op of operations) sendOperation(op);
   });
 
   return () => {

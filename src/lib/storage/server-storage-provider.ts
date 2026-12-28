@@ -5,7 +5,9 @@ import { appPath } from '$lib/utils/paths';
 export class ServerStorageProvider implements StorageProvider {
   async loadIndex(): Promise<ProjectIndex | null> {
     const res = await fetch(appPath('/api/storage/index'));
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    // An outage must not look like "no projects yet": the next save would replace the index.
+    if (!res.ok) throw new Error(`Failed to load index (${res.status})`);
     const data = await res.json();
     return data as ProjectIndex;
   }
@@ -21,7 +23,8 @@ export class ServerStorageProvider implements StorageProvider {
 
   async loadSchema(projectId: string): Promise<ERDSchema | null> {
     const res = await fetch(appPath(`/api/storage/schemas/${encodeURIComponent(projectId)}`));
-    if (!res.ok) return null;
+    if (res.status === 403 || res.status === 404) return null;
+    if (!res.ok) throw new Error(`Failed to load schema (${res.status})`);
     return (await res.json()) as ERDSchema;
   }
 
@@ -40,7 +43,8 @@ export class ServerStorageProvider implements StorageProvider {
     const res = await fetch(appPath(`/api/storage/schemas/${encodeURIComponent(projectId)}`), {
       method: 'DELETE',
     });
-    if (!res.ok) throw new Error(`Failed to delete schema (${res.status})`);
+    // 403: a project shared with this user. It only leaves their list; the owner keeps it.
+    if (!res.ok && res.status !== 403) throw new Error(`Failed to delete schema (${res.status})`);
   }
 
   async loadCanvasState(projectId: string): Promise<CanvasData | null> {
@@ -62,7 +66,7 @@ export class ServerStorageProvider implements StorageProvider {
     const res = await fetch(appPath(`/api/storage/canvas/${encodeURIComponent(projectId)}`), {
       method: 'DELETE',
     });
-    if (!res.ok) throw new Error(`Failed to delete canvas state (${res.status})`);
+    if (!res.ok && res.status !== 403) throw new Error(`Failed to delete canvas state (${res.status})`);
   }
 
   async listSnapshots(projectId: string): Promise<SchemaSnapshot[]> {

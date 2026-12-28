@@ -163,6 +163,8 @@
   "storage_full_export": "Export JSON",
   "no_project_title": "No Projects",
   "no_project_desc": "You don't have permission to create projects. Ask an administrator to share a project with you or grant project creation permission.",
+  "project_load_failed": "Could not load the project. Nothing was changed. Please try again in a moment.",
+  "project_load_retry": "Try again",
   "no_project_shared_hint": "Shared projects will appear here automatically.",
   "no_project_loading_shared": "Loading shared projects...",
   "no_project_load_shared": "Load shared projects",

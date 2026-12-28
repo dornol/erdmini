@@ -34,6 +34,11 @@ function escapeLdapFilter(value: string): string {
     .replace(/\0/g, '\\00');
 }
 
+/** Fill a filter template with an escaped value (a function replacer, so `$&` stays literal). */
+export function fillFilter(template: string, name: 'username' | 'userDn', value: string): string {
+  return template.replaceAll(`{{${name}}}`, () => escapeLdapFilter(value));
+}
+
 export { escapeLdapFilter as _escapeLdapFilter_for_testing };
 
 /** One complete DN per line; commas belong to the DN itself. */
@@ -46,7 +51,8 @@ export interface LdapAuthResult {
   email: string | undefined;
   displayName: string | undefined;
   isAdmin: boolean;
-  groups: string[];
+  /** null when group membership was not or could not be looked up: keep existing roles and groups. */
+  groups: string[] | null;
 }
 
 /**
@@ -72,7 +78,7 @@ export async function authenticateLdap(
     await client.bind(provider.bind_dn, provider.bind_password);
 
     // Search for user
-    const filter = provider.user_search_filter.replace(/\{\{username\}\}/g, escapeLdapFilter(username));
+    const filter = fillFilter(provider.user_search_filter, 'username', username);
     const { searchEntries } = await client.search(provider.user_search_base, {
       scope: 'sub',
       filter,
@@ -110,7 +116,7 @@ export async function authenticateLdap(
 
     // Check group membership (allowed groups + admin group)
     let isAdmin = false;
-    let userGroupDns: string[] = [];
+    let userGroupDns: string[] | null = null;
     const needGroupCheck = provider.group_search_base &&
       (provider.admin_group_dn || provider.allowed_group_dns || (provider as LdapProviderRow & { sync_groups?: number }).sync_groups);
 
@@ -122,19 +128,20 @@ export async function authenticateLdap(
         }
         await groupClient.bind(provider.bind_dn, provider.bind_password);
 
-        const groupFilter = (provider.group_search_filter || '(member={{userDn}})').replace(/\{\{userDn\}\}/g, userDn);
+        const groupFilter = fillFilter(provider.group_search_filter || '(member={{userDn}})', 'userDn', userDn);
         const { searchEntries: groups } = await groupClient.search(provider.group_search_base!, {
           scope: 'sub',
           filter: groupFilter,
           attributes: ['dn'],
         });
 
-        userGroupDns = groups.map(g => g.dn);
+        const groupDns = groups.map(g => g.dn);
+        userGroupDns = groupDns;
 
         // Check allowed groups restriction
         if (provider.allowed_group_dns) {
           const allowedDns = parseAllowedLdapGroupDns(provider.allowed_group_dns);
-          const isAllowed = userGroupDns.some(dn => allowedDns.includes(dn));
+          const isAllowed = groupDns.some(dn => allowedDns.includes(dn));
           if (!isAllowed) {
             logger.info('auth', 'LDAP user not in allowed groups', { userDn, allowedGroups: allowedDns.length });
             return null;
@@ -143,7 +150,7 @@ export async function authenticateLdap(
 
         // Check admin group
         if (provider.admin_group_dn) {
-          isAdmin = userGroupDns.includes(provider.admin_group_dn);
+          isAdmin = groupDns.includes(provider.admin_group_dn);
         }
       } catch (e) {
         logger.warn('auth', 'LDAP group search failed', { error: e instanceof Error ? e.message : String(e) });

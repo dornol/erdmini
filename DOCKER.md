@@ -64,6 +64,9 @@ Access at default port `8080`: http://localhost:8080
 | `ADMIN_USERNAME` | `admin` | Initial admin username |
 | `ADMIN_PASSWORD` | *(randomly generated)* | Initial admin password. If not set, a random password is generated and printed to the logs |
 | `SESSION_MAX_AGE_DAYS` | `30` | Session expiry period (days) |
+| `BODY_SIZE_LIMIT` | `50M` | Largest accepted request body; also caps schema saves and database restore uploads (server mode) |
+| `ORIGIN` | — | Public URL of the server, e.g. `http://erd.local:3000`. Required when served over plain HTTP or behind a proxy that does not forward the host and protocol |
+| `ADDRESS_HEADER` | — | Header holding the client IP behind a proxy, e.g. `X-Forwarded-For`. Without it every user shares one login rate limit |
 | `PUBLIC_APP_URL` | `http://localhost:3000` | App URL (for OIDC callback, etc.) |
 
 ### OIDC / LDAP Configuration

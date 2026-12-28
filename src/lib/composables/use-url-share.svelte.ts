@@ -1,9 +1,7 @@
 import { onMount } from 'svelte';
-import { erdStore } from '$lib/store/erd.svelte';
 import { projectStore } from '$lib/store/project.svelte';
 import { authStore } from '$lib/store/auth.svelte';
 import { dialogStore } from '$lib/store/dialog.svelte';
-import { permissionStore } from '$lib/store/permission.svelte';
 import { getShareDataFromUrl, shareStringToSchema } from '$lib/utils/url-share';
 import { replaceState } from '$app/navigation';
 import { env } from '$env/dynamic/public';
@@ -32,8 +30,7 @@ export async function loadShareFromHash() {
     const { schema, projectName } = await shareStringToSchema(shareData);
 
     if (env.PUBLIC_STORAGE_MODE === 'server') {
-      erdStore.loadSchema(schema);
-      permissionStore.current = 'viewer';
+      await projectStore.previewSchema(schema);
       dialogStore.alert(m.share_readonly_notice());
       return;
     }

@@ -47,7 +47,7 @@ scripts/verify-ddl.sh [--keep] [export|roundtrip|orm|migration]   # default: all
 All stores use **Svelte 5 Runes** (`.svelte.ts` files with `$state`). They are singleton class instances — no legacy Svelte stores API.
 
 - **`erd.svelte.ts`**: Central store. Two exports: `erdStore` (schema, selection, undo/redo stack, all CRUD methods) and `canvasState` (viewport transform, grid snap, display mode, active schema). Every mutation calls `_emitOp()` to publish a `CollabOperation`.
-- **`project.svelte.ts`**: Multi-project management. Delegates to the injected `StorageProvider`.
+- **`project.svelte.ts`**: Multi-project management. Delegates to the injected `StorageProvider`. New projects save the index before the schema (the server grants ownership from the index). `loadError` (storage unreadable) and `previewing` (share link on screen) block all saving.
 - **`collab.svelte.ts`**: WebSocket connection state, peers, remote cursors/selections.
 - **`memo-drag.svelte.ts`**: Memo drag hover state for memo-table attachment.
 - **`auth.svelte.ts`**, **`permission.svelte.ts`**, **`theme.svelte.ts`**, **`language.svelte.ts`**, **`dialog.svelte.ts`**, **`fk-drag.svelte.ts`**
@@ -69,6 +69,7 @@ Only loaded in server mode. Includes:
 - **`auth/`**: Password hashing (argon2), sessions (30-day, cookie-based), API keys (`erd_` prefix + SHA-256), OIDC (PKCE flow via openid-client), permission hierarchy (viewer < editor < owner, admin bypasses).
 - **`mcp/`**: Stateless MCP server at `/mcp` route. Fresh `McpServer` per POST request. `Authorization: Bearer` token auth with scoped API key permissions. 89 tools: CRUD for tables/columns/FKs/memos/domains, FK update, unique key/index CRUD, column reorder, table duplicate, memo attach/detach, auto-layout, group/schema rename, schema read/export/lint/diagram/DDL, domain analysis/coverage/dictionary, schema namespace CRUD, snapshots, bulk ops (delete_tables, bulk_add_tables, bulk_add_columns, bulk_update_table_schema, bulk_update_tables, bulk_update_columns, bulk_assign_domain), search (get_project_by_name, get_table_by_name, search_columns, find_orphan_tables), table templates (list_table_templates, create_table_from_template), snapshot diff/migration SQL. Write ops call `notifyCollabSchemaChange()`.
 - **`embed.ts`**: Embed token CRUD — `generateEmbedToken()` (32-byte hex), `createEmbedToken()`, `validateEmbedToken()`, `verifyEmbedPassword()` (argon2), `listEmbedTokens()`, `deleteEmbedToken()`, `deleteProjectEmbedTokens()`. Migration V009 creates `embed_tokens` table.
+- **`project-data.ts`**: `deleteProjectData()` (every per-project table; API key scopes are kept on purpose, since a key without scopes is unrestricted) and `transferUserProjects()` (user deletion). Use these instead of ad-hoc deletes.
 - **`logger.ts`**: Structured logger — `LOG_FORMAT=json` outputs JSON Lines to stdout, `LOG_FORMAT=text` (default) outputs `[module] message`. `LOG_LEVEL` filters (debug/info/warn/error). Uses `process.env` (not `$env`) for compatibility with plain JS files. Companion `logger.js` at project root for `server.js`/`collab-server.js`.
 
 ### Real-time Collaboration
@@ -101,7 +102,7 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 
 - **`PUBLIC_STORAGE_MODE` env var** gates everything: adapter selection, storage provider, auth middleware, collab features
 - **`hooks.server.ts`** dynamically imports server modules to avoid loading them in static builds
-- All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (130 test files, ~3800 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
+- All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (133 test files, ~3950 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
 - 49 collab operation types in `src/lib/types/collab.ts` covering all schema mutations (tables, columns, FKs, domains, memos, schemas)
 - `_isRemoteOp` and `_isUndoRedoing` flags on `erdStore` prevent unwanted undo history entries
 - The main page (`src/routes/+page.svelte`) orchestrates all top-level effects: collab lifecycle, undo snapshots, debounced auto-save, keyboard shortcuts
@@ -128,6 +129,9 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 | `PUBLIC_SITE_URL` | — | Canonical URL for SEO |
 | `PUBLIC_APP_URL` | `http://localhost:3000` | App URL for OIDC redirect URIs |
 | `SESSION_MAX_AGE_DAYS` | `30` | Session cookie expiry in days |
+| `BODY_SIZE_LIMIT` | `50M` | Largest accepted request body; also caps schema saves and database restore uploads (server mode) |
+| `ORIGIN` | — | Public URL of the server, e.g. `http://erd.local:3000`. Required when served over plain HTTP or behind a proxy that does not forward the host and protocol |
+| `ADDRESS_HEADER` | — | Header holding the client IP behind a proxy, e.g. `X-Forwarded-For`. Without it every user shares one login rate limit |
 | `AUDIT_RETENTION_DAYS` | `720` | Audit log retention period in days |
 | `AUDIT_CLEANUP_HOUR` | `3` | Hour (0-23) for daily audit log cleanup |
 | `LOG_FORMAT` | `text` | `json` (structured JSON Lines) or `text` (bracket prefix) |
@@ -143,7 +147,7 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 
 ### CSRF Protection
 - All state-changing APIs use JSON bodies — SvelteKit origin validation covers these automatically
-- Session cookie: `httpOnly`, `sameSite: lax`, `secure` (HTTPS)
+- Session cookie: `httpOnly`, `sameSite: strict` (`lax` for OIDC logins), `secure` (HTTPS)
 - WebSocket upgrade: Origin header validation + session authentication
 - MCP endpoint: Bearer token auth (not cookie-based, immune to CSRF)
 - No `Access-Control-Allow-Origin` headers set (same-origin only)
