@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { env } from '$env/dynamic/private';
+import { DB_PATH } from '$app/env/private';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
 import { runMigrations } from './migrate.js';
@@ -9,7 +9,7 @@ let _db: InstanceType<typeof Database> | null = null;
 function initDb(): InstanceType<typeof Database> {
   if (_db) return _db;
 
-  const dbPath = env.DB_PATH || 'data/erdmini.db';
+  const dbPath = DB_PATH || 'data/erdmini.db';
 
   // Ensure data directory exists
   mkdirSync(dirname(dbPath), { recursive: true });
@@ -31,7 +31,7 @@ const db = new Proxy({} as InstanceType<typeof Database>, {
 });
 
 export function getDbPath(): string {
-  return env.DB_PATH || 'data/erdmini.db';
+  return DB_PATH || 'data/erdmini.db';
 }
 
 export function closeDb(): void {

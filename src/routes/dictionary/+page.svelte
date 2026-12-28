@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as m from '$lib/paraglide/messages';
-  import { page as pageStore } from '$app/stores';
+  import { page as pageStore } from '$app/state';
   import { goto } from '$app/navigation';
   import { authStore } from '$lib/store/auth.svelte';
   import { dialogStore } from '$lib/store/dialog.svelte';
@@ -160,7 +160,7 @@
   }
 
   onMount(async () => {
-    const layoutData = $pageStore.data as { isServerMode?: boolean };
+    const layoutData = pageStore.data as { isServerMode?: boolean };
     if (!layoutData.isServerMode) { goto(appPath('/')); return; }
     await loadDictionaries();
     await Promise.all([loadWords(), loadCategories()]);

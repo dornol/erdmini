@@ -12,8 +12,8 @@ vi.mock('$lib/server/db', () => ({
   default: { prepare: mockPrepare },
 }));
 
-vi.mock('$env/dynamic/private', () => ({
-  env: mockEnv,
+vi.mock('$app/env/private', () => ({
+  get SESSION_MAX_AGE_DAYS() { return mockEnv.SESSION_MAX_AGE_DAYS; },
 }));
 
 import { createSession, validateSession, deleteSession, deleteUserSessions } from './session';

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import * as m from '$lib/paraglide/messages';
   import { appPath } from '$lib/utils/paths';
 
@@ -19,7 +19,7 @@
   let search = $state('');
   let selectedCategory = $state<string | undefined>(undefined);
 
-  const token = $derived($page.params.token);
+  const token = $derived(page.params.token);
 
   const filteredWords = $derived(() => {
     let result = words;

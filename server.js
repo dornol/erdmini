@@ -2,6 +2,7 @@ import { createServer } from 'http';
 import Database from 'better-sqlite3';
 import { initCollabServer } from './collab-server.js';
 import { createLogger, isBenignSocketError } from './logger.js';
+import { allowSameOriginWithoutBody } from './request-origin.js';
 
 // adapter-node reads this when its handler loads, so set it before importing.
 // Its own default (512K) rejects large schemas and database restores.
@@ -14,7 +15,10 @@ const collabLog = createLogger('collab');
 const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || 'data/erdmini.db';
 
-const server = createServer(handler);
+const server = createServer((req, res) => {
+  allowSameOriginWithoutBody(req);
+  handler(req, res);
+});
 
 let collabDb = null;
 let wss = null;

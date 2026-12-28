@@ -1,9 +1,9 @@
-import { env } from '$env/dynamic/public';
+import { PUBLIC_SITE_URL, PUBLIC_STORAGE_MODE } from '$app/env/public';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
-  const siteUrl = env.PUBLIC_SITE_URL || 'https://erdmini.dornol.dev';
-  const isServerMode = env.PUBLIC_STORAGE_MODE === 'server';
+  const siteUrl = PUBLIC_SITE_URL || 'https://erdmini.dornol.dev';
+  const isServerMode = PUBLIC_STORAGE_MODE === 'server';
 
   if (!isServerMode) {
     return { user: null, isServerMode: false, oidcProviders: [], ldapProviders: [], siteUrl, siteSettings: null };

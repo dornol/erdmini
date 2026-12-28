@@ -1,4 +1,7 @@
-import { base } from '$app/paths';
+import { resolve } from '$app/paths';
+
+// resolve('') is '/' without a base path and '/erd/' with BASE_PATH=/erd; absolute because paths.relative is off.
+const base = resolve('').replace(/\/$/, '');
 
 export function appPath(path = '/'): string {
 	const normalized = path.startsWith('/') ? path : `/${path}`;

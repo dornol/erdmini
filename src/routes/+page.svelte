@@ -25,7 +25,7 @@
   import { authStore } from '$lib/store/auth.svelte';
   import { snapshotStore } from '$lib/store/snapshot.svelte';
   import { namingRuleStore } from '$lib/store/naming-rules.svelte';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { page } from '$app/state';
 
   const siteSettings = $derived((page.data as any)?.siteSettings as { site_name: string; logo_url: string } | null);

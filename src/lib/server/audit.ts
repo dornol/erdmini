@@ -1,5 +1,5 @@
 import db from '$lib/server/db';
-import { env } from '$env/dynamic/private';
+import { AUDIT_CLEANUP_HOUR, AUDIT_RETENTION_DAYS } from '$app/env/private';
 import { logger } from './logger';
 
 export interface AuditEntry {
@@ -97,13 +97,13 @@ export function auditSchemaChanges(
 
 /** Default retention: 720 days. Override via AUDIT_RETENTION_DAYS env var. */
 export function getRetentionDays(): number {
-	const val = parseInt(env.AUDIT_RETENTION_DAYS || '720', 10);
+	const val = parseInt(AUDIT_RETENTION_DAYS || '720', 10);
 	return val > 0 ? val : 720;
 }
 
 /** Default cleanup hour: 3 (03:00). Override via AUDIT_CLEANUP_HOUR env var (0-23). */
 function getCleanupHour(): number {
-	const val = parseInt(env.AUDIT_CLEANUP_HOUR || '3', 10);
+	const val = parseInt(AUDIT_CLEANUP_HOUR || '3', 10);
 	return val >= 0 && val <= 23 ? val : 3;
 }
 

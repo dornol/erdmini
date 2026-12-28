@@ -3,8 +3,8 @@ import { projectStore } from '$lib/store/project.svelte';
 import { authStore } from '$lib/store/auth.svelte';
 import { dialogStore } from '$lib/store/dialog.svelte';
 import { getShareDataFromUrl, shareStringToSchema } from '$lib/utils/url-share';
-import { replaceState } from '$app/navigation';
-import { env } from '$env/dynamic/public';
+import { goto } from '$app/navigation';
+import { PUBLIC_STORAGE_MODE } from '$app/env/public';
 import { appPath } from '$lib/utils/paths';
 import * as m from '$lib/paraglide/messages';
 
@@ -25,11 +25,11 @@ export function useUrlShare(): void {
 export async function loadShareFromHash() {
   const shareData = getShareDataFromUrl();
   if (!shareData) return;
-  replaceState(window.location.pathname, {});
+  void goto(window.location.pathname, { shallow: true, replace: true });
   try {
     const { schema, projectName } = await shareStringToSchema(shareData);
 
-    if (env.PUBLIC_STORAGE_MODE === 'server') {
+    if (PUBLIC_STORAGE_MODE === 'server') {
       await projectStore.previewSchema(schema);
       dialogStore.alert(m.share_readonly_notice());
       return;

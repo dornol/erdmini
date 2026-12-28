@@ -1,9 +1,9 @@
 import { randomBytes } from 'crypto';
 import type Database from 'better-sqlite3';
 import type { AuthUser, SessionRow, UserRow } from '$lib/types/auth';
-import { env } from '$env/dynamic/private';
+import { SESSION_MAX_AGE_DAYS as MAX_AGE_SETTING } from '$app/env/private';
 
-export const SESSION_MAX_AGE_DAYS = parseInt(env.SESSION_MAX_AGE_DAYS || '30', 10);
+export const SESSION_MAX_AGE_DAYS = parseInt(MAX_AGE_SETTING || '30', 10);
 
 export function createSession(db: Database.Database, userId: string): SessionRow {
   const id = randomBytes(32).toString('hex');

@@ -57,7 +57,7 @@ for (const generated of [false, true]) {
       const original = identity(); expect(original).toHaveLength(1);
       expect(original[0]).toMatchObject({ username: 'startup_admin', role: 'admin', password_hash: expect.stringMatching(/^\$argon2/) });
       const login = async () => {
-        await page.goto(`${server!.url}/login`); await page.locator('#username').fill('startup_admin'); await page.locator('#password').fill(password);
+        await page.goto(`${server!.url}/login`, { waitUntil: 'networkidle' }); await page.locator('#username').fill('startup_admin'); await page.locator('#password').fill(password);
         await page.getByRole('button', { name: /sign in/i }).click(); await expect(page).toHaveURL(`${server!.url}/`);
         expect((await page.request.get(`${server!.url}/api/admin/users`)).status()).toBe(200);
       };
@@ -86,7 +86,7 @@ test('legacy singleton project ownership migrates to the initial administrator w
       seed.prepare('INSERT INTO schemas (project_id, data) VALUES (?, ?)').run('legacy', JSON.stringify(schema));
     } finally { seed.close(); }
     server = await start(dbPath, 'legacy-password');
-    await page.goto(`${server.url}/login`); await page.locator('#username').fill('startup_admin'); await page.locator('#password').fill('legacy-password');
+    await page.goto(`${server.url}/login`, { waitUntil: 'networkidle' }); await page.locator('#username').fill('startup_admin'); await page.locator('#password').fill('legacy-password');
     await page.getByRole('button', { name: /sign in/i }).click(); await expect(page).toHaveURL(`${server.url}/`);
     await expect(page.getByTestId('project-menu-toggle')).toContainText('Legacy project');
     await expect(page.getByTestId('table-card').locator('.table-name')).toHaveText('legacy_users');
@@ -117,7 +117,7 @@ test('existing users prevent creation of an environment administrator and keep t
     server = await start(dbPath, 'environment-password');
     const denied = await page.request.post(`${server.url}/api/auth/login`, { data: { username: 'startup_admin', password: 'environment-password' } });
     expect(denied.status()).toBe(401);
-    await page.goto(`${server.url}/login`); await page.locator('#username').fill('existing_owner'); await page.locator('#password').fill('existing-password');
+    await page.goto(`${server.url}/login`, { waitUntil: 'networkidle' }); await page.locator('#username').fill('existing_owner'); await page.locator('#password').fill('existing-password');
     await page.getByRole('button', { name: /sign in/i }).click(); await expect(page).toHaveURL(`${server.url}/`);
     expect((await page.request.get(`${server.url}/api/admin/users`)).status()).toBe(200);
     const reader = new Database(dbPath, { readonly: true });
@@ -134,7 +134,7 @@ test('empty administrator username configuration uses the default admin identity
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(dbPath, 'default-password', '');
-    await page.goto(`${server.url}/login`); await page.locator('#username').fill('admin'); await page.locator('#password').fill('default-password');
+    await page.goto(`${server.url}/login`, { waitUntil: 'networkidle' }); await page.locator('#username').fill('admin'); await page.locator('#password').fill('default-password');
     await page.getByRole('button', { name: /sign in/i }).click(); await expect(page).toHaveURL(`${server.url}/`);
     const reader = new Database(dbPath, { readonly: true });
     try { expect(reader.prepare('SELECT username, role FROM users').all()).toEqual([{ username: 'admin', role: 'admin' }]); }

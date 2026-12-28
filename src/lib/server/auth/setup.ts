@@ -1,7 +1,7 @@
 import { randomUUID, randomBytes } from 'crypto';
 import type Database from 'better-sqlite3';
 import { hashPassword } from './password';
-import { env } from '$env/dynamic/private';
+import { ADMIN_PASSWORD, ADMIN_USERNAME } from '$app/env/private';
 import { logger } from '../logger';
 
 function generateRandomPassword(length = 16): string {
@@ -19,8 +19,8 @@ export async function setupAdmin(db: Database.Database): Promise<void> {
   const userCount = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
   if (userCount.cnt > 0) return;
 
-  const username = env.ADMIN_USERNAME || 'admin';
-  const password = env.ADMIN_PASSWORD || generateRandomPassword();
+  const username = ADMIN_USERNAME || 'admin';
+  const password = ADMIN_PASSWORD || generateRandomPassword();
   const adminId = randomUUID();
   const passwordHash = await hashPassword(password);
 
@@ -29,7 +29,7 @@ export async function setupAdmin(db: Database.Database): Promise<void> {
      VALUES (?, ?, ?, 'admin', ?)`
   ).run(adminId, username, 'Admin', passwordHash);
 
-  if (env.ADMIN_PASSWORD) {
+  if (ADMIN_PASSWORD) {
     // Password was explicitly set via env var — don't log it
     logger.info('auth', 'Initial admin created with ADMIN_PASSWORD env var', { username });
   } else {

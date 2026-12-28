@@ -45,11 +45,10 @@ function collabDevPlugin(): Plugin {
 
           httpServer.on('upgrade', (request: import('http').IncomingMessage, socket: import('stream').Duplex, head: Buffer) => {
             if (!socket.listenerCount('error')) {
-              socket.on('error', (err: Error) => {
-                // Suppress expected connection reset errors
-              });
+              socket.on('error', (err: Error) => {});
             }
 
+            // Suppress expected connection reset errors
             const handled = handleUpgrade(request, socket, head);
             if (!handled) {
               // Not /collab — delegate to Vite's original handlers (HMR etc.)
@@ -77,6 +76,8 @@ function collabDevPlugin(): Plugin {
 }
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
+const isServer = process.env.PUBLIC_STORAGE_MODE === 'server';
+const basePath = (process.env.BASE_PATH || '') as '' | `/${string}`;
 
 export default defineConfig({
   define: {
@@ -93,7 +94,14 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
-    sveltekit(),
+    sveltekit({
+      adapter: isServer
+        ? (await import('@sveltejs/adapter-node')).default()
+        : (await import('@sveltejs/adapter-static')).default({ fallback: '404.html' }),
+      // Absolute, so that resolve() also works for cookie paths and redirects on the server.
+      paths: { base: basePath, relative: false },
+      alias: { $lib: 'src/lib' },
+    }),
     paraglideVitePlugin({
       project: './project.inlang',
       outdir: './src/lib/paraglide',

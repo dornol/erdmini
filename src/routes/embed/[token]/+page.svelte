@@ -10,7 +10,6 @@
   import { erdStore, canvasState } from '$lib/store/erd.svelte';
   import { permissionStore } from '$lib/store/permission.svelte';
   import { themeStore } from '$lib/store/theme.svelte';
-  import { page } from '$app/stores';
   import { page as pageState } from '$app/state';
   import { onMount, onDestroy } from 'svelte';
   import * as m from '$lib/paraglide/messages';
@@ -25,7 +24,7 @@
   let passwordInput = $state('');
   let passwordError = $state('');
 
-  const token = $derived($page.params.token);
+  const token = $derived(pageState.params.token);
   const siteSettings = $derived((pageState.data as any)?.siteSettings as { site_name: string; logo_url: string } | null);
   let showDdlModal = $state(false);
   let commandPaletteOpen = $state(false);

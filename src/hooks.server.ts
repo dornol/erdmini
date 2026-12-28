@@ -1,10 +1,10 @@
-import { env } from '$env/dynamic/public';
-import type { Handle } from '@sveltejs/kit';
+import { PUBLIC_STORAGE_MODE } from '$app/env/public';
+import type { Handle } from '@sveltejs/kit/hooks';
 import { isPublicPath } from '$lib/server/auth/public-paths';
 import { appPath, cookiePath, routePath } from '$lib/utils/paths';
 
 export const handle: Handle = async ({ event, resolve }) => {
-  const isServerMode = env.PUBLIC_STORAGE_MODE === 'server';
+  const isServerMode = PUBLIC_STORAGE_MODE === 'server';
 
   // In local mode, no auth needed
   if (!isServerMode) {

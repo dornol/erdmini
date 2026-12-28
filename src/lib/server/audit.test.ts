@@ -12,8 +12,9 @@ vi.mock('$lib/server/db', () => ({
 	default: { prepare: mockPrepare },
 }));
 
-vi.mock('$env/dynamic/private', () => ({
-	env: mockEnv,
+vi.mock('$app/env/private', () => ({
+	get AUDIT_RETENTION_DAYS() { return mockEnv.AUDIT_RETENTION_DAYS; },
+	get AUDIT_CLEANUP_HOUR() { return mockEnv.AUDIT_CLEANUP_HOUR; },
 }));
 
 import { logAudit, purgeOldAuditLogs, getAuditStats, getRetentionDays, auditSchemaChanges } from './audit';

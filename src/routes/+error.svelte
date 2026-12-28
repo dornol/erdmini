@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { base } from '$app/paths';
+	import { appPath } from '$lib/utils/paths';
 	import { onMount } from 'svelte';
 
 	onMount(() => {
-		goto(`${base}/`, { replaceState: true });
+		goto(appPath('/'), { replace: true });
 	});
 </script>

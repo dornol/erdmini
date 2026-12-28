@@ -3,8 +3,7 @@ import type { RequestHandler } from './$types';
 import db from '$lib/server/db';
 import { buildAuthorizationUrl, OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE } from '$lib/server/auth/oidc';
 import type { OIDCProviderRow } from '$lib/types/auth';
-import { env } from '$env/dynamic/private';
-import { env as pubEnv } from '$env/dynamic/public';
+import { PUBLIC_APP_URL } from '$app/env/public';
 import { appPath, cookiePath } from '$lib/utils/paths';
 import { logger } from '$lib/server/logger';
 
@@ -17,7 +16,7 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
     return new Response('Provider not found', { status: 404 });
   }
 
-  const appUrl = env.PUBLIC_APP_URL || pubEnv.PUBLIC_APP_URL || url.origin;
+  const appUrl = PUBLIC_APP_URL || url.origin;
   const redirectUri = `${appUrl}/api/auth/oidc/callback`;
 
   let authUrl: string;
@@ -34,5 +33,5 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
     secure: url.protocol === 'https:',
     maxAge: OIDC_STATE_MAX_AGE,
   });
-  throw redirect(302, authUrl);
+  throw redirect(302, authUrl, { external: true });
 };

@@ -1,10 +1,10 @@
-import { env } from '$env/dynamic/public';
+import { PUBLIC_STORAGE_MODE } from '$app/env/public';
 import type { StorageProvider } from './types';
 
 export type { StorageProvider, CanvasData } from './types';
 
 export async function getStorageProvider(): Promise<StorageProvider> {
-  if (env.PUBLIC_STORAGE_MODE === 'server') {
+  if (PUBLIC_STORAGE_MODE === 'server') {
     const { ServerStorageProvider } = await import('./server-storage-provider');
     return new ServerStorageProvider();
   }

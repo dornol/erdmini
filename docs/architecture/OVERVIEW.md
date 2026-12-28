@@ -24,7 +24,7 @@ erdmini runs in two modes controlled by the `PUBLIC_STORAGE_MODE` environment va
                                   └─────────────────────────────────┘
 ```
 
-The build adapter is selected dynamically in `svelte.config.js`:
+The build adapter is selected dynamically in `vite.config.ts`:
 - `server` → `@sveltejs/adapter-node`
 - otherwise → `@sveltejs/adapter-static` with SPA fallback
 

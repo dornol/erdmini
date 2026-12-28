@@ -1,9 +1,9 @@
-import { env } from '$env/dynamic/public';
+import { PUBLIC_SITE_URL } from '$app/env/public';
 
 export const prerender = true;
 
 export function GET() {
-	const siteUrl = env.PUBLIC_SITE_URL || 'https://erdmini.dornol.dev';
+	const siteUrl = PUBLIC_SITE_URL || 'https://erdmini.dornol.dev';
 	const body = `# erdmini
 
 > Free, open-source, browser-based Entity-Relationship Diagram (ERD) tool. No sign-up required. Design database schemas visually and export DDL for multiple dialects.

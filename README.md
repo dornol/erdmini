@@ -156,9 +156,9 @@ pnpm check            # svelte-check
 
 | Category | Technology |
 |---|---|
-| Framework | SvelteKit 2 + Svelte 5 (Runes) |
+| Framework | SvelteKit 3 + Svelte 5 (Runes) |
 | Styling | Tailwind CSS v4 |
-| Build | Vite 7, TypeScript, pnpm |
+| Build | Vite 8, TypeScript, pnpm |
 | i18n | Paraglide JS v2 |
 | DB (server) | SQLite (better-sqlite3, WAL) |
 | Real-time | WebSocket (ws) |

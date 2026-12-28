@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-erdmini is a browser-based ERD (Entity Relationship Diagram) editor built with SvelteKit 2 + Svelte 5 Runes + Tailwind CSS v4. It runs in two modes controlled by `PUBLIC_STORAGE_MODE`:
+erdmini is a browser-based ERD (Entity Relationship Diagram) editor built with SvelteKit 3 + Svelte 5 Runes + Tailwind CSS v4. It runs in two modes controlled by `PUBLIC_STORAGE_MODE`:
 
 - **Local mode** (default): Pure SPA with IndexedDB storage, no auth, no server
 - **Server mode**: Node.js + SQLite, authentication (local + OIDC), WebSocket collaboration, MCP integration
@@ -38,7 +38,7 @@ scripts/verify-ddl.sh [--keep] [export|roundtrip|orm|migration]   # default: all
 
 ### Dual-Mode Build
 
-`svelte.config.js` dynamically selects the adapter based on `PUBLIC_STORAGE_MODE`:
+`vite.config.ts` dynamically selects the adapter based on `PUBLIC_STORAGE_MODE`:
 - `server` → `@sveltejs/adapter-node`
 - otherwise → `@sveltejs/adapter-static` with SPA fallback
 
@@ -102,6 +102,8 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 
 - **`PUBLIC_STORAGE_MODE` env var** gates everything: adapter selection, storage provider, auth middleware, collab features
 - **`hooks.server.ts`** dynamically imports server modules to avoid loading them in static builds
+- **App env vars are declared in `src/env.ts`** and imported by name from `$app/env/public` / `$app/env/private`; add new ones there
+- **Base path**: use `appPath()` / `cookiePath()` / `routePath()` from `src/lib/utils/paths.ts`. `paths.relative` is off because `resolve()` otherwise returns relative paths on the server, which breaks cookies and redirects
 - All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (133 test files, ~3960 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
 - 49 collab operation types in `src/lib/types/collab.ts` covering all schema mutations (tables, columns, FKs, domains, memos, schemas)
 - `_isRemoteOp` and `_isUndoRedoing` flags on `erdStore` prevent unwanted undo history entries
@@ -148,6 +150,7 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 
 ### CSRF Protection
 - All state-changing APIs use JSON bodies — SvelteKit origin validation covers these automatically
+- Requests without a `Content-Type` (DELETE, logout) are rejected by SvelteKit unless their Origin equals the server URL; `request-origin.js` (used by `server.js`) lets through the ones that are not cross-site, so `http://localhost` works without `ORIGIN`
 - Session cookie: `httpOnly`, `sameSite: strict` (`lax` for OIDC logins), `secure` (HTTPS)
 - WebSocket upgrade: Origin header validation + session authentication
 - MCP endpoint: Bearer token auth (not cookie-based, immune to CSRF)
