@@ -8,12 +8,12 @@ const { mockGet, mockRun, mockAll, mockPrepare } = vi.hoisted(() => {
   return { mockGet, mockRun, mockAll, mockPrepare };
 });
 
-vi.mock('$lib/server/db', () => ({
+vi.mock('#lib/server/db.ts', () => ({
   default: { prepare: mockPrepare },
 }));
 
 import { listUserProjects, checkAccess, getSchema, saveSchema } from './db-helpers';
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema } from '#lib/types/erd.ts';
 
 const mockDb = { prepare: mockPrepare } as any;
 

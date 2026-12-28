@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { ERDSchema, Table, Memo } from '$lib/types/erd';
+import type { ERDSchema, Table, Memo } from '#lib/types/erd.ts';
 import {
   createMemo,
   deleteMemoOp,
@@ -7,7 +7,7 @@ import {
   updateMemoOp,
   attachMemoOp,
   detachMemoOp,
-} from '$lib/store/ops/memo-ops';
+} from '#lib/store/ops/memo-ops.ts';
 
 function makeSchema(tables: Table[] = [], memos: Memo[] = []): ERDSchema {
   return {

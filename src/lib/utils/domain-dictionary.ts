@@ -1,4 +1,4 @@
-import type { ColumnDomain, ERDSchema } from '$lib/types/erd';
+import type { ColumnDomain, ERDSchema } from '#lib/types/erd.ts';
 
 export interface DictionaryContext {
   schema: ERDSchema;

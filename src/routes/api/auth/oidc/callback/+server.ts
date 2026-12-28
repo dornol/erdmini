@@ -1,13 +1,13 @@
 import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { handleCallback, findOrCreateOIDCUser, cleanupExpiredStates, clearConfigCache, OIDC_STATE_COOKIE } from '$lib/server/auth/oidc';
-import { createSession, SESSION_MAX_AGE_DAYS } from '$lib/server/auth/session';
-import { syncUserGroups, syncAdminRole } from '$lib/server/auth/group-sync';
-import { logAudit } from '$lib/server/audit';
-import { logger } from '$lib/server/logger';
-import { appPath, cookiePath } from '$lib/utils/paths';
-import type { OIDCProviderRow, OIDCStateRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { handleCallback, findOrCreateOIDCUser, cleanupExpiredStates, clearConfigCache, OIDC_STATE_COOKIE } from '#lib/server/auth/oidc.ts';
+import { createSession, SESSION_MAX_AGE_DAYS } from '#lib/server/auth/session.ts';
+import { syncUserGroups, syncAdminRole } from '#lib/server/auth/group-sync.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { logger } from '#lib/server/logger.ts';
+import { appPath, cookiePath } from '#lib/utils/paths.ts';
+import type { OIDCProviderRow, OIDCStateRow } from '#lib/types/auth.ts';
 
 export const GET: RequestHandler = async ({ url, cookies }) => {
   const state = url.searchParams.get('state');

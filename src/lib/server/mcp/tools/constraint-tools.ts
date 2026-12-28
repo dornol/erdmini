@@ -1,4 +1,4 @@
-import { hasConstraintColumns } from '$lib/collab/constraint-references';
+import { hasConstraintColumns } from '#lib/collab/constraint-references.ts';
 import { z } from 'zod';
 import type { RegisterFn } from './types';
 import { addUniqueKey, deleteUniqueKey, addIndex, deleteIndex } from '../schema-ops';

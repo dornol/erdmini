@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RegisterFn } from './types';
-import { COLUMN_TYPES } from '$lib/types/erd';
+import { COLUMN_TYPES } from '#lib/types/erd.ts';
 import { addColumn, updateColumn, deleteColumn, moveColumn } from '../schema-ops';
 
 export const registerColumnTools: RegisterFn = (server, ctx) => {

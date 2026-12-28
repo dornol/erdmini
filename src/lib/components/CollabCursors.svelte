@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { collabStore } from '$lib/store/collab.svelte';
-  import { canvasState } from '$lib/store/erd.svelte';
+  import { collabStore } from '#lib/store/collab.svelte.ts';
+  import { canvasState } from '#lib/store/erd.svelte.ts';
 
   // Convert world coordinates to viewport coordinates
   function worldToViewport(wx: number, wy: number) {

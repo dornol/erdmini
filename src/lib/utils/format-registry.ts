@@ -7,7 +7,7 @@
  * Each format owns its own options/messages translation. The UI layer only
  * knows: "give me a format spec, call export/import, show the result".
  */
-import type { Dialect, ERDSchema } from '$lib/types/erd';
+import type { Dialect, ERDSchema } from '#lib/types/erd.ts';
 import type { DDLExportOptions } from './ddl-export';
 import type { ImportResult } from './ddl-import-types';
 

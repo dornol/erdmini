@@ -1,4 +1,4 @@
-import type { Memo, Table } from '$lib/types/erd';
+import type { Memo, Table } from '#lib/types/erd.ts';
 import { filterBySchema } from './canvas-grid';
 import { memosAsObstacles, tablesAsObstacles, type LayoutOptions } from './auto-layout';
 

@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { hierarchicalLayout } from './layout-hierarchical';
 import { makeColumn, makeTable } from './test-helpers';
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 import type { TableSizer } from './layout-shared';
-import { TABLE_W, HEADER_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
+import { TABLE_W, HEADER_H, ROW_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
 
 const sz: TableSizer = {
   w: () => TABLE_W,

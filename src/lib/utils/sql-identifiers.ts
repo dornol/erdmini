@@ -1,4 +1,4 @@
-import type { Dialect } from '$lib/types/erd';
+import type { Dialect } from '#lib/types/erd.ts';
 
 /** Protect doubled identifier delimiters that node-sql-parser cannot decode. */
 export function protectEscapedSqlIdentifiers(sql: string, dialect: Dialect) {

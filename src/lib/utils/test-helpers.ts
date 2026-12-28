@@ -1,4 +1,4 @@
-import type { Column, ColumnDomain, ColumnType, ERDSchema, ForeignKey, Memo, Table } from '$lib/types/erd';
+import type { Column, ColumnDomain, ColumnType, ERDSchema, ForeignKey, Memo, Table } from '#lib/types/erd.ts';
 
 let _idCounter = 0;
 

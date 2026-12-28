@@ -11,8 +11,8 @@
  * `relations` block per table for the query API. Checked against the real
  * drizzle-orm types by scripts/verify-ddl.sh orm.
  */
-import type { Column, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
-import { UNSIGNED_TYPES } from '$lib/types/erd';
+import type { Column, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '#lib/types/erd.ts';
+import { UNSIGNED_TYPES } from '#lib/types/erd.ts';
 import { isMaxLength, withoutMaxLength } from './column-length';
 import { defaultConstraintName, IDENTIFIER_LIMIT, writtenColumn } from './ddl-export';
 import { defaultValueSql } from './ddl-export-expr';

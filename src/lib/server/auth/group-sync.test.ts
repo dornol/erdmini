@@ -28,15 +28,15 @@ const mockPrepare = vi.fn((sql: string) => ({
   }),
 }));
 
-vi.mock('$lib/server/db', () => ({
+vi.mock('#lib/server/db.ts', () => ({
   default: { prepare: mockPrepare },
 }));
 
-vi.mock('$lib/server/audit', () => ({
+vi.mock('#lib/server/audit.ts', () => ({
   logAudit: mockLogAudit,
 }));
 
-vi.mock('$lib/utils/common', () => {
+vi.mock('#lib/utils/common.ts', () => {
   let counter = 0;
   return {
     generateId: vi.fn(() => `mock-id-${++counter}`),

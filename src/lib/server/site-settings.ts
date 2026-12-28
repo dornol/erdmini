@@ -1,5 +1,5 @@
 import db from './db';
-import type { SiteNamingRules } from '$lib/types/naming-rules';
+import type { SiteNamingRules } from '#lib/types/naming-rules.ts';
 
 export interface SiteSettings {
   site_name: string;

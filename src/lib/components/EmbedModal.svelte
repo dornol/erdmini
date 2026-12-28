@@ -1,10 +1,10 @@
 <script lang="ts">
-  import * as m from '$lib/paraglide/messages';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { toastStore } from '$lib/store/toast.svelte';
+  import * as m from '#lib/paraglide/messages.js';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
   import ModalBackdrop from './ModalBackdrop.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface Props {
     onclose: () => void;

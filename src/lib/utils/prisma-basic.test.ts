@@ -8,7 +8,7 @@ import { importPrisma } from './prisma-import';
 import { exportPrisma } from './prisma-export';
 import { importDDL } from './ddl-import';
 import { exportDDL } from './ddl-export';
-import type { Table, ERDSchema } from '$lib/types/erd';
+import type { Table, ERDSchema } from '#lib/types/erd.ts';
 
 // ─── helpers ────────────────────────────────────────────────────
 function findTable(tables: Table[], name: string): Table {

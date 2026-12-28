@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { deleteEmbedToken } from '$lib/server/embed';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { deleteEmbedToken } from '#lib/server/embed.ts';
+import { logAudit } from '#lib/server/audit.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   const err = requireAdmin(locals);

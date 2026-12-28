@@ -1,5 +1,5 @@
-import type { ColumnDomain, ERDSchema } from '$lib/types/erd';
-import { DOMAIN_FIELDS } from '$lib/types/erd';
+import type { ColumnDomain, ERDSchema } from '#lib/types/erd.ts';
+import { DOMAIN_FIELDS } from '#lib/types/erd.ts';
 
 const MAX_DEPTH = 10;
 

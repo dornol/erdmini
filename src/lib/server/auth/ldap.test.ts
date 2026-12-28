@@ -1,7 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 const ldap = vi.hoisted(() => ({ filters: [] as string[], groups: (() => []) as () => { dn: string }[] }));
-vi.mock('$lib/server/db', () => ({ default: {} }));
+vi.mock('#lib/server/db.ts', () => ({ default: {} }));
 vi.mock('ldapts', () => ({
   Client: class {
     async bind() {}
@@ -13,7 +13,7 @@ vi.mock('ldapts', () => ({
   },
 }));
 
-import type { LdapProviderRow } from '$lib/types/auth';
+import type { LdapProviderRow } from '#lib/types/auth.ts';
 import { authenticateLdap, fillFilter, _escapeLdapFilter_for_testing as escapeLdapFilter, parseAllowedLdapGroupDns } from './ldap';
 
 describe('escapeLdapFilter', () => {

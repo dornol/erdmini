@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import type { TableColorId } from '$lib/constants/table-colors';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import type { TableColorId } from '#lib/constants/table-colors.ts';
   import ColorDotPicker from './ColorDotPicker.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
   import FormModal from './FormModal.svelte';
 
   interface Props {

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { LdapProviderRow } from '$lib/types/auth';
-  import * as m from '$lib/paraglide/messages';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { appPath } from '$lib/utils/paths';
-  import { saveProviderRequest } from '$lib/utils/provider-request';
+  import type { LdapProviderRow } from '#lib/types/auth.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { appPath } from '#lib/utils/paths.ts';
+  import { saveProviderRequest } from '#lib/utils/provider-request.ts';
 
   interface Props {
     providers: LdapProviderRow[];

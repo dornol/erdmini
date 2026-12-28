@@ -1,4 +1,4 @@
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 
 /** Keep existing tables and reconnect imported FKs to retained identities. */
 export function mergeImportTables(existing: Table[], imported: Table[]): Table[] {

@@ -1,5 +1,5 @@
 /** Rules about tables, columns, keys and domains on their own. */
-import { validateHierarchy } from '$lib/utils/domain-hierarchy';
+import { validateHierarchy } from '#lib/utils/domain-hierarchy.ts';
 import type { LintRule, Issue } from './types';
 
 /** no-pk — Table has no primary key */

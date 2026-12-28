@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { computeLayout, tablesAsObstacles, memosAsObstacles, recommendLayout, AUTO_CANDIDATES } from './auto-layout';
 import { measureLayout, layoutScore } from './layout-score';
 import { makeColumn, makeTable, resetIdCounter } from './test-helpers';
-import type { Table } from '$lib/types/erd';
-import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
+import type { Table } from '#lib/types/erd.ts';
+import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
 
 function tableHeight(t: Table): number {
   const commentH = t.comment ? COMMENT_H : 0;

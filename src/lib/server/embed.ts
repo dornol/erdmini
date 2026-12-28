@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type Database from 'better-sqlite3';
 import { hashPassword, verifyPassword } from './auth/password';
-import { generateId } from '$lib/utils/common';
+import { generateId } from '#lib/utils/common.ts';
 
 export function generateEmbedToken(): string {
   return crypto.randomBytes(32).toString('hex');

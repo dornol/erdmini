@@ -1,5 +1,5 @@
 import { splitSqlStatements, stripSqlComments } from './sql-text';
-import type { ColumnLength, ColumnType, ReferentialAction } from '$lib/types/erd';
+import type { ColumnLength, ColumnType, ReferentialAction } from '#lib/types/erd.ts';
 import { parseRefAction } from './ddl-import-types';
 
 export interface MSSQLAlterFK {

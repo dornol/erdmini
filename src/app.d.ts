@@ -1,4 +1,4 @@
-import type { AuthUser, SessionRow } from '$lib/types/auth';
+import type { AuthUser, SessionRow } from '#lib/types/auth.ts';
 
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces

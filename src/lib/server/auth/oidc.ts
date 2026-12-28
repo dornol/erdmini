@@ -1,8 +1,8 @@
 import * as client from 'openid-client';
 import { randomBytes, randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
-import type { OIDCProviderRow, OIDCStateRow } from '$lib/types/auth';
-import { getDefaultPermissions } from '$lib/server/site-settings';
+import type { OIDCProviderRow, OIDCStateRow } from '#lib/types/auth.ts';
+import { getDefaultPermissions } from '#lib/server/site-settings.ts';
 
 export const OIDC_STATE_COOKIE = 'erdmini_oidc_state';
 export const OIDC_STATE_MAX_AGE = 10 * 60;

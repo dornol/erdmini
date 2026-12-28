@@ -23,10 +23,10 @@ import type {
   SchemaExpression,
   CommentBlock,
 } from '@loancrate/prisma-schema-parser';
-import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
-import type { ImportResult } from '$lib/utils/ddl-import-types';
-import { generateId } from '$lib/utils/common';
-import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
+import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '#lib/types/erd.ts';
+import type { ImportResult } from '#lib/utils/ddl-import-types.ts';
+import { generateId } from '#lib/utils/common.ts';
+import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '#lib/constants/layout.ts';
 
 // Prisma scalar type → ERD ColumnType
 const PRISMA_TYPE_MAP: Record<string, ColumnType> = {

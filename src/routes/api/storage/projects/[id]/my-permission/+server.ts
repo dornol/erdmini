@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { getProjectPermission } from '$lib/server/auth/permissions';
+import db from '#lib/server/db.ts';
+import { getProjectPermission } from '#lib/server/auth/permissions.ts';
 
 export const GET: RequestHandler = ({ params, locals }) => {
   if (!locals.user) {

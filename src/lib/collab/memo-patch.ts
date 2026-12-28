@@ -1,4 +1,4 @@
-import type { Memo } from '$lib/types/erd';
+import type { Memo } from '#lib/types/erd.ts';
 
 /**
  * Allowed fields for remote memo patch operations.

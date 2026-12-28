@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { ERDSchema, Table } from '$lib/types/erd';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
 import { importDBML } from './dbml-import';
 import { exportDBML } from './dbml-export';
 import { synthetic } from './ddl-verify-sources';

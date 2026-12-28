@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { computeCoverageStats } from '$lib/utils/domain-analysis';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { computeCoverageStats } from '#lib/utils/domain-analysis.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let showCoverage = $state(false);
   let coverageStats = $derived(computeCoverageStats(erdStore.schema));

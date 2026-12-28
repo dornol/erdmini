@@ -1,5 +1,5 @@
-import type { ERDSchema, Table } from '$lib/types/erd';
-import type { EffectiveNamingRules } from '$lib/types/naming-rules';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
+import type { EffectiveNamingRules } from '#lib/types/naming-rules.ts';
 
 export interface LintIssue {
   id: string;

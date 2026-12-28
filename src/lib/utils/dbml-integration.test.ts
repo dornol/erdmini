@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { importDBML } from './dbml-import';
 import { exportDBML } from './dbml-export';
-import type { Table, ERDSchema } from '$lib/types/erd';
+import type { Table, ERDSchema } from '#lib/types/erd.ts';
 
 // ─── helpers ────────────────────────────────────────────────────
 function findTable(tables: Table[], name: string): Table {

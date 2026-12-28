@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { downloadBlob } from '$lib/utils/blob-download';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { downloadBlob } from '#lib/utils/blob-download.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let dismissed = $state(false);
 

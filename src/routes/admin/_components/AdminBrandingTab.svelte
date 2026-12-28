@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { appPath } from '$lib/utils/paths';
+  import * as m from '#lib/paraglide/messages.js';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface SiteSettings {
     site_name: string;

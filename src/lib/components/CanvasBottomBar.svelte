@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { erdStore, canvasState, type ColumnDisplayMode, type LineType } from '$lib/store/erd.svelte';
-  import { computeLayout, recommendLayout } from '$lib/utils/auto-layout';
-  import { scopedLayoutOptions } from '$lib/utils/layout-scope';
-  import type { LayoutType, LayoutOptions } from '$lib/utils/auto-layout';
-  import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '$lib/constants/layout';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { themeStore, type ThemeId } from '$lib/store/theme.svelte';
-  import { now } from '$lib/utils/common';
-  import { filterBySchema } from '$lib/utils/canvas-grid';
-  import { toastStore } from '$lib/store/toast.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore, canvasState, type ColumnDisplayMode, type LineType } from '#lib/store/erd.svelte.ts';
+  import { computeLayout, recommendLayout } from '#lib/utils/auto-layout.ts';
+  import { scopedLayoutOptions } from '#lib/utils/layout-scope.ts';
+  import type { LayoutType, LayoutOptions } from '#lib/utils/auto-layout.ts';
+  import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { themeStore, type ThemeId } from '#lib/store/theme.svelte.ts';
+  import { now } from '#lib/utils/common.ts';
+  import { filterBySchema } from '#lib/utils/canvas-grid.ts';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { onfullscreen, fullscreenMode = false }: { onfullscreen?: () => void; fullscreenMode?: boolean } = $props();
 

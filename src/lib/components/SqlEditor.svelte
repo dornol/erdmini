@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
 
   interface Props {
     value: string;

@@ -1,5 +1,5 @@
-import type { Table } from '$lib/types/erd';
-import { TABLE_W } from '$lib/constants/layout';
+import type { Table } from '#lib/types/erd.ts';
+import { TABLE_W } from '#lib/constants/layout.ts';
 import type { Pos, TableSizer } from './layout-shared';
 import { fkLinePoints, fkLineSides } from './fk-routing';
 

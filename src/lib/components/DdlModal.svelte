@@ -1,14 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { canvasState, erdStore } from '$lib/store/erd.svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { toastStore } from '$lib/store/toast.svelte';
-  import type { Dialect } from '$lib/types/erd';
-  import { getDefaultQuoteStyle, type DDLExportOptions } from '$lib/utils/ddl-export';
-  import { DIALECT_OPTIONS, loadDdlOptions, saveDdlOptions } from '$lib/utils/ddl-options';
-  import { copyToClipboard as clipCopy } from '$lib/utils/clipboard';
-  import { downloadBlob } from '$lib/utils/blob-download';
+  import { canvasState, erdStore } from '#lib/store/erd.svelte.ts';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
+  import type { Dialect } from '#lib/types/erd.ts';
+  import { getDefaultQuoteStyle, type DDLExportOptions } from '#lib/utils/ddl-export.ts';
+  import { DIALECT_OPTIONS, loadDdlOptions, saveDdlOptions } from '#lib/utils/ddl-options.ts';
+  import { copyToClipboard as clipCopy } from '#lib/utils/clipboard.ts';
+  import { downloadBlob } from '#lib/utils/blob-download.ts';
   import {
     EXPORT_FORMATS,
     IMPORT_FORMATS,
@@ -16,12 +16,12 @@
     getImportFormat,
     resolveFileExt,
     type ImportMessageBag,
-  } from '$lib/utils/format-registry';
-  import { layoutImportedTables, mergeImportedTables } from '$lib/utils/import-merge';
-  import { sanitizeFilename, now } from '$lib/utils/common';
-  import * as m from '$lib/paraglide/messages';
+  } from '#lib/utils/format-registry.ts';
+  import { layoutImportedTables, mergeImportedTables } from '#lib/utils/import-merge.ts';
+  import { sanitizeFilename, now } from '#lib/utils/common.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import SearchableSelect from './SearchableSelect.svelte';
-  import { detectDialect } from '$lib/utils/detect-dialect';
+  import { detectDialect } from '#lib/utils/detect-dialect.ts';
 
   let {
     mode = 'export',

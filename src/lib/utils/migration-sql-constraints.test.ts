@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateMigrationSQL } from './migration-sql';
 import { diffSchemas, type SchemaDiff, type TableDiff } from './schema-diff';
-import type { Column, ERDSchema, Table, ForeignKey, TableIndex, UniqueKey, Dialect } from '$lib/types/erd';
+import type { Column, ERDSchema, Table, ForeignKey, TableIndex, UniqueKey, Dialect } from '#lib/types/erd.ts';
 
 // ── Helpers ──
 

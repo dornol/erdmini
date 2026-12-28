@@ -1,21 +1,21 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { canvasState, erdStore } from '$lib/store/erd.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { TABLE_COLORS } from '$lib/constants/table-colors';
+  import { canvasState, erdStore } from '#lib/store/erd.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { TABLE_COLORS } from '#lib/constants/table-colors.ts';
   import ColorDotPicker from './ColorDotPicker.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
-  import { getEffectiveColor } from '$lib/utils/table-color';
-  import { now } from '$lib/utils/common';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
+  import { getEffectiveColor } from '#lib/utils/table-color.ts';
+  import { now } from '#lib/utils/common.ts';
   import VirtualList from './VirtualList.svelte';
   import SidebarTableRow from './SidebarTableRow.svelte';
   import SidebarGroupHeader from './SidebarGroupHeader.svelte';
   import SidebarToolbar from './sidebar/SidebarToolbar.svelte';
   import SidebarGroupActions from './sidebar/SidebarGroupActions.svelte';
-  import { buildVirtualRows, type VirtualRow, type GroupData } from '$lib/utils/sidebar-rows';
-  import { filterTables, getTableMeta as getTableMetaFn } from '$lib/utils/sidebar-search';
+  import { buildVirtualRows, type VirtualRow, type GroupData } from '#lib/utils/sidebar-rows.ts';
+  import { filterTables, getTableMeta as getTableMetaFn } from '#lib/utils/sidebar-search.ts';
   import DbObjectsSidebar from './DbObjectsSidebar.svelte';
 
   let {
@@ -121,7 +121,7 @@
     collapsedGroups = next;
   }
 
-  function getColorDot(table: import('$lib/types/erd').Table): string | null {
+  function getColorDot(table: import('#lib/types/erd.ts').Table): string | null {
     const colorId = getEffectiveColor(table, erdStore.schema);
     if (!colorId) return null;
     const entry = TABLE_COLORS[colorId];
@@ -140,7 +140,7 @@
     groupColorPicker = null;
   }
 
-  import type { Table } from '$lib/types/erd';
+  import type { Table } from '#lib/types/erd.ts';
 
   let richTooltip = $state<{ table: Table; top: number } | null>(null);
 

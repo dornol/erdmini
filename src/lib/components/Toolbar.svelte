@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
-  import type { Dialect } from '$lib/types/erd';
-  import { DIALECT_OPTIONS } from '$lib/utils/ddl-options';
-  import { schemaToShareString, buildShareUrl } from '$lib/utils/url-share';
-  import { copyToClipboard as clipCopy } from '$lib/utils/clipboard';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { toastStore } from '$lib/store/toast.svelte';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
+  import type { Dialect } from '#lib/types/erd.ts';
+  import { DIALECT_OPTIONS } from '#lib/utils/ddl-options.ts';
+  import { schemaToShareString, buildShareUrl } from '#lib/utils/url-share.ts';
+  import { copyToClipboard as clipCopy } from '#lib/utils/clipboard.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
   import DdlModal from './DdlModal.svelte';
   import DomainModal from './DomainModal.svelte';
   import LintPanel from './LintPanel.svelte';
@@ -20,13 +20,13 @@
   import EmbedModal from './EmbedModal.svelte';
   import SqlPlaygroundModal from './SqlPlaygroundModal.svelte';
   import ChangePasswordModal from './ChangePasswordModal.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { authStore } from '$lib/store/auth.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
+  import * as m from '#lib/paraglide/messages.js';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
   import CollabIndicator from './CollabIndicator.svelte';
-  import { collabStore } from '$lib/store/collab.svelte';
+  import { collabStore } from '#lib/store/collab.svelte.ts';
   import { page } from '$app/state';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   import ProjectDropdown from './toolbar/ProjectDropdown.svelte';
   import ImportDropdown from './toolbar/ImportDropdown.svelte';

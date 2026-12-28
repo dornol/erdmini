@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import SqlEditor from './SqlEditor.svelte';
 
   let obj = $derived(erdStore.selectedDbObject);

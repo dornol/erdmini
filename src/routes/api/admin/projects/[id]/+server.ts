@@ -1,10 +1,10 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { randomUUID } from 'crypto';
-import { deleteProjectData } from '$lib/server/project-data';
-import { requireAdmin } from '$lib/server/auth/guards';
+import { deleteProjectData } from '#lib/server/project-data.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
 
 // GET /api/admin/projects/[id] — get project members
 export const GET: RequestHandler = ({ locals, params }) => {

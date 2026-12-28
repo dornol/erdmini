@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
   import ColorDotPicker from '../ColorDotPicker.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { TABLE_COLORS } from '$lib/constants/table-colors';
-  import type { TableColorId } from '$lib/constants/table-colors';
-  import type { Table, ERDSchema } from '$lib/types/erd';
-  import { now } from '$lib/utils/common';
-  import { getEffectiveColor } from '$lib/utils/table-color';
+  import * as m from '#lib/paraglide/messages.js';
+  import { TABLE_COLORS } from '#lib/constants/table-colors.ts';
+  import type { TableColorId } from '#lib/constants/table-colors.ts';
+  import type { Table, ERDSchema } from '#lib/types/erd.ts';
+  import { now } from '#lib/utils/common.ts';
+  import { getEffectiveColor } from '#lib/utils/table-color.ts';
 
   let {
     table,

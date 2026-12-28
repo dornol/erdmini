@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Column, Dialect, ERDSchema } from '$lib/types/erd';
+import type { Column, Dialect, ERDSchema } from '#lib/types/erd.ts';
 import { withoutMaxLength } from './column-length';
 import { columnTypeSql, exportDDL } from './ddl-export';
 import { importDDL } from './ddl-import';

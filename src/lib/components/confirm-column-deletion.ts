@@ -1,7 +1,7 @@
-import { erdStore } from '$lib/store/erd.svelte';
-import { dialogStore } from '$lib/store/dialog.svelte';
-import { permissionStore } from '$lib/store/permission.svelte';
-import * as m from '$lib/paraglide/messages';
+import { erdStore } from '#lib/store/erd.svelte.ts';
+import { dialogStore } from '#lib/store/dialog.svelte.ts';
+import { permissionStore } from '#lib/store/permission.svelte.ts';
+import * as m from '#lib/paraglide/messages.js';
 
 export async function confirmColumnDeletion(tableId: string, columnId: string): Promise<boolean> {
   if (permissionStore.isReadOnly) return false;

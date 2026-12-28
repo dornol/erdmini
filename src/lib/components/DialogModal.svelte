@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   const opts = $derived(dialogStore.current.options);
   const isConfirm = $derived(opts?.type === 'confirm');

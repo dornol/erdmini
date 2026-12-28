@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { unauthorized } from '$lib/server/api-helpers';
-import type { UserRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { unauthorized } from '#lib/server/api-helpers.ts';
+import type { UserRow } from '#lib/types/auth.ts';
 
 export const GET: RequestHandler = ({ url, locals }) => {
   if (!locals.user) {

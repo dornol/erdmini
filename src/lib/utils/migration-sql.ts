@@ -1,13 +1,13 @@
-import type { ForeignKey, Table, Dialect } from '$lib/types/erd';
-import type { SchemaDiff, TableDiff, ColumnDiff } from '$lib/utils/schema-diff';
+import type { ForeignKey, Table, Dialect } from '#lib/types/erd.ts';
+import type { SchemaDiff, TableDiff, ColumnDiff } from '#lib/utils/schema-diff.ts';
 import {
   q, kw, columnTypeSql, columnSql, columnCheck, createTableSql, defaultSql,
   foreignKeyClause, writtenColumn, uniqueConstraintName, checkConstraintName, defaultConstraintName,
   type DDLExportOptions,
-} from '$lib/utils/ddl-export';
-import { defaultValueSql } from '$lib/utils/ddl-export-expr';
-import { indexDropSql } from '$lib/utils/migration-drop';
-import { migrationContext, lit, type MigrationContext } from '$lib/utils/migration-context';
+} from '#lib/utils/ddl-export.ts';
+import { defaultValueSql } from '#lib/utils/ddl-export-expr.ts';
+import { indexDropSql } from '#lib/utils/migration-drop.ts';
+import { migrationContext, lit, type MigrationContext } from '#lib/utils/migration-context.ts';
 
 /**
  * ALTER statements taking a database built from the previous schema to the

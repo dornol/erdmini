@@ -1,8 +1,8 @@
-import { erdStore, canvasState } from '$lib/store/erd.svelte';
-import { projectStore } from '$lib/store/project.svelte';
-import { permissionStore } from '$lib/store/permission.svelte';
-import { deriveLabel } from '$lib/utils/history-labels';
-import type { ERDSchema } from '$lib/types/erd';
+import { erdStore, canvasState } from '#lib/store/erd.svelte.ts';
+import { projectStore } from '#lib/store/project.svelte.ts';
+import { permissionStore } from '#lib/store/permission.svelte.ts';
+import { deriveLabel } from '#lib/utils/history-labels.ts';
+import type { ERDSchema } from '#lib/types/erd.ts';
 
 /**
  * Sets up auto-save and undo snapshot derivation.

@@ -1,6 +1,6 @@
 // DDL text → node-sql-parser AST, with what the parser cannot read taken out first.
 import { createTableBodies, maskStrings, matchParen, splitTopLevel, statementTableName, stripOuterParens, unquoteIdent } from './ddl-import-raw';
-import type { ColumnLength, ColumnType, Dialect } from '$lib/types/erd';
+import type { ColumnLength, ColumnType, Dialect } from '#lib/types/erd.ts';
 import { splitSqlStatements, stripSqlComments } from './sql-text';
 import type { ParsedIndex } from './ddl-import-types';
 import type { MSSQLAlterFK, MSSQLAlterUQ } from './ddl-import-mssql';

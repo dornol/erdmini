@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Dialect, Table } from '$lib/types/erd';
+import type { Dialect, Table } from '#lib/types/erd.ts';
 import { importDDL } from './ddl-import';
 import * as D from './ddl-import-real-dumps.fixtures';
 

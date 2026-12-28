@@ -1,5 +1,5 @@
-import type { DbObject, ERDSchema } from '$lib/types/erd';
-import { generateId, now } from '$lib/utils/common';
+import type { DbObject, ERDSchema } from '#lib/types/erd.ts';
+import { generateId, now } from '#lib/utils/common.ts';
 
 export function addDbObjectOp(schema: ERDSchema, category: string, name?: string): DbObject {
   if (!schema.dbObjects) schema.dbObjects = [];

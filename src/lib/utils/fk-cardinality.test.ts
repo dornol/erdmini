@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isFkUnique } from './fk-cardinality';
-import type { ForeignKey, Table, Column } from '$lib/types/erd';
+import type { ForeignKey, Table, Column } from '#lib/types/erd.ts';
 
 function col(id: string, over: Partial<Column> = {}): Column {
   return {

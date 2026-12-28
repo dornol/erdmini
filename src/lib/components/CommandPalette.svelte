@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { canvasState, erdStore } from '$lib/store/erd.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { canvasState, erdStore } from '#lib/store/erd.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { onclose }: { onclose: () => void } = $props();
 

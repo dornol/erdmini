@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ServerStorageProvider } from './server-storage-provider';
-import type { ERDSchema, SchemaSnapshot } from '$lib/types/erd';
+import type { ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);

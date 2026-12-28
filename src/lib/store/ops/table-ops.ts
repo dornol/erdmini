@@ -1,5 +1,5 @@
-import type { Column, ERDSchema, ForeignKey, Table, UniqueKey, TableIndex } from '$lib/types/erd';
-import { generateId, now } from '$lib/utils/common';
+import type { Column, ERDSchema, ForeignKey, Table, UniqueKey, TableIndex } from '#lib/types/erd.ts';
+import { generateId, now } from '#lib/utils/common.ts';
 
 function getNextTableName(tables: Table[]): string {
   let i = 1;

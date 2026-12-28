@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { importDDL } from './ddl-import';
 import { exportDDL } from './ddl-export';
 import { diffSchemas } from './schema-diff';
-import type { ERDSchema, Table } from '$lib/types/erd';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
 
 // ─── helpers ────────────────────────────────────────────────────
 function findTable(tables: Table[], name: string): Table {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { lintSchema, matchesNamingConvention, splitNameToWords } from './schema-lint';
-import type { EffectiveNamingRules } from '$lib/types/naming-rules';
-import type { Dialect as ERDSchemaDialect } from '$lib/types/erd';
+import type { EffectiveNamingRules } from '#lib/types/naming-rules.ts';
+import type { Dialect as ERDSchemaDialect } from '#lib/types/erd.ts';
 import { makeColumn, makeTable, makeSchema, resetIdCounter } from './test-helpers';
 
 beforeEach(() => resetIdCounter());

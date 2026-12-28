@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { ProjectPermission, ProjectPermissionLevel } from '$lib/types/auth';
-  import * as m from '$lib/paraglide/messages';
+  import type { ProjectPermission, ProjectPermissionLevel } from '#lib/types/auth.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import ModalBackdrop from './ModalBackdrop.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface GroupPermission {
     id: string;

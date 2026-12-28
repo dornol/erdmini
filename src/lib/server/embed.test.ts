@@ -8,7 +8,7 @@ const { mockRun, mockPrepare, mockGet, mockAll } = vi.hoisted(() => {
 	return { mockRun, mockPrepare, mockGet, mockAll };
 });
 
-vi.mock('$lib/server/db', () => ({
+vi.mock('#lib/server/db.ts', () => ({
 	default: { prepare: mockPrepare },
 }));
 
@@ -26,7 +26,7 @@ import {
 	deleteEmbedToken,
 	deleteProjectEmbedTokens,
 } from './embed';
-import { generateId } from '$lib/utils/common';
+import { generateId } from '#lib/utils/common.ts';
 import type Database from 'better-sqlite3';
 
 const db = { prepare: mockPrepare } as unknown as Database.Database;

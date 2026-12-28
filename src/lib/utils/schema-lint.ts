@@ -1,5 +1,5 @@
-import type { ERDSchema } from '$lib/types/erd';
-import type { EffectiveNamingRules } from '$lib/types/naming-rules';
+import type { ERDSchema } from '#lib/types/erd.ts';
+import type { EffectiveNamingRules } from '#lib/types/naming-rules.ts';
 import type { LintIssue, LintRule } from './lint/types';
 import { noPk, duplicateColumnName, duplicateTableName, duplicateIndex, emptyTable, nullablePk, domainCircularHierarchy } from './lint/structure-rules';
 import { fkTargetMissing, setNullNotNullable, circularFk, fkColumnCountMismatch, fkReferencesNonUnique, fkTypeMismatch, duplicateFkName } from './lint/fk-rules';

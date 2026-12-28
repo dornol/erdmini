@@ -3,7 +3,7 @@
  * read back by importPrisma: the same tables, columns and relations.
  */
 import { describe, expect, it } from 'vitest';
-import type { Column, ERDSchema } from '$lib/types/erd';
+import type { Column, ERDSchema } from '#lib/types/erd.ts';
 import { exportPrisma, type PrismaProvider } from './prisma-export';
 import { importPrisma } from './prisma-import';
 import { verifySources } from './ddl-verify-sources';

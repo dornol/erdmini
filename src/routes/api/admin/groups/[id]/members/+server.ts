@@ -1,10 +1,10 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { logAudit } from '$lib/server/audit';
-import { generateId } from '$lib/utils/common';
-import type { UserRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { generateId } from '#lib/utils/common.ts';
+import type { UserRow } from '#lib/types/auth.ts';
 
 export const GET: RequestHandler = ({ params, locals }) => {
   const err = requireAdmin(locals);

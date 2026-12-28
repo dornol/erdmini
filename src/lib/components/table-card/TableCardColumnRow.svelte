@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { canvasState } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import type { Column, ForeignKey, Table } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import { canvasState } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import type { Column, ForeignKey, Table } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     col: Column;
@@ -187,7 +187,7 @@
     display: flex;
     align-items: center;
     box-sizing: border-box;
-    height: 26px;              /* must match ROW_H in $lib/constants/layout.ts */
+    height: 26px;              /* must match ROW_H in #lib/constants/layout.ts */
     padding: 3px 8px;
     gap: 4px;
     font-size: 12px;

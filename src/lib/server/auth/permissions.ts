@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { ProjectPermissionLevel, ProjectPermissionRow } from '$lib/types/auth';
+import type { ProjectPermissionLevel, ProjectPermissionRow } from '#lib/types/auth.ts';
 
 const PERMISSION_HIERARCHY: Record<ProjectPermissionLevel, number> = {
   viewer: 0,

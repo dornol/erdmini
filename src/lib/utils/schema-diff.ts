@@ -1,4 +1,4 @@
-import type { Column, ERDSchema, ForeignKey, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import type { Column, ERDSchema, ForeignKey, Table, TableIndex, UniqueKey } from '#lib/types/erd.ts';
 
 export interface ColumnDiff {
   columnName: string;

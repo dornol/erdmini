@@ -1,6 +1,6 @@
-import type { ColumnDomain, ERDSchema } from '$lib/types/erd';
-import { generateId, now } from '$lib/utils/common';
-import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
+import type { ColumnDomain, ERDSchema } from '#lib/types/erd.ts';
+import { generateId, now } from '#lib/utils/common.ts';
+import { propagateWithHierarchy } from '#lib/utils/domain-hierarchy.ts';
 
 export function addDomainOp(schema: ERDSchema, fields: Omit<ColumnDomain, 'id'>): ColumnDomain {
   const domain: ColumnDomain = { id: generateId(), ...fields };

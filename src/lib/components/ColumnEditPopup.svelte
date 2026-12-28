@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '$lib/utils/domain-dimensions';
-  import { supportsMaxLength } from '$lib/utils/column-length';
-  import { resolveEffectiveDomain } from '$lib/utils/domain-hierarchy';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { COLUMN_TYPES, DOMAIN_FIELDS, UNSIGNED_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
-  import type { Column, ColumnType } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import { DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '#lib/utils/domain-dimensions.ts';
+  import { supportsMaxLength } from '#lib/utils/column-length.ts';
+  import { resolveEffectiveDomain } from '#lib/utils/domain-hierarchy.ts';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { COLUMN_TYPES, DOMAIN_FIELDS, UNSIGNED_TYPES, getColumnTypesForDialect } from '#lib/types/erd.ts';
+  import type { Column, ColumnType } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import SearchableSelect from './SearchableSelect.svelte';
   import { confirmColumnDeletion } from './confirm-column-deletion';
 

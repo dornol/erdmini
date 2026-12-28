@@ -1,18 +1,18 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db, { getDbPath, closeDb, reinitDb } from '$lib/server/db';
-import { logAudit } from '$lib/server/audit';
+import db, { getDbPath, closeDb, reinitDb } from '#lib/server/db.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { statSync, readFileSync, writeFileSync, unlinkSync, copyFileSync, existsSync, renameSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { tmpdir } from 'os';
 import Database from 'better-sqlite3';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { logger } from '$lib/server/logger';
-import { invalidateSiteSettingsCaches } from '$lib/server/site-settings';
-import { clearConfigCache } from '$lib/server/auth/oidc';
-import '$lib/server/collab-notify';
-import { getLatestMigrationVersion } from '$lib/server/migrate';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { logger } from '#lib/server/logger.ts';
+import { invalidateSiteSettingsCaches } from '#lib/server/site-settings.ts';
+import { clearConfigCache } from '#lib/server/auth/oidc.ts';
+import '#lib/server/collab-notify.ts';
+import { getLatestMigrationVersion } from '#lib/server/migrate.ts';
 
 // GET /api/admin/backup — download DB backup or stats
 export const GET: RequestHandler = ({ locals, url }) => {

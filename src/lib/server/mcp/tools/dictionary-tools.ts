@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { logAudit } from '$lib/server/audit';
+import { logAudit } from '#lib/server/audit.ts';
 import {
   cloneDictionary,
   createDictionary,
@@ -17,7 +17,7 @@ import {
   updateWord,
   updateWordStatus,
   type WordStatus,
-} from '$lib/server/dictionary';
+} from '#lib/server/dictionary.ts';
 import {
   NAMING_CONVENTIONS,
   NAMING_RULE_TYPES,
@@ -28,7 +28,7 @@ import {
   type ProjectNamingOverrideValue,
   type ProjectNamingOverrides,
   type SiteNamingRules,
-} from '$lib/types/naming-rules';
+} from '#lib/types/naming-rules.ts';
 import type { RegisterFn, McpToolContext } from './types';
 
 const WORD_STATUSES: WordStatus[] = ['approved', 'pending', 'rejected'];

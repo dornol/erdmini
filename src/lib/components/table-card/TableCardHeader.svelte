@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import type { Table, Memo } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import type { Table, Memo } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     table: Table;

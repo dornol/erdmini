@@ -1,17 +1,17 @@
-import type { Column, ColumnDomain, ColumnLength, ColumnType, DbObject, ERDSchema, ForeignKey, Memo, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
-import { DOMAIN_FIELDS } from '$lib/types/erd';
-import { propagateWithHierarchy } from '$lib/utils/domain-hierarchy';
-import { generateId } from '$lib/utils/common';
-import { deleteTableOp, deleteTablesOp, duplicateTableOp } from '$lib/store/ops/table-ops';
-import { deleteColumnOp, moveColumnToIndexOp, updateColumnOp } from '$lib/store/ops/column-ops';
-import { addForeignKeyOp, addIndexOp, addUniqueKeyOp, deleteForeignKeyOp, deleteIndexOp, deleteUniqueKeyOp, updateFkLabelOp, updateFkNameOp, updateForeignKeyOp } from '$lib/store/ops/fk-ops';
-import { attachMemoOp, deleteMemoOp, detachMemoOp, updateMemoOp } from '$lib/store/ops/memo-ops';
-import { addDomainOp, deleteDomainOp, updateDomainOp } from '$lib/store/ops/domain-ops';
-import { addSchemaOp, deleteSchemaOp, renameSchemaOp } from '$lib/store/ops/schema-ns-ops';
-import { addDbObjectCategoryOp, addDbObjectOp, deleteDbObjectCategoryOp, deleteDbObjectOp, renameDbObjectCategoryOp, updateDbObjectOp } from '$lib/store/ops/db-object-ops';
-import { computeLayout, recommendLayout, type BaseLayoutType, type LayoutOptions, type LayoutType } from '$lib/utils/auto-layout';
-import { scopedLayoutOptions } from '$lib/utils/layout-scope';
-import { filterBySchema } from '$lib/utils/canvas-grid';
+import type { Column, ColumnDomain, ColumnLength, ColumnType, DbObject, ERDSchema, ForeignKey, Memo, ReferentialAction, Table, UniqueKey, TableIndex } from '#lib/types/erd.ts';
+import { DOMAIN_FIELDS } from '#lib/types/erd.ts';
+import { propagateWithHierarchy } from '#lib/utils/domain-hierarchy.ts';
+import { generateId } from '#lib/utils/common.ts';
+import { deleteTableOp, deleteTablesOp, duplicateTableOp } from '#lib/store/ops/table-ops.ts';
+import { deleteColumnOp, moveColumnToIndexOp, updateColumnOp } from '#lib/store/ops/column-ops.ts';
+import { addForeignKeyOp, addIndexOp, addUniqueKeyOp, deleteForeignKeyOp, deleteIndexOp, deleteUniqueKeyOp, updateFkLabelOp, updateFkNameOp, updateForeignKeyOp } from '#lib/store/ops/fk-ops.ts';
+import { attachMemoOp, deleteMemoOp, detachMemoOp, updateMemoOp } from '#lib/store/ops/memo-ops.ts';
+import { addDomainOp, deleteDomainOp, updateDomainOp } from '#lib/store/ops/domain-ops.ts';
+import { addSchemaOp, deleteSchemaOp, renameSchemaOp } from '#lib/store/ops/schema-ns-ops.ts';
+import { addDbObjectCategoryOp, addDbObjectOp, deleteDbObjectCategoryOp, deleteDbObjectOp, renameDbObjectCategoryOp, updateDbObjectOp } from '#lib/store/ops/db-object-ops.ts';
+import { computeLayout, recommendLayout, type BaseLayoutType, type LayoutOptions, type LayoutType } from '#lib/utils/auto-layout.ts';
+import { scopedLayoutOptions } from '#lib/utils/layout-scope.ts';
+import { filterBySchema } from '#lib/utils/canvas-grid.ts';
 
 /**
  * A store op (src/lib/store/ops) applied to a copy of the schema. The canvas, collaboration

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { McpToolContext } from './types';
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema } from '#lib/types/erd.ts';
 
 const {
   mockCreateWord,
@@ -14,11 +14,11 @@ const {
   mockListWords: vi.fn(),
 }));
 
-vi.mock('$lib/server/audit', () => ({
+vi.mock('#lib/server/audit.ts', () => ({
   logAudit: vi.fn(),
 }));
 
-vi.mock('$lib/server/dictionary', () => ({
+vi.mock('#lib/server/dictionary.ts', () => ({
   cloneDictionary: vi.fn(),
   createDictionary: vi.fn(),
   createWord: mockCreateWord,

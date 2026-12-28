@@ -1,5 +1,5 @@
-import type { Table, ERDSchema } from '$lib/types/erd';
-import type { TableColorId } from '$lib/constants/table-colors';
+import type { Table, ERDSchema } from '#lib/types/erd.ts';
+import type { TableColorId } from '#lib/constants/table-colors.ts';
 
 /**
  * Resolve effective color for a table.

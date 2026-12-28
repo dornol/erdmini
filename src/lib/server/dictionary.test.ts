@@ -8,7 +8,7 @@ const { mockRun, mockPrepare, mockGet, mockAll } = vi.hoisted(() => {
   return { mockRun, mockPrepare, mockGet, mockAll };
 });
 
-vi.mock('$lib/server/db', () => ({
+vi.mock('#lib/server/db.ts', () => ({
   default: { prepare: mockPrepare },
 }));
 

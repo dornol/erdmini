@@ -1,11 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type Database from 'better-sqlite3';
 
-import type { ResolvedApiKey } from '$lib/server/auth/api-key';
-import { logAudit } from '$lib/server/audit';
+import type { ResolvedApiKey } from '#lib/server/auth/api-key.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { checkAccess, getSchema, saveSchema, listUserProjects } from './db-helpers';
-import { notifyCollabSchemaChange } from '$lib/server/collab-notify';
-import type { ERDSchema, Table } from '$lib/types/erd';
+import { notifyCollabSchemaChange } from '#lib/server/collab-notify.ts';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
 import type { McpToolContext } from './tools/types';
 import { mergeImportTables } from './merge-import-tables';
 

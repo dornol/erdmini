@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'crypto';
-import type { ApiKeyRow, ApiKeyScope, ApiKeyScopeRow, UserRow } from '$lib/types/auth';
+import type { ApiKeyRow, ApiKeyScope, ApiKeyScopeRow, UserRow } from '#lib/types/auth.ts';
 
 const PREFIX = 'erd_';
 

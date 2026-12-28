@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { testLdapConnection } from '$lib/server/auth/ldap';
-import { requireAdmin } from '$lib/server/auth/guards';
+import { testLdapConnection } from '#lib/server/auth/ldap.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   const err = requireAdmin(locals);

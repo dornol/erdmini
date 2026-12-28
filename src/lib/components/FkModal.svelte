@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { REFERENTIAL_ACTIONS } from '$lib/types/erd';
-  import { defaultConstraintName } from '$lib/utils/ddl-export';
-  import type { ReferentialAction } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { REFERENTIAL_ACTIONS } from '#lib/types/erd.ts';
+  import { defaultConstraintName } from '#lib/utils/ddl-export.ts';
+  import type { ReferentialAction } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import SearchableSelect from './SearchableSelect.svelte';
   import ColumnRowsPicker from './ColumnRowsPicker.svelte';
   import FormModal from './FormModal.svelte';

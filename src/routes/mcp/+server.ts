@@ -1,8 +1,8 @@
 import type { RequestHandler } from './$types';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { resolveApiKey, type ResolvedApiKey } from '$lib/server/auth/api-key';
-import { createMcpServer } from '$lib/server/mcp/server';
-import db from '$lib/server/db';
+import { resolveApiKey, type ResolvedApiKey } from '#lib/server/auth/api-key.ts';
+import { createMcpServer } from '#lib/server/mcp/server.ts';
+import db from '#lib/server/db.ts';
 
 function authenticate(request: Request): { error: Response } | { keyInfo: ResolvedApiKey } {
   const auth = request.headers.get('authorization');

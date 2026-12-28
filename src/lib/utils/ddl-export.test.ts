@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { exportDDL } from './ddl-export';
-import type { ColumnDomain } from '$lib/types/erd';
+import type { ColumnDomain } from '#lib/types/erd.ts';
 import { makeColumn, makeTable, makeSchema, resetIdCounter } from './test-helpers';
 
 beforeEach(() => resetIdCounter());

@@ -1,4 +1,4 @@
-import { COLUMN_TYPES } from '$lib/types/erd';
+import { COLUMN_TYPES } from '#lib/types/erd.ts';
 import { createTableBodies, matchParen, rewriteColumnDefs, unquoteIdent } from './ddl-import-raw';
 
 /**

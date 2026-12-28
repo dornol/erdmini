@@ -1,4 +1,4 @@
-import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '$lib/types/erd';
+import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
 import type { CanvasData, StorageProvider } from './types';
 
 const DB_NAME = 'erdmini';

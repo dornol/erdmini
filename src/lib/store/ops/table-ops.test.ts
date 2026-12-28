@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ERDSchema, Table, Column, Memo, ForeignKey, UniqueKey, TableIndex } from '$lib/types/erd';
+import type { ERDSchema, Table, Column, Memo, ForeignKey, UniqueKey, TableIndex } from '#lib/types/erd.ts';
 import {
   createTable,
   createTableFromTemplate,
@@ -10,10 +10,10 @@ import {
   moveTableOp,
   moveTablesOp,
   cleanupOrphanedGroupColors,
-} from '$lib/store/ops/table-ops';
+} from '#lib/store/ops/table-ops.ts';
 
 let idCounter = 0;
-vi.mock('$lib/utils/common', () => ({
+vi.mock('#lib/utils/common.ts', () => ({
   generateId: () => `id_${++idCounter}`,
   now: () => '2024-06-01T00:00:00.000Z',
 }));

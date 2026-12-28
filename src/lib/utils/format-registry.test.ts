@@ -8,7 +8,7 @@ import {
   type ExportFormatSpec,
   type ImportFormatSpec,
 } from './format-registry';
-import type { Column, ERDSchema, Dialect } from '$lib/types/erd';
+import type { Column, ERDSchema, Dialect } from '#lib/types/erd.ts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 

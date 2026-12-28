@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { ColumnDomain } from '$lib/types/erd';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
+  import type { ColumnDomain } from '#lib/types/erd.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
   import DomainEditForm from '../DomainEditForm.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     filteredDomains: ColumnDomain[];

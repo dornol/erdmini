@@ -1,14 +1,14 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import type { ColumnDomain } from '$lib/types/erd';
-  import { buildDomainTree, type DomainTreeNode } from '$lib/utils/domain-hierarchy';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import type { ColumnDomain } from '#lib/types/erd.ts';
+  import { buildDomainTree, type DomainTreeNode } from '#lib/utils/domain-hierarchy.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import DomainCoverageDashboard from './DomainCoverageDashboard.svelte';
   import DomainEditForm from './DomainEditForm.svelte';
   import DomainListView from './domain/DomainListView.svelte';
   import DomainImportExport from './domain/DomainImportExport.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
 
   interface Props {
     onclose: () => void;

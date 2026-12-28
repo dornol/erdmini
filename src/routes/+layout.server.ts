@@ -14,7 +14,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
   let ldapProviders: { id: string; display_name: string }[] = [];
   let siteSettings: { site_name: string; login_message: string; logo_url: string } | null = null;
   try {
-    const db = (await import('$lib/server/db')).default;
+    const db = (await import('#lib/server/db.ts')).default;
     oidcProviders = db.prepare(
       'SELECT id, display_name FROM oidc_providers WHERE enabled = 1'
     ).all() as { id: string; display_name: string }[];
@@ -22,7 +22,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
       'SELECT id, display_name FROM ldap_providers WHERE enabled = 1'
     ).all() as { id: string; display_name: string }[];
 
-    const { getSiteSettings } = await import('$lib/server/site-settings');
+    const { getSiteSettings } = await import('#lib/server/site-settings.ts');
     siteSettings = getSiteSettings();
   } catch {
     // DB not available

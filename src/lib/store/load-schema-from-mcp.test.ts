@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { erdStore, defaultSchema } from '$lib/store/erd.svelte';
-import type { ERDSchema, Table } from '$lib/types/erd';
+import { erdStore, defaultSchema } from '#lib/store/erd.svelte.ts';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
 
 function table(id: string, name: string, x = 0, y = 0): Table {
   return {

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { COLUMN_TYPES } from '$lib/types/erd';
-import type { ERDSchema } from '$lib/types/erd';
+import { COLUMN_TYPES } from '#lib/types/erd.ts';
+import type { ERDSchema } from '#lib/types/erd.ts';
 import type { RegisterFn } from './types';
-import { TABLE_COLOR_IDS } from '$lib/constants/table-colors';
+import { TABLE_COLOR_IDS } from '#lib/constants/table-colors.ts';
 import {
   addTable, addColumn,
   bulkUpdateTables, bulkUpdateColumns,

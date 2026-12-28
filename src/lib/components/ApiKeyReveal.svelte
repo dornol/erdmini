@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SNIPPET_TABS, getSnippet, getSnippetHint } from '$lib/utils/mcp-snippets';
+  import { SNIPPET_TABS, getSnippet, getSnippetHint } from '#lib/utils/mcp-snippets.ts';
 
   /**
    * A newly created API key, shown once: the key with a copy button and the MCP

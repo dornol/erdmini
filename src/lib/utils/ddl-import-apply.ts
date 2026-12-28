@@ -1,7 +1,7 @@
 // What is applied to the built tables afterwards: SQL Server FKs/UQs, index statements, comments, FK names.
-import type { Dialect, Table, TableIndex } from '$lib/types/erd';
+import type { Dialect, Table, TableIndex } from '#lib/types/erd.ts';
 import { defaultConstraintName } from './ddl-export';
-import { generateId } from '$lib/utils/common';
+import { generateId } from '#lib/utils/common.ts';
 import type { ParsedIndex } from './ddl-import-types';
 import type { MSSQLAlterFK, MSSQLAlterUQ } from './ddl-import-mssql';
 

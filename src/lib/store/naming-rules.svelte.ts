@@ -1,7 +1,7 @@
-import type { SiteNamingRules, EffectiveNamingRules, NamingRuleType } from '$lib/types/naming-rules';
-import { computeEffectiveRules, NAMING_RULE_TYPES } from '$lib/types/naming-rules';
-import { erdStore } from '$lib/store/erd.svelte';
-import { appPath } from '$lib/utils/paths';
+import type { SiteNamingRules, EffectiveNamingRules, NamingRuleType } from '#lib/types/naming-rules.ts';
+import { computeEffectiveRules, NAMING_RULE_TYPES } from '#lib/types/naming-rules.ts';
+import { erdStore } from '#lib/store/erd.svelte.ts';
+import { appPath } from '#lib/utils/paths.ts';
 
 export interface DictionarySummary {
   id: string;

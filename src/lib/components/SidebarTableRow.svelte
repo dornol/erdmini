@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { TABLE_COLORS } from '$lib/constants/table-colors';
-  import { getEffectiveColor } from '$lib/utils/table-color';
-  import * as m from '$lib/paraglide/messages';
-  import type { Table } from '$lib/types/erd';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { TABLE_COLORS } from '#lib/constants/table-colors.ts';
+  import { getEffectiveColor } from '#lib/utils/table-color.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import type { Table } from '#lib/types/erd.ts';
 
   interface Props {
     table: Table;

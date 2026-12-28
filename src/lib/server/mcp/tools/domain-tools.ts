@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import type { ColumnDomain } from '$lib/types/erd';
-import { COLUMN_TYPES } from '$lib/types/erd';
+import type { ColumnDomain } from '#lib/types/erd.ts';
+import { COLUMN_TYPES } from '#lib/types/erd.ts';
 import type { RegisterFn } from './types';
 import { addDomain, updateDomain, deleteDomain, suggestDomains } from '../schema-ops';
-import { resolveEffectiveDomain, validateHierarchy } from '$lib/utils/domain-hierarchy';
-import { computeCoverageStats } from '$lib/utils/domain-analysis';
-import { exportDictionaryMarkdown, exportDictionaryHtml } from '$lib/utils/domain-dictionary';
+import { resolveEffectiveDomain, validateHierarchy } from '#lib/utils/domain-hierarchy.ts';
+import { computeCoverageStats } from '#lib/utils/domain-analysis.ts';
+import { exportDictionaryMarkdown, exportDictionaryHtml } from '#lib/utils/domain-dictionary.ts';
 
 export const registerDomainTools: RegisterFn = (server, ctx) => {
   const { requireAccess, getSchemaOrFail, saveAndNotify, mcpAudit } = ctx;

@@ -1,4 +1,4 @@
-import { canvasState } from '$lib/store/erd.svelte';
+import { canvasState } from '#lib/store/erd.svelte.ts';
 
 class FkDragStore {
   active = $state(false);

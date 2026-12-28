@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { hashPassword } from '$lib/server/auth/password';
-import { deleteUserSessions } from '$lib/server/auth/session';
-import { logAudit } from '$lib/server/audit';
-import type { UserRow } from '$lib/types/auth';
-import { transferUserProjects } from '$lib/server/project-data';
-import { requireAdmin } from '$lib/server/auth/guards';
+import db from '#lib/server/db.ts';
+import { hashPassword } from '#lib/server/auth/password.ts';
+import { deleteUserSessions } from '#lib/server/auth/session.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import type { UserRow } from '#lib/types/auth.ts';
+import { transferUserProjects } from '#lib/server/project-data.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
 
 /** True when no other admin could still log in. */
 function isLastActiveAdmin(userId: string): boolean {

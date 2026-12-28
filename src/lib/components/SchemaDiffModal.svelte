@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { snapshotStore } from '$lib/store/snapshot.svelte';
-  import { diffSchemas, type SchemaDiff } from '$lib/utils/schema-diff';
-  import type { Dialect, ERDSchema } from '$lib/types/erd';
-  import type { DDLExportOptions } from '$lib/utils/ddl-export';
-  import { getDefaultQuoteStyle } from '$lib/utils/ddl-export';
-  import { DIALECT_OPTIONS, loadDdlOptions } from '$lib/utils/ddl-options';
-  import { copyToClipboard as clipCopy } from '$lib/utils/clipboard';
-  import { generateMigrationSQL } from '$lib/utils/migration-sql';
-  import * as m from '$lib/paraglide/messages';
-  import { resolveHistoryLabel } from '$lib/utils/history-labels';
-  import { downloadBlob } from '$lib/utils/blob-download';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { snapshotStore } from '#lib/store/snapshot.svelte.ts';
+  import { diffSchemas, type SchemaDiff } from '#lib/utils/schema-diff.ts';
+  import type { Dialect, ERDSchema } from '#lib/types/erd.ts';
+  import type { DDLExportOptions } from '#lib/utils/ddl-export.ts';
+  import { getDefaultQuoteStyle } from '#lib/utils/ddl-export.ts';
+  import { DIALECT_OPTIONS, loadDdlOptions } from '#lib/utils/ddl-options.ts';
+  import { copyToClipboard as clipCopy } from '#lib/utils/clipboard.ts';
+  import { generateMigrationSQL } from '#lib/utils/migration-sql.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { resolveHistoryLabel } from '#lib/utils/history-labels.ts';
+  import { downloadBlob } from '#lib/utils/blob-download.ts';
 
   let { onclose }: { onclose: () => void } = $props();
 

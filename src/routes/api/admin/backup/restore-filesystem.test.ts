@@ -15,7 +15,7 @@ vi.mock('fs', async importOriginal => {
     return fs.copyFileSync(...args);
   } };
 });
-vi.mock('$lib/server/db', () => ({
+vi.mock('#lib/server/db.ts', () => ({
   default: { prepare: (sql: string) => {
     state.connection ??= new Database(state.path);
     return state.connection.prepare(sql);
@@ -24,14 +24,14 @@ vi.mock('$lib/server/db', () => ({
   closeDb: () => { state.connection?.close(); state.connection = undefined; },
   reinitDb: () => { state.connection?.close(); state.connection = undefined; },
 }));
-vi.mock('$lib/server/auth/guards', () => ({ requireAdmin: () => null }));
-vi.mock('$lib/server/audit', () => ({ logAudit: vi.fn() }));
-vi.mock('$lib/server/site-settings', () => ({ invalidateSiteSettingsCaches: vi.fn() }));
-vi.mock('$lib/server/auth/oidc', () => ({ clearConfigCache: vi.fn() }));
-vi.mock('$lib/server/migrate', () => ({ getLatestMigrationVersion: () => 18 }));
+vi.mock('#lib/server/auth/guards.ts', () => ({ requireAdmin: () => null }));
+vi.mock('#lib/server/audit.ts', () => ({ logAudit: vi.fn() }));
+vi.mock('#lib/server/site-settings.ts', () => ({ invalidateSiteSettingsCaches: vi.fn() }));
+vi.mock('#lib/server/auth/oidc.ts', () => ({ clearConfigCache: vi.fn() }));
+vi.mock('#lib/server/migrate.ts', () => ({ getLatestMigrationVersion: () => 18 }));
 import { POST } from './+server';
-import { invalidateSiteSettingsCaches } from '$lib/server/site-settings';
-import { clearConfigCache } from '$lib/server/auth/oidc';
+import { invalidateSiteSettingsCaches } from '#lib/server/site-settings.ts';
+import { clearConfigCache } from '#lib/server/auth/oidc.ts';
 
 describe('restore filesystem rollback with real SQLite files', () => {
   let directory: string;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { topologicalSortTables, generateDummyValue, generateDummyData } from './dummy-data';
-import type { Table, Column, ERDSchema, ForeignKey } from '$lib/types/erd';
+import type { Table, Column, ERDSchema, ForeignKey } from '#lib/types/erd.ts';
 
 function makeColumn(overrides: Partial<Column> & { id: string; name: string }): Column {
 	return {

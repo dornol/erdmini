@@ -1,7 +1,7 @@
-import { projectStore } from '$lib/store/project.svelte';
-import { authStore } from '$lib/store/auth.svelte';
-import { permissionStore } from '$lib/store/permission.svelte';
-import { appPath } from '$lib/utils/paths';
+import { projectStore } from '#lib/store/project.svelte.ts';
+import { authStore } from '#lib/store/auth.svelte.ts';
+import { permissionStore } from '#lib/store/permission.svelte.ts';
+import { appPath } from '#lib/utils/paths.ts';
 
 /** Refresh server permissions while a project is open and when returning to it. */
 export function usePermission(): void {

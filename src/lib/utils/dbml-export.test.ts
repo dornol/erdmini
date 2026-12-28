@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exportDBML } from './dbml-export';
-import type { ERDSchema, Table, Column } from '$lib/types/erd';
+import type { ERDSchema, Table, Column } from '#lib/types/erd.ts';
 
 function makeSchema(tables: Table[]): ERDSchema {
   return {

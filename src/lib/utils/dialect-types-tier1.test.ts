@@ -6,8 +6,8 @@ import { lintSchema } from './schema-lint';
 import { exportPrisma } from './prisma-export';
 import { exportDBML } from './dbml-export';
 import { detectDialect } from './detect-dialect';
-import type { Column, ERDSchema, Dialect } from '$lib/types/erd';
-import { COLUMN_TYPES, DIALECT_COLUMN_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
+import type { Column, ERDSchema, Dialect } from '#lib/types/erd.ts';
+import { COLUMN_TYPES, DIALECT_COLUMN_TYPES, getColumnTypesForDialect } from '#lib/types/erd.ts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 

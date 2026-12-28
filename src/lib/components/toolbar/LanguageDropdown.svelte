@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { languageStore, LOCALE_LABELS, type Locale } from '$lib/store/language.svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
+  import { languageStore, LOCALE_LABELS, type Locale } from '#lib/store/language.svelte.ts';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
 
   interface Props {
     open: boolean;

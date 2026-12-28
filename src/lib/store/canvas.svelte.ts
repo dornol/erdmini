@@ -1,4 +1,4 @@
-import { TABLE_W } from '$lib/constants/layout';
+import { TABLE_W } from '#lib/constants/layout.ts';
 
 export type ColumnDisplayMode = 'all' | 'pk-fk-only' | 'names-only';
 export type LineType = 'bezier' | 'orthogonal' | 'rounded';

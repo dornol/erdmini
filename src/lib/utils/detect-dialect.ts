@@ -1,4 +1,4 @@
-import type { Dialect } from '$lib/types/erd';
+import type { Dialect } from '#lib/types/erd.ts';
 
 /**
  * Detect SQL dialect from DDL text by scanning for dialect-specific keywords.

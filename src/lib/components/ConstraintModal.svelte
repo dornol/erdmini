@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import SearchableSelect from './SearchableSelect.svelte';
   import FormModal from './FormModal.svelte';
   import ColumnRowsPicker from './ColumnRowsPicker.svelte';

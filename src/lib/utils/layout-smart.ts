@@ -1,7 +1,7 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
 import type { SimulationNodeDatum } from 'd3-force';
-import type { Table } from '$lib/types/erd';
-import { TABLE_W } from '$lib/constants/layout';
+import type { Table } from '#lib/types/erd.ts';
+import { TABLE_W } from '#lib/constants/layout.ts';
 import { MARGIN, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { buildAdjacency } from './layout-grouping';
 import { untangle } from './layout-untangle';

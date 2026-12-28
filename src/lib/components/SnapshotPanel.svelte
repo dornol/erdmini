@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { snapshotStore } from '$lib/store/snapshot.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { toastStore } from '$lib/store/toast.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { snapshotStore } from '#lib/store/snapshot.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { onclose, ondiff }: { onclose: () => void; ondiff?: (snapshotId: string) => void } = $props();
 

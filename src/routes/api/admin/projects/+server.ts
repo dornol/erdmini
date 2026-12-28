@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { requireAdmin } from '$lib/server/auth/guards';
+import db from '#lib/server/db.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
 
 interface ProjectIndexRow {
   id: string;

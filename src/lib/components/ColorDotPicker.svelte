@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { TABLE_COLORS, TABLE_COLOR_IDS } from '$lib/constants/table-colors';
-  import * as m from '$lib/paraglide/messages';
+  import { TABLE_COLORS, TABLE_COLOR_IDS } from '#lib/constants/table-colors.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     value: string | undefined;

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock paraglide messages
-vi.mock('$lib/paraglide/messages', () => ({
+vi.mock('#lib/paraglide/messages.js', () => ({
   dialog_delete_table_confirm: ({ name }: { name: string }) => `Delete ${name}?`,
   dialog_delete_table_title: () => 'Delete Table',
   action_delete: () => 'Delete',

@@ -1,4 +1,4 @@
-import type { ForeignKey, Memo, Table, TableIndex, UniqueKey } from '$lib/types/erd';
+import type { ForeignKey, Memo, Table, TableIndex, UniqueKey } from '#lib/types/erd.ts';
 import { computeLayout, memosAsObstacles, tablesAsObstacles, type LayoutOptions } from './auto-layout';
 import { filterBySchema } from './canvas-grid';
 

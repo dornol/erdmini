@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exportPrisma } from './prisma-export';
-import type { ERDSchema, Table, Column } from '$lib/types/erd';
+import type { ERDSchema, Table, Column } from '#lib/types/erd.ts';
 
 function col(overrides: Partial<Column> & { id: string; name: string }): Column {
   return {

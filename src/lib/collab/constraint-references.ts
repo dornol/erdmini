@@ -1,4 +1,4 @@
-import type { ForeignKey, Table } from '$lib/types/erd';
+import type { ForeignKey, Table } from '#lib/types/erd.ts';
 
 export function hasConstraintColumns(table: Table | undefined, columnIds: unknown): boolean {
   return !!table && Array.isArray(columnIds) && columnIds.length > 0

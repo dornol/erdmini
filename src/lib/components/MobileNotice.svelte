@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     oncontinue: () => void;

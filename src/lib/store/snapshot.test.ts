@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { MAX_AUTO_SNAPSHOTS } from '$lib/store/snapshot.svelte';
-import type { SchemaSnapshot, ERDSchema, ProjectIndex, Column, ForeignKey, Table, Memo, ColumnDomain, UniqueKey, TableIndex } from '$lib/types/erd';
-import type { StorageProvider, CanvasData } from '$lib/storage/types';
+import { MAX_AUTO_SNAPSHOTS } from '#lib/store/snapshot.svelte.ts';
+import type { SchemaSnapshot, ERDSchema, ProjectIndex, Column, ForeignKey, Table, Memo, ColumnDomain, UniqueKey, TableIndex } from '#lib/types/erd.ts';
+import type { StorageProvider, CanvasData } from '#lib/storage/types.ts';
 
 // Mock storage provider (mirrors LocalStorageProvider snapshot logic)
 class MockStorageProvider implements StorageProvider {

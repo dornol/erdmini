@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { HistoryEntry } from '$lib/store/erd.svelte';
-  import { resolveHistoryLabel, relativeTime } from '$lib/utils/history-labels';
+  import type { HistoryEntry } from '#lib/store/erd.svelte.ts';
+  import { resolveHistoryLabel, relativeTime } from '#lib/utils/history-labels.ts';
 
   let {
     entries,

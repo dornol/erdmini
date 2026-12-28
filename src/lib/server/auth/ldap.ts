@@ -2,9 +2,9 @@ import { connect as tlsConnect } from 'node:tls';
 import { Client } from 'ldapts';
 import { randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
-import type { LdapProviderRow } from '$lib/types/auth';
-import { logger } from '$lib/server/logger';
-import { getDefaultPermissions } from '$lib/server/site-settings';
+import type { LdapProviderRow } from '#lib/types/auth.ts';
+import { logger } from '#lib/server/logger.ts';
+import { getDefaultPermissions } from '#lib/server/site-settings.ts';
 
 // ldapts' StartTLS upgrade does not use its connection timeout after the LDAP
 // approval response. Bound the actual TLS handshake without changing verification.

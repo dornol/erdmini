@@ -1,13 +1,13 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
   import FkModal from './FkModal.svelte';
   import UniqueKeyModal from './UniqueKeyModal.svelte';
   import IndexModal from './IndexModal.svelte';
   import TableEditorHeader from './table-editor/TableEditorHeader.svelte';
   import TableEditorColumnRow from './table-editor/TableEditorColumnRow.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
 
   let selectedTable = $derived(erdStore.selectedTable);
 

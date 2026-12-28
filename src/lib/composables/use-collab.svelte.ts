@@ -1,9 +1,9 @@
-import { erdStore } from '$lib/store/erd.svelte';
-import { projectStore } from '$lib/store/project.svelte';
-import { authStore } from '$lib/store/auth.svelte';
-import { collabClient } from '$lib/collab/collab-client';
-import { collabStore } from '$lib/store/collab.svelte';
-import { handleServerMessage, sendPresence, sendOperation } from '$lib/collab/operation-bridge';
+import { erdStore } from '#lib/store/erd.svelte.ts';
+import { projectStore } from '#lib/store/project.svelte.ts';
+import { authStore } from '#lib/store/auth.svelte.ts';
+import { collabClient } from '#lib/collab/collab-client.ts';
+import { collabStore } from '#lib/store/collab.svelte.ts';
+import { handleServerMessage, sendPresence, sendOperation } from '#lib/collab/operation-bridge.ts';
 
 // Long enough to bridge a Svelte unmount→remount tick (e.g. {#key
 // languageStore.current} in +layout.svelte) without tearing down the WS.

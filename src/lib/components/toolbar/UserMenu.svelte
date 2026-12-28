@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { authStore } from '$lib/store/auth.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { appPath } from '$lib/utils/paths';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface Props {
     open: boolean;

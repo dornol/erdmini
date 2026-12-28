@@ -1,4 +1,4 @@
-import type { ThemeId } from '$lib/store/theme.svelte';
+import type { ThemeId } from '#lib/store/theme.svelte.ts';
 
 export type TableColorId = 'red' | 'orange' | 'amber' | 'green' | 'teal' | 'blue' | 'purple' | 'pink' | 'lime' | 'cyan' | 'indigo' | 'rose' | 'slate' | 'brown';
 

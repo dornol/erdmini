@@ -1,4 +1,4 @@
-import type { Column, ColumnLength, ColumnType } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType } from '#lib/types/erd.ts';
 
 /** Types that take a MAX length (SQL Server VARCHAR(MAX), NVARCHAR(MAX), VARBINARY(MAX)). */
 export const MAX_LENGTH_TYPES: readonly ColumnType[] = ['VARCHAR', 'NVARCHAR', 'VARBINARY'];

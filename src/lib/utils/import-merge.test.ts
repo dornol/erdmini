@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 import { layoutImportedTables, mergeImportedTables } from './import-merge';
 
 function table(id: string, name: string, columnNames: string[], position = { x: 0, y: 0 }): Table {

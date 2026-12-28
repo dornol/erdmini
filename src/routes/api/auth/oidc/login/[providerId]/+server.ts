@@ -1,11 +1,11 @@
 import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { buildAuthorizationUrl, OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE } from '$lib/server/auth/oidc';
-import type { OIDCProviderRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { buildAuthorizationUrl, OIDC_STATE_COOKIE, OIDC_STATE_MAX_AGE } from '#lib/server/auth/oidc.ts';
+import type { OIDCProviderRow } from '#lib/types/auth.ts';
 import { PUBLIC_APP_URL } from '$app/env/public';
-import { appPath, cookiePath } from '$lib/utils/paths';
-import { logger } from '$lib/server/logger';
+import { appPath, cookiePath } from '#lib/utils/paths.ts';
+import { logger } from '#lib/server/logger.ts';
 
 export const GET: RequestHandler = async ({ params, url, cookies }) => {
   const provider = db.prepare(

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { applyMemoPatch, MEMO_PATCH_FIELDS } from './memo-patch';
-import type { Memo } from '$lib/types/erd';
+import type { Memo } from '#lib/types/erd.ts';
 
 function makeMemo(overrides?: Partial<Memo>): Memo {
   return {

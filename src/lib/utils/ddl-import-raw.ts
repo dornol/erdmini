@@ -1,4 +1,4 @@
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 import { generateId } from './common';
 
 /**

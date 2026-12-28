@@ -1,6 +1,6 @@
-import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '$lib/types/erd';
+import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
 import type { CanvasData, StorageProvider } from './types';
-import { appPath } from '$lib/utils/paths';
+import { appPath } from '#lib/utils/paths.ts';
 
 export class ServerStorageProvider implements StorageProvider {
   async loadIndex(): Promise<ProjectIndex | null> {

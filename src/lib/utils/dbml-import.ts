@@ -1,9 +1,9 @@
-import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '$lib/types/erd';
-import { UNSIGNED_TYPES } from '$lib/types/erd';
+import type { Column, ColumnLength, ColumnType, ReferentialAction, Table, UniqueKey, TableIndex } from '#lib/types/erd.ts';
+import { UNSIGNED_TYPES } from '#lib/types/erd.ts';
 import { supportsMaxLength } from './column-length';
-import type { ImportResult } from '$lib/utils/ddl-import-types';
-import { generateId } from '$lib/utils/common';
-import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
+import type { ImportResult } from '#lib/utils/ddl-import-types.ts';
+import { generateId } from '#lib/utils/common.ts';
+import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '#lib/constants/layout.ts';
 
 export interface DBMLImportMessages {
   noTables: () => string;

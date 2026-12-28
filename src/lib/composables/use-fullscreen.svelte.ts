@@ -1,5 +1,5 @@
 import { tick } from 'svelte';
-import { canvasState } from '$lib/store/canvas.svelte';
+import { canvasState } from '#lib/store/canvas.svelte.ts';
 
 /**
  * Fullscreen presentation mode state and helpers.

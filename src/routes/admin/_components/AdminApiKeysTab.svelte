@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { ApiKeyRow, ApiKeyScopeRow } from '$lib/types/auth';
-  import * as m from '$lib/paraglide/messages';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import ApiKeyReveal from '$lib/components/ApiKeyReveal.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import type { ApiKeyRow, ApiKeyScopeRow } from '#lib/types/auth.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import ApiKeyReveal from '#lib/components/ApiKeyReveal.svelte';
+  import { appPath } from '#lib/utils/paths.ts';
 
   export type ApiKeyInfo = Omit<ApiKeyRow, 'key_hash'> & { user_display_name: string; username: string | null; scopes: ApiKeyScopeRow[] };
 

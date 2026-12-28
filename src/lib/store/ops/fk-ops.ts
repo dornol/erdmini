@@ -1,5 +1,5 @@
-import type { ERDSchema, ForeignKey, UniqueKey, TableIndex } from '$lib/types/erd';
-import { generateId, now } from '$lib/utils/common';
+import type { ERDSchema, ForeignKey, UniqueKey, TableIndex } from '#lib/types/erd.ts';
+import { generateId, now } from '#lib/utils/common.ts';
 
 export function addForeignKeyOp(
   schema: ERDSchema,

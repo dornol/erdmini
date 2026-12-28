@@ -1,6 +1,6 @@
-import type { ClientMessage, ServerMessage } from '$lib/types/collab';
+import type { ClientMessage, ServerMessage } from '#lib/types/collab.ts';
 
-import { appPath } from '$lib/utils/paths';
+import { appPath } from '#lib/utils/paths.ts';
 
 type MessageHandler = (msg: ServerMessage) => void;
 

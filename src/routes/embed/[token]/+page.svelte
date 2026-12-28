@@ -1,20 +1,20 @@
 <script lang="ts">
-  import Canvas from '$lib/components/Canvas.svelte';
-  import RelationLines from '$lib/components/RelationLines.svelte';
-  import TableCard from '$lib/components/TableCard.svelte';
-  import MemoCard from '$lib/components/MemoCard.svelte';
-  import SchemaTabBar from '$lib/components/SchemaTabBar.svelte';
-  import DdlModal from '$lib/components/DdlModal.svelte';
-  import CommandPalette from '$lib/components/CommandPalette.svelte';
-  import { exportCanvasImage } from '$lib/utils/image-export';
-  import { erdStore, canvasState } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
+  import Canvas from '#lib/components/Canvas.svelte';
+  import RelationLines from '#lib/components/RelationLines.svelte';
+  import TableCard from '#lib/components/TableCard.svelte';
+  import MemoCard from '#lib/components/MemoCard.svelte';
+  import SchemaTabBar from '#lib/components/SchemaTabBar.svelte';
+  import DdlModal from '#lib/components/DdlModal.svelte';
+  import CommandPalette from '#lib/components/CommandPalette.svelte';
+  import { exportCanvasImage } from '#lib/utils/image-export.ts';
+  import { erdStore, canvasState } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
   import { page as pageState } from '$app/state';
   import { onMount, onDestroy } from 'svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { filterBySchema } from '$lib/utils/canvas-grid';
-  import { appPath } from '$lib/utils/paths';
+  import * as m from '#lib/paraglide/messages.js';
+  import { filterBySchema } from '#lib/utils/canvas-grid.ts';
+  import { appPath } from '#lib/utils/paths.ts';
 
   type ViewState = 'loading' | 'password' | 'ready' | 'error';
 

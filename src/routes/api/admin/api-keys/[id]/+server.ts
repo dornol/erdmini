@@ -1,10 +1,10 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { randomUUID } from 'crypto';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { validateAdminApiKeyInput } from '$lib/server/auth/admin-api-key-validation';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { validateAdminApiKeyInput } from '#lib/server/auth/admin-api-key-validation.ts';
 
 export const DELETE: RequestHandler = ({ params, locals }) => {
   const err = requireAdmin(locals);

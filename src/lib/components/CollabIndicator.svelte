@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { collabStore } from '$lib/store/collab.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { collabStore } from '#lib/store/collab.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let showPeerList = $state(false);
   let wrapEl: HTMLDivElement;

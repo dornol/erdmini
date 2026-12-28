@@ -1,10 +1,10 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
-import db from '$lib/server/db';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { createDictShareToken, listDictShareTokens, deleteDictShareToken } from '$lib/server/dictionary';
-import { logAudit } from '$lib/server/audit';
-import { err } from '$lib/server/api-helpers';
+import db from '#lib/server/db.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { createDictShareToken, listDictShareTokens, deleteDictShareToken } from '#lib/server/dictionary.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { err } from '#lib/server/api-helpers.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   const adminErr = requireAdmin(locals);

@@ -1,24 +1,24 @@
-import { DOMAIN_FIELDS } from '$lib/types/erd';
-import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, Memo, Table, TableIndex, UniqueKey } from '$lib/types/erd';
-import type { NamingRuleType, ProjectNamingOverrideEntry } from '$lib/types/naming-rules';
-import { normalizeProjectNamingOverride } from '$lib/types/naming-rules';
-import { now } from '$lib/utils/common';
-import { normalizeSchema } from '$lib/utils/schema-normalize';
-import { canvasState } from '$lib/store/canvas.svelte';
+import { DOMAIN_FIELDS } from '#lib/types/erd.ts';
+import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, Memo, Table, TableIndex, UniqueKey } from '#lib/types/erd.ts';
+import type { NamingRuleType, ProjectNamingOverrideEntry } from '#lib/types/naming-rules.ts';
+import { normalizeProjectNamingOverride } from '#lib/types/naming-rules.ts';
+import { now } from '#lib/utils/common.ts';
+import { normalizeSchema } from '#lib/utils/schema-normalize.ts';
+import { canvasState } from '#lib/store/canvas.svelte.ts';
 
 // Ops
-import { createTable, pasteTables, deleteTableOp, deleteTablesOp, duplicateTableOp, moveTableOp, moveTablesOp, cleanupOrphanedGroupColors } from '$lib/store/ops/table-ops';
-import { addColumnOp, updateColumnOp, deleteColumnOp, moveColumnUpOp, moveColumnDownOp, moveColumnToIndexOp, duplicateColumnOp } from '$lib/store/ops/column-ops';
-import { addForeignKeyOp, updateForeignKeyOp, updateFkLabelOp, updateFkNameOp, deleteForeignKeyOp, addUniqueKeyOp, deleteUniqueKeyOp, addIndexOp, deleteIndexOp } from '$lib/store/ops/fk-ops';
-import { createMemo, deleteMemoOp, deleteMemosOp, updateMemoOp, attachMemoOp, detachMemoOp } from '$lib/store/ops/memo-ops';
-import { addDomainOp, updateDomainOp, deleteDomainOp } from '$lib/store/ops/domain-ops';
-import { addSchemaOp, renameSchemaOp, reorderSchemasOp, deleteSchemaOp, updateTableSchemaOp } from '$lib/store/ops/schema-ns-ops';
-import { addDbObjectOp, updateDbObjectOp, deleteDbObjectOp, addDbObjectCategoryOp, renameDbObjectCategoryOp, deleteDbObjectCategoryOp, reorderDbObjectCategoriesOp } from '$lib/store/ops/db-object-ops';
-import { deriveLabel } from '$lib/utils/history-labels';
+import { createTable, pasteTables, deleteTableOp, deleteTablesOp, duplicateTableOp, moveTableOp, moveTablesOp, cleanupOrphanedGroupColors } from '#lib/store/ops/table-ops.ts';
+import { addColumnOp, updateColumnOp, deleteColumnOp, moveColumnUpOp, moveColumnDownOp, moveColumnToIndexOp, duplicateColumnOp } from '#lib/store/ops/column-ops.ts';
+import { addForeignKeyOp, updateForeignKeyOp, updateFkLabelOp, updateFkNameOp, deleteForeignKeyOp, addUniqueKeyOp, deleteUniqueKeyOp, addIndexOp, deleteIndexOp } from '#lib/store/ops/fk-ops.ts';
+import { createMemo, deleteMemoOp, deleteMemosOp, updateMemoOp, attachMemoOp, detachMemoOp } from '#lib/store/ops/memo-ops.ts';
+import { addDomainOp, updateDomainOp, deleteDomainOp } from '#lib/store/ops/domain-ops.ts';
+import { addSchemaOp, renameSchemaOp, reorderSchemasOp, deleteSchemaOp, updateTableSchemaOp } from '#lib/store/ops/schema-ns-ops.ts';
+import { addDbObjectOp, updateDbObjectOp, deleteDbObjectOp, addDbObjectCategoryOp, renameDbObjectCategoryOp, deleteDbObjectCategoryOp, reorderDbObjectCategoriesOp } from '#lib/store/ops/db-object-ops.ts';
+import { deriveLabel } from '#lib/utils/history-labels.ts';
 
 // Re-export for backward compatibility
-export { canvasState } from '$lib/store/canvas.svelte';
-export type { ColumnDisplayMode, LineType } from '$lib/store/canvas.svelte';
+export { canvasState } from '#lib/store/canvas.svelte.ts';
+export type { ColumnDisplayMode, LineType } from '#lib/store/canvas.svelte.ts';
 
 export function defaultSchema(): ERDSchema {
   return {
@@ -59,9 +59,9 @@ class ERDStore {
   _isUndoRedoing = false;
   _isRemoteOp = false;
   _isLoadingSchema = false;
-  _lastOperation = $state<import('$lib/types/collab').CollabOperation | null>(null);
+  _lastOperation = $state<import('#lib/types/collab.ts').CollabOperation | null>(null);
   _opVersion = $state(0);
-  private _pendingOperations: import('$lib/types/collab').CollabOperation[] = [];
+  private _pendingOperations: import('#lib/types/collab.ts').CollabOperation[] = [];
 
   get canUndo(): boolean { void this._undoVersion; return this._undoStack.length > 0; }
   get canRedo(): boolean { void this._undoVersion; return this._redoStack.length > 0; }
@@ -123,7 +123,7 @@ class ERDStore {
     this._emitOp({ kind: 'load-schema', schema: this.schema });
   }
 
-  private _emitOp(op: import('$lib/types/collab').CollabOperation) {
+  private _emitOp(op: import('#lib/types/collab.ts').CollabOperation) {
     if (!this._isRemoteOp) {
       this._lastOperation = op;
       // Freeze event values before later mutations in the same Svelte batch.
@@ -132,7 +132,7 @@ class ERDStore {
     }
   }
 
-  drainOperations(): import('$lib/types/collab').CollabOperation[] {
+  drainOperations(): import('#lib/types/collab.ts').CollabOperation[] {
     const operations = this._pendingOperations;
     this._pendingOperations = [];
     return operations;
@@ -651,7 +651,7 @@ class ERDStore {
     return obj;
   }
 
-  updateDbObject(objectId: string, updates: Partial<Pick<import('$lib/types/erd').DbObject, 'name' | 'sql' | 'comment' | 'category' | 'schema' | 'includeInDdl'>>) {
+  updateDbObject(objectId: string, updates: Partial<Pick<import('#lib/types/erd.ts').DbObject, 'name' | 'sql' | 'comment' | 'category' | 'schema' | 'includeInDdl'>>) {
     if (updateDbObjectOp(this.schema, objectId, updates)) {
 
       this._emitOp({ kind: 'update-db-object', objectId, updates });

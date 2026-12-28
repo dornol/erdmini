@@ -1,9 +1,9 @@
 import { parseDomainDimension, DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from './domain-dimensions';
 import * as XLSX from 'xlsx';
-import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
-import { UNSIGNED_TYPES } from '$lib/types/erd';
+import type { ColumnDomain, ColumnLength, ColumnType } from '#lib/types/erd.ts';
+import { UNSIGNED_TYPES } from '#lib/types/erd.ts';
 import { supportsMaxLength } from './column-length';
-import { normalizeType } from '$lib/utils/ddl-import';
+import { normalizeType } from '#lib/utils/ddl-import.ts';
 import { downloadXlsx } from './xlsx-download';
 
 function boolToY(v: boolean): string {

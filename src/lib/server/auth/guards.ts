@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type Database from 'better-sqlite3';
-import { hasProjectAccess } from '$lib/server/auth/permissions';
+import { hasProjectAccess } from '#lib/server/auth/permissions.ts';
 
 /**
  * Checks if the current user is an admin. Returns a 403 JSON response if not.

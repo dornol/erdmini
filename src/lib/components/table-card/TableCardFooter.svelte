@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Table } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import type { Table } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     table: Table;

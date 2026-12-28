@@ -1,5 +1,5 @@
-import type { Column, ERDSchema } from '$lib/types/erd';
-import { generateId, now } from '$lib/utils/common';
+import type { Column, ERDSchema } from '#lib/types/erd.ts';
+import { generateId, now } from '#lib/utils/common.ts';
 
 export function addColumnOp(schema: ERDSchema, tableId: string): Column | undefined {
   const table = schema.tables.find((t) => t.id === tableId);

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { AuthUser } from '$lib/types/auth';
+import type { AuthUser } from '#lib/types/auth.ts';
 import { hasProjectAccess } from './permissions';
 
 export const USER_API_KEY_SCOPE_PERMISSIONS = new Set(['viewer', 'editor']);

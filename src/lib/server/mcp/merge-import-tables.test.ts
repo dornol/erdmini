@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Table, Column } from '$lib/types/erd';
+import type { Table, Column } from '#lib/types/erd.ts';
 import { mergeImportTables } from './merge-import-tables';
 const column = (id: string, name = id): Column => ({ id, name, type: 'INT', nullable: false, primaryKey: false, unique: false, autoIncrement: false });
 const table = (id: string, name: string, columns: Column[]): Table => ({ id, name, columns, position: { x: 0, y: 0 }, foreignKeys: [], uniqueKeys: [], indexes: [] });

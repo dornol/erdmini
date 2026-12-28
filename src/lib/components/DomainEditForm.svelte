@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { parseDomainDimension, DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '$lib/utils/domain-dimensions';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { COLUMN_TYPES, UNSIGNED_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
-  import type { ColumnDomain, ColumnLength, ColumnType } from '$lib/types/erd';
-  import { supportsMaxLength } from '$lib/utils/column-length';
-  import { computeImpact } from '$lib/utils/domain-analysis';
-  import { getDescendantIds } from '$lib/utils/domain-hierarchy';
+  import { parseDomainDimension, DOMAIN_LENGTH_RANGE, DOMAIN_SCALE_RANGE } from '#lib/utils/domain-dimensions.ts';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { COLUMN_TYPES, UNSIGNED_TYPES, getColumnTypesForDialect } from '#lib/types/erd.ts';
+  import type { ColumnDomain, ColumnLength, ColumnType } from '#lib/types/erd.ts';
+  import { supportsMaxLength } from '#lib/utils/column-length.ts';
+  import { computeImpact } from '#lib/utils/domain-analysis.ts';
+  import { getDescendantIds } from '#lib/utils/domain-hierarchy.ts';
   import SearchableSelect from './SearchableSelect.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     editingId: string | null;

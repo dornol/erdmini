@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { NAMING_CONVENTIONS, NAMING_RULE_TYPES, type NamingRuleEntry, type NamingRuleType, type SiteNamingRules } from '$lib/types/naming-rules';
-  import * as m from '$lib/paraglide/messages';
-  import { appPath } from '$lib/utils/paths';
+  import { NAMING_CONVENTIONS, NAMING_RULE_TYPES, type NamingRuleEntry, type NamingRuleType, type SiteNamingRules } from '#lib/types/naming-rules.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { appPath } from '#lib/utils/paths.ts';
 
   let rules = $state<SiteNamingRules>({});
   let saving = $state(false);

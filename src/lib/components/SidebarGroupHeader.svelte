@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { TABLE_COLORS } from '$lib/constants/table-colors';
-  import * as m from '$lib/paraglide/messages';
-  import type { GroupData } from '$lib/utils/sidebar-rows';
-  import type { TableColorId } from '$lib/constants/table-colors';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { TABLE_COLORS } from '#lib/constants/table-colors.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import type { GroupData } from '#lib/utils/sidebar-rows.ts';
+  import type { TableColorId } from '#lib/constants/table-colors.ts';
 
   interface Props {
     group: GroupData;

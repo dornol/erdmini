@@ -1,7 +1,7 @@
-import type { Memo, Table } from '$lib/types/erd';
-import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
+import type { Memo, Table } from '#lib/types/erd.ts';
+import type { ColumnDisplayMode } from '#lib/store/canvas.svelte.ts';
 import { getFilteredColumnCount, getFilteredColumns } from './column-filter';
-import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
+import { TABLE_W, HEADER_H, COMMENT_H, ROW_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
 import { MARGIN, packGrid, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 import { hierarchicalLayout, type LayerDirection } from './layout-hierarchical';
 import { hubLayout } from './layout-hub';

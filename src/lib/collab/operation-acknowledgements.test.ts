@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OperationAcknowledgements } from './operation-acknowledgements';
-import type { CollabOperation } from '$lib/types/collab';
+import type { CollabOperation } from '#lib/types/collab.ts';
 
 const rename = (name: string): CollabOperation => ({ kind: 'update-table-name', tableId: 'table', name });
 

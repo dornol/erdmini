@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import type { GroupRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import type { GroupRow } from '#lib/types/auth.ts';
 
 export const GET: RequestHandler = ({ url, locals }) => {
   if (!locals.user) {

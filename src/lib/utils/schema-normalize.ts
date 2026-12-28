@@ -1,4 +1,4 @@
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema } from '#lib/types/erd.ts';
 
 /**
  * Normalize and migrate a raw ERDSchema in-place.

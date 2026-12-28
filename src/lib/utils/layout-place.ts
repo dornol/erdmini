@@ -1,4 +1,4 @@
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 import { GAP_X, GAP_Y, GROUP_GAP, type Pos, type TableSizer } from './layout-shared';
 
 export type LayoutRect = { x: number; y: number; w: number; h: number };

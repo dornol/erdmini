@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { relativeTime, deriveLabel } from './history-labels';
-import type { ERDSchema, Table } from '$lib/types/erd';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
 
 describe('relativeTime', () => {
   afterEach(() => {

@@ -1,5 +1,5 @@
-import type { ERDSchema, Column, Table, ReferentialAction } from '$lib/types/erd';
-import { UNSIGNED_TYPES } from '$lib/types/erd';
+import type { ERDSchema, Column, Table, ReferentialAction } from '#lib/types/erd.ts';
+import { UNSIGNED_TYPES } from '#lib/types/erd.ts';
 
 export interface DBMLExportOptions {
   includeComments: boolean;

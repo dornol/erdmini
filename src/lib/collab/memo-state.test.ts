@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Memo } from '$lib/types/erd';
+import type { Memo } from '#lib/types/erd.ts';
 import { applyMemoState } from './memo-state';
 
 const tables = [{ id: 'old' }, { id: 'new' }];

@@ -9,7 +9,7 @@
  */
 import { describe, it } from 'vitest';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import type { Dialect, Table } from '$lib/types/erd';
+import type { Dialect, Table } from '#lib/types/erd.ts';
 import { importDDL } from './ddl-import';
 
 const DIR = process.env.DDL_RT_DIR;

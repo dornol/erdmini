@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
-import type { ERDSchema, ProjectMeta } from '$lib/types/erd';
-import type { ProjectPermissionLevel, ApiKeyScope } from '$lib/types/auth';
+import type { ERDSchema, ProjectMeta } from '#lib/types/erd.ts';
+import type { ProjectPermissionLevel, ApiKeyScope } from '#lib/types/auth.ts';
 
 interface ProjectIndexData {
   projects: ProjectMeta[];

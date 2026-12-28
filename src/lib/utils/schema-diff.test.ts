@@ -641,7 +641,7 @@ describe('diffSchemas — FK with label', () => {
   function mkUsers() {
     return makeTable({ id: 't1', name: 'users', columns: [makeColumn({ id: 'c1', name: 'id', type: 'INT', primaryKey: true, nullable: false })] });
   }
-  function mkOrders(fks: import('$lib/types/erd').ForeignKey[] = []) {
+  function mkOrders(fks: import('#lib/types/erd.ts').ForeignKey[] = []) {
     return makeTable({ id: 't2', name: 'orders', columns: [makeColumn({ id: 'c2', name: 'user_id', type: 'INT', nullable: false })], foreignKeys: fks });
   }
   const labeledFk = {

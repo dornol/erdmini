@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { erdStore, canvasState } from '$lib/store/erd.svelte';
-  import { lintSchema, type LintIssue } from '$lib/utils/schema-lint';
-  import { namingRuleStore } from '$lib/store/naming-rules.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore, canvasState } from '#lib/store/erd.svelte.ts';
+  import { lintSchema, type LintIssue } from '#lib/utils/schema-lint.ts';
+  import { namingRuleStore } from '#lib/store/naming-rules.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { onclose }: { onclose: () => void } = $props();
 

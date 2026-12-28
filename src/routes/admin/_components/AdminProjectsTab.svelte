@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { UserInfo } from './AdminUsersTab.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import * as m from '#lib/paraglide/messages.js';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { appPath } from '#lib/utils/paths.ts';
 
   type ProjectInfo = {
     id: string;

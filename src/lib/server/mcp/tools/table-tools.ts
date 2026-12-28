@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RegisterFn } from './types';
-import { TABLE_COLOR_IDS } from '$lib/constants/table-colors';
+import { TABLE_COLOR_IDS } from '#lib/constants/table-colors.ts';
 import { addTable, updateTable, deleteTable, deleteTables, duplicateTable, renameGroup } from '../schema-ops';
 
 export const registerTableTools: RegisterFn = (server, ctx) => {

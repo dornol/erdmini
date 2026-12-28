@@ -1,11 +1,11 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { generateApiKey } from '$lib/server/auth/api-key';
-import { requirePermission } from '$lib/server/auth/guards';
-import { validateUserApiKeyScopes } from '$lib/server/auth/api-key-scope';
+import db from '#lib/server/db.ts';
+import { generateApiKey } from '#lib/server/auth/api-key.ts';
+import { requirePermission } from '#lib/server/auth/guards.ts';
+import { validateUserApiKeyScopes } from '#lib/server/auth/api-key-scope.ts';
 import { randomUUID } from 'crypto';
-import type { ApiKeyRow, ApiKeyScopeRow } from '$lib/types/auth';
+import type { ApiKeyRow, ApiKeyScopeRow } from '#lib/types/auth.ts';
 
 function requireUser(locals: App.Locals) {
   if (!locals.user) {

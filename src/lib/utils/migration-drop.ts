@@ -1,5 +1,5 @@
-import type { Dialect } from '$lib/types/erd';
-import { q, kw, type DDLExportOptions } from '$lib/utils/ddl-export';
+import type { Dialect } from '#lib/types/erd.ts';
+import { q, kw, type DDLExportOptions } from '#lib/utils/ddl-export.ts';
 
 /**
  * Statements dropping a constraint or index found by what it is — table,

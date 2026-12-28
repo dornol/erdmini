@@ -1,4 +1,4 @@
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema } from '#lib/types/erd.ts';
 
 /**
  * Compress schema JSON → deflate → base64url string

@@ -1,5 +1,5 @@
-import type { Table, ERDSchema } from '$lib/types/erd';
-import { getEffectiveColor } from '$lib/utils/table-color';
+import type { Table, ERDSchema } from '#lib/types/erd.ts';
+import { getEffectiveColor } from '#lib/utils/table-color.ts';
 
 export function tableHasAttr(t: Table, attr: string): boolean {
   switch (attr) {

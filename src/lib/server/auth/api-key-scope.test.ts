@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { AuthUser } from '$lib/types/auth';
+import type { AuthUser } from '#lib/types/auth.ts';
 
 const { mockHasProjectAccess } = vi.hoisted(() => ({
 	mockHasProjectAccess: vi.fn(),

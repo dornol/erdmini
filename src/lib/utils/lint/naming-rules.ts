@@ -1,5 +1,5 @@
 /** Naming convention rules (server mode, set by an admin): only with naming rules. */
-import type { NamingConvention } from '$lib/types/naming-rules';
+import type { NamingConvention } from '#lib/types/naming-rules.ts';
 import type { LintRule, Issue } from './types';
 
 // Naming convention matchers

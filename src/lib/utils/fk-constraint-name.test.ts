@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { ERDSchema, Table } from '$lib/types/erd';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
 import { importDDL, extractFkConstraintNames } from './ddl-import';
 import { exportDDL } from './ddl-export';
 import { diffSchemas } from './schema-diff';
@@ -9,7 +9,7 @@ import { importPrisma } from './prisma-import';
 import { exportDrizzle } from './drizzle-export';
 import { exportDBML } from './dbml-export';
 import { importDBML } from './dbml-import';
-import { addForeignKey, updateForeignKey } from '$lib/server/mcp/schema-ops';
+import { addForeignKey, updateForeignKey } from '#lib/server/mcp/schema-ops.ts';
 
 const fkOf = (tables: Table[], name: string) => tables.find((t) => t.name === name)!.foreignKeys[0];
 

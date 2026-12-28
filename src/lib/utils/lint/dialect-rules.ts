@@ -1,6 +1,6 @@
 /** Rules for the DBMS the project targets: only with a dialect selected. */
-import { DIALECT_COLUMN_TYPES } from '$lib/types/erd';
-import { IDENTIFIER_LIMIT, isForeignDefaultSchema } from '$lib/utils/ddl-export';
+import { DIALECT_COLUMN_TYPES } from '#lib/types/erd.ts';
+import { IDENTIFIER_LIMIT, isForeignDefaultSchema } from '#lib/utils/ddl-export.ts';
 import type { LintRule, Issue } from './types';
 
 /** identifier-too-long — a name the model gives is longer than the dialect takes (names the export makes up are shortened to fit; these are written as they are) */

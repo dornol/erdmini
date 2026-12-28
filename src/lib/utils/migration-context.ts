@@ -1,11 +1,11 @@
-import type { Column, Dialect, Table } from '$lib/types/erd';
-import type { SchemaDiff, TableDiff, ColumnDiff } from '$lib/utils/schema-diff';
+import type { Column, Dialect, Table } from '#lib/types/erd.ts';
+import type { SchemaDiff, TableDiff, ColumnDiff } from '#lib/utils/schema-diff.ts';
 import {
   q, kw, getIndent, columnTypeSql, qualifiedTableName, writtenColumn, uniqueConstraintName, defaultConstraintName,
   type DDLExportOptions, DEFAULT_DDL_OPTIONS, getDefaultQuoteStyle,
-} from '$lib/utils/ddl-export';
-import { defaultValueSql } from '$lib/utils/ddl-export-expr';
-import { keyDropSql, type DropTarget } from '$lib/utils/migration-drop';
+} from '#lib/utils/ddl-export.ts';
+import { defaultValueSql } from '#lib/utils/ddl-export-expr.ts';
+import { keyDropSql, type DropTarget } from '#lib/utils/migration-drop.ts';
 
 /** A string inside '…'. */
 export const lit = (s: string) => s.replace(/'/g, "''");

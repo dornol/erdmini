@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Dialect, ERDSchema, Table } from '$lib/types/erd';
+import type { Dialect, ERDSchema, Table } from '#lib/types/erd.ts';
 import { exportDDL, fitIdentifier, defaultConstraintName, IDENTIFIER_LIMIT } from './ddl-export';
 import { importDDL } from './ddl-import';
 import { diffSchemas } from './schema-diff';

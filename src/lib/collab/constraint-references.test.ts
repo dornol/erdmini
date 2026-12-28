@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ForeignKey, Table } from '$lib/types/erd';
+import type { ForeignKey, Table } from '#lib/types/erd.ts';
 import { hasConstraintColumns, hasForeignKeyReferences } from './constraint-references';
 
 const tables = (): Table[] => ['source', 'target'].map(id => ({

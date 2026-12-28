@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { ERDSchema, Table, Column, ForeignKey } from '$lib/types/erd';
+import type { ERDSchema, Table, Column, ForeignKey } from '#lib/types/erd.ts';
 import {
   addForeignKeyOp,
   updateForeignKeyOp,
@@ -10,7 +10,7 @@ import {
   deleteUniqueKeyOp,
   addIndexOp,
   deleteIndexOp,
-} from '$lib/store/ops/fk-ops';
+} from '#lib/store/ops/fk-ops.ts';
 
 function makeSchema(tables: Table[] = []): ERDSchema {
   return {

@@ -1,7 +1,7 @@
 /** Rules about foreign keys. */
-import type { Column, ColumnType } from '$lib/types/erd';
-import { UNSIGNED_TYPES } from '$lib/types/erd';
-import { defaultConstraintName } from '$lib/utils/ddl-export';
+import type { Column, ColumnType } from '#lib/types/erd.ts';
+import { UNSIGNED_TYPES } from '#lib/types/erd.ts';
+import { defaultConstraintName } from '#lib/utils/ddl-export.ts';
 import type { LintRule, Issue } from './types';
 
 const TYPE_COMPAT_GROUP: Record<string, string> = {

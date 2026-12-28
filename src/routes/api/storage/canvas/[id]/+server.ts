@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { checkProjectAccess } from '$lib/server/auth/guards';
+import db from '#lib/server/db.ts';
+import { checkProjectAccess } from '#lib/server/auth/guards.ts';
 
 export const GET: RequestHandler = ({ params, locals }) => {
   const err = checkProjectAccess(db, locals, params.id, 'viewer');

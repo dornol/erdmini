@@ -4,8 +4,8 @@ import { applyRawConstraints, extractRawConstraints, collectNationalTypes, strip
 import { decodeUnicodeStrings, preprocessPostgres, replaceUnknownColumnTypes } from './ddl-import-postgres';
 import { rewriteComputedColumns, stripUnsupportedClauses } from './ddl-import-compat';
 import { isJsonValidCheck, stripPostgresCasts } from './ddl-export-expr';
-import type { Column, ColumnType, Dialect, Table } from '$lib/types/erd';
-import { generateId } from '$lib/utils/common';
+import type { Column, ColumnType, Dialect, Table } from '#lib/types/erd.ts';
+import { generateId } from '#lib/utils/common.ts';
 import { DEFAULT_MESSAGES, type DDLImportMessages, type ImportResult } from './ddl-import-types';
 import { hoistH2Comments, normalizeH2Types } from './ddl-import-oracle';
 import { buildTableFromCreateStmt, collectAlterConstraints, resolveParsedForeignKeys } from './ddl-import-ast';

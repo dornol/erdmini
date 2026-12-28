@@ -1,4 +1,4 @@
-import type { ProjectPermissionLevel } from '$lib/types/auth';
+import type { ProjectPermissionLevel } from '#lib/types/auth.ts';
 
 class PermissionStore {
   current = $state<ProjectPermissionLevel | null>(null);

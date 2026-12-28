@@ -1,5 +1,5 @@
-import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
-import { UNSIGNED_TYPES } from '$lib/types/erd';
+import type { Column, ColumnDomain, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '#lib/types/erd.ts';
+import { UNSIGNED_TYPES } from '#lib/types/erd.ts';
 import { isMaxLength, withoutMaxLength } from './column-length';
 import { checkSql, defaultValueSql, isJsonValidCheck } from './ddl-export-expr';
 

@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { checkProjectAccess, requirePermission } from '$lib/server/auth/guards';
-import { createEmbedToken, listEmbedTokens, deleteEmbedToken } from '$lib/server/embed';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { checkProjectAccess, requirePermission } from '#lib/server/auth/guards.ts';
+import { createEmbedToken, listEmbedTokens, deleteEmbedToken } from '#lib/server/embed.ts';
+import { logAudit } from '#lib/server/audit.ts';
 
 export const GET: RequestHandler = ({ params, locals }) => {
   const err = checkProjectAccess(db, locals, params.projectId, 'editor');

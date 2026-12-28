@@ -1,11 +1,11 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
-import db from '$lib/server/db';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { updateWord, updateWordStatus, deleteWord } from '$lib/server/dictionary';
-import type { WordStatus } from '$lib/server/dictionary';
-import { logAudit } from '$lib/server/audit';
-import { err } from '$lib/server/api-helpers';
+import db from '#lib/server/db.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { updateWord, updateWordStatus, deleteWord } from '#lib/server/dictionary.ts';
+import type { WordStatus } from '#lib/server/dictionary.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { err } from '#lib/server/api-helpers.ts';
 
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
   const adminErr = requireAdmin(locals);

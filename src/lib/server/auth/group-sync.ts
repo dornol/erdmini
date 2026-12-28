@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
-import { generateId } from '$lib/utils/common';
-import { logAudit } from '$lib/server/audit';
+import { generateId } from '#lib/utils/common.ts';
+import { logAudit } from '#lib/server/audit.ts';
 
 /**
  * Extract CN (Common Name) from an LDAP Distinguished Name.

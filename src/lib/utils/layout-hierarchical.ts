@@ -1,4 +1,4 @@
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 import { GAP_X, GAP_Y, GROUP_GAP, packGrid, shelfPack, type Pos, type SubLayout, type TableSizer } from './layout-shared';
 
 /**

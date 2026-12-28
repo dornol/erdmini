@@ -3,7 +3,7 @@ import { normalizeType } from './ddl-import';
 import { columnTypeSql, exportDDL } from './ddl-export';
 import { generateDummyValue } from './dummy-data';
 import { lintSchema } from './schema-lint';
-import type { Column, ERDSchema, Dialect } from '$lib/types/erd';
+import type { Column, ERDSchema, Dialect } from '#lib/types/erd.ts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 

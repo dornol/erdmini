@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import type { Dialect } from '$lib/types/erd';
-import type { DDLExportOptions } from '$lib/utils/ddl-export';
+import type { Dialect } from '#lib/types/erd.ts';
+import type { DDLExportOptions } from '#lib/utils/ddl-export.ts';
 import type { RegisterFn } from './types';
-import { exportDDL } from '$lib/utils/ddl-export';
-import { exportPrisma, type PrismaExportOptions } from '$lib/utils/prisma-export';
-import { exportDBML } from '$lib/utils/dbml-export';
-import { exportMermaid, exportPlantUML } from '$lib/utils/diagram-export';
+import { exportDDL } from '#lib/utils/ddl-export.ts';
+import { exportPrisma, type PrismaExportOptions } from '#lib/utils/prisma-export.ts';
+import { exportDBML } from '#lib/utils/dbml-export.ts';
+import { exportMermaid, exportPlantUML } from '#lib/utils/diagram-export.ts';
 
 export const registerExportTools: RegisterFn = (server, ctx) => {
   const { requireAccess, getSchemaOrFail } = ctx;

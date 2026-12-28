@@ -1,4 +1,4 @@
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 import { arrangeSubLayouts, orderGroupsByLinks, type Pos, type SubLayout } from './layout-shared';
 
 export function buildAdjacency(tables: Table[]): Map<string, Set<string>> {

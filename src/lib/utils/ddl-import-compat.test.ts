@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Dialect, ERDSchema, ReferentialAction } from '$lib/types/erd';
+import type { Dialect, ERDSchema, ReferentialAction } from '#lib/types/erd.ts';
 import { columnTypeSql, exportDDL } from './ddl-export';
 import { exportPrisma } from './prisma-export';
 import { importPrisma } from './prisma-import';

@@ -1,5 +1,5 @@
 // MySQL / MariaDB: multi-database dumps and column normalization.
-import type { Column } from '$lib/types/erd';
+import type { Column } from '#lib/types/erd.ts';
 
 /**
  * mysqldump --databases a b writes `USE \`a\`;` and then unqualified names: when

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { exportDDL } from '$lib/utils/ddl-export';
-  import { generateDummyData } from '$lib/utils/dummy-data';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { exportDDL } from '#lib/utils/ddl-export.ts';
+  import { generateDummyData } from '#lib/utils/dummy-data.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import ModalBackdrop from './ModalBackdrop.svelte';
   import type { Database } from 'sql.js';
   // served from the installed package, so it always matches the sql.js JS

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { COLUMN_TYPES } from '$lib/types/erd';
+import { COLUMN_TYPES } from '#lib/types/erd.ts';
 import type { RegisterFn } from './types';
-import { lintSchema } from '$lib/utils/schema-lint';
-import type { LayoutType } from '$lib/utils/auto-layout';
+import { lintSchema } from '#lib/utils/schema-lint.ts';
+import type { LayoutType } from '#lib/utils/auto-layout.ts';
 import { applyAutoLayout } from '../schema-ops';
 import { listUserProjects } from '../db-helpers';
 

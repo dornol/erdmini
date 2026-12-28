@@ -1,11 +1,11 @@
 <script lang="ts">
 	import './layout.css';
-	import favicon from '$lib/assets/favicon.svg';
-	import { languageStore } from '$lib/store/language.svelte';
-	import { authStore } from '$lib/store/auth.svelte';
-	import { themeStore } from '$lib/store/theme.svelte';
-	import Toast from '$lib/components/Toast.svelte';
-	import DialogModal from '$lib/components/DialogModal.svelte';
+	import favicon from '#lib/assets/favicon.svg';
+	import { languageStore } from '#lib/store/language.svelte.ts';
+	import { authStore } from '#lib/store/auth.svelte.ts';
+	import { themeStore } from '#lib/store/theme.svelte.ts';
+	import Toast from '#lib/components/Toast.svelte';
+	import DialogModal from '#lib/components/DialogModal.svelte';
 
 	let { data, children } = $props();
 

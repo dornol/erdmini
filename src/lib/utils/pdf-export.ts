@@ -1,4 +1,4 @@
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema } from '#lib/types/erd.ts';
 import { exportSvg } from './svg-export';
 import { sanitizeFilename } from './common';
 

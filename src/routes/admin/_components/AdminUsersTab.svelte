@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { authStore } from '$lib/store/auth.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { appPath } from '#lib/utils/paths.ts';
 
   export type UserInfo = {
     id: string;

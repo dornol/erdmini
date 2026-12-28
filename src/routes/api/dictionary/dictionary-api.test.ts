@@ -6,15 +6,15 @@ const { mockListWords, mockCountPendingWords, mockCreateWord } = vi.hoisted(() =
   mockCreateWord: vi.fn(),
 }));
 
-vi.mock('$lib/server/db', () => ({
+vi.mock('#lib/server/db.ts', () => ({
   default: {},
 }));
 
-vi.mock('$lib/server/audit', () => ({
+vi.mock('#lib/server/audit.ts', () => ({
   logAudit: vi.fn(),
 }));
 
-vi.mock('$lib/server/dictionary', () => ({
+vi.mock('#lib/server/dictionary.ts', () => ({
   listWords: mockListWords,
   countPendingWords: mockCountPendingWords,
   createWord: mockCreateWord,

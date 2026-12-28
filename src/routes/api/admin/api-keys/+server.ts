@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { generateApiKey } from '$lib/server/auth/api-key';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { generateApiKey } from '#lib/server/auth/api-key.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { randomUUID } from 'crypto';
-import type { ApiKeyRow, ApiKeyScopeRow } from '$lib/types/auth';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { validateAdminApiKeyInput } from '$lib/server/auth/admin-api-key-validation';
+import type { ApiKeyRow, ApiKeyScopeRow } from '#lib/types/auth.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { validateAdminApiKeyInput } from '#lib/server/auth/admin-api-key-validation.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   const err = requireAdmin(locals);

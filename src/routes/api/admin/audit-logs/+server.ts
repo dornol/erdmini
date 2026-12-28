@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { purgeOldAuditLogs, getAuditStats, logAudit } from '$lib/server/audit';
-import { requireAdmin } from '$lib/server/auth/guards';
+import db from '#lib/server/db.ts';
+import { purgeOldAuditLogs, getAuditStats, logAudit } from '#lib/server/audit.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
 
 export const GET: RequestHandler = ({ locals, url }) => {
 	const err = requireAdmin(locals);

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { confirmColumnDeletion } from '../confirm-column-deletion';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import type { Column, ForeignKey } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import type { Column, ForeignKey } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let {
     col,

@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { Dialect } from '$lib/types/erd';
+import type { Dialect } from '#lib/types/erd.ts';
 import type { RegisterFn } from './types';
-import { importDDL } from '$lib/utils/ddl-import';
-import { importPrisma } from '$lib/utils/prisma-import';
-import { importDBML } from '$lib/utils/dbml-import';
+import { importDDL } from '#lib/utils/ddl-import.ts';
+import { importPrisma } from '#lib/utils/prisma-import.ts';
+import { importDBML } from '#lib/utils/dbml-import.ts';
 
 export const registerImportTools: RegisterFn = (server, ctx) => {
   const { requireAccess, saveAndNotify, mcpAudit, mergeOrReplaceSchema } = ctx;

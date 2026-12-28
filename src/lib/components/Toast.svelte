@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { toastStore } from '$lib/store/toast.svelte';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
 
   const ICONS: Record<string, string> = {
     success: '✓',

@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { canvasState, erdStore } from '$lib/store/erd.svelte';
-  import { fkDragStore } from '$lib/store/fk-drag.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
-  import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '$lib/constants/layout';
-  import type { Table, Memo } from '$lib/types/erd';
-  import { getFilteredColumnCount } from '$lib/utils/column-filter';
-  import * as m from '$lib/paraglide/messages';
+  import { canvasState, erdStore } from '#lib/store/erd.svelte.ts';
+  import { fkDragStore } from '#lib/store/fk-drag.svelte.ts';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
+  import { HEADER_H, ROW_H, COMMENT_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
+  import type { Table, Memo } from '#lib/types/erd.ts';
+  import { getFilteredColumnCount } from '#lib/utils/column-filter.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import CanvasHistory from './CanvasHistory.svelte';
   import CanvasBottomBar from './CanvasBottomBar.svelte';
   import Minimap from './Minimap.svelte';
   import CollabCursors from './CollabCursors.svelte';
-  import { collabStore } from '$lib/store/collab.svelte';
-  import { sendPresence } from '$lib/collab/operation-bridge';
-  import { computeGridBgStyle } from '$lib/utils/canvas-grid';
+  import { collabStore } from '#lib/store/collab.svelte.ts';
+  import { sendPresence } from '#lib/collab/operation-bridge.ts';
+  import { computeGridBgStyle } from '#lib/utils/canvas-grid.ts';
 
   let { children, onfullscreen, fullscreenMode = false }: { children: any; onfullscreen?: () => void; fullscreenMode?: boolean } = $props();
 

@@ -4,15 +4,15 @@
  * on one fixture (self FK, attached memos, domain hierarchy, namespaces, DB objects).
  */
 import { describe, it, expect } from 'vitest';
-import type { ERDSchema } from '$lib/types/erd';
+import type { ERDSchema } from '#lib/types/erd.ts';
 import * as M from './schema-ops';
-import * as T from '$lib/store/ops/table-ops';
-import * as C from '$lib/store/ops/column-ops';
-import * as F from '$lib/store/ops/fk-ops';
-import * as Me from '$lib/store/ops/memo-ops';
-import * as D from '$lib/store/ops/domain-ops';
-import * as S from '$lib/store/ops/schema-ns-ops';
-import * as O from '$lib/store/ops/db-object-ops';
+import * as T from '#lib/store/ops/table-ops.ts';
+import * as C from '#lib/store/ops/column-ops.ts';
+import * as F from '#lib/store/ops/fk-ops.ts';
+import * as Me from '#lib/store/ops/memo-ops.ts';
+import * as D from '#lib/store/ops/domain-ops.ts';
+import * as S from '#lib/store/ops/schema-ns-ops.ts';
+import * as O from '#lib/store/ops/db-object-ops.ts';
 
 const f = { nullable: true, primaryKey: false, unique: false, autoIncrement: false };
 function fixture(): ERDSchema {

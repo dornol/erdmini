@@ -1,10 +1,10 @@
 <script lang="ts">
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
   import ApiKeyReveal from './ApiKeyReveal.svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import type { ApiKeyScopeRow } from '$lib/types/auth';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import type { ApiKeyScopeRow } from '#lib/types/auth.ts';
   import ModalBackdrop from './ModalBackdrop.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface Props {
     onclose: () => void;

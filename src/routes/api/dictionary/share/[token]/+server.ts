@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { validateDictShareToken, verifyDictSharePassword, listWords, listCategories } from '$lib/server/dictionary';
-import { RateLimiter } from '$lib/server/auth/rate-limiter';
+import db from '#lib/server/db.ts';
+import { validateDictShareToken, verifyDictSharePassword, listWords, listCategories } from '#lib/server/dictionary.ts';
+import { RateLimiter } from '#lib/server/auth/rate-limiter.ts';
 
 const dictPasswordLimiter = new RateLimiter({ maxAttempts: 10, windowMs: 15 * 60_000, maxMapSize: 1000 });
 setInterval(() => dictPasswordLimiter.cleanup(), 5 * 60 * 1000);

@@ -1,13 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { authenticateLdap, findOrCreateLdapUser } from '$lib/server/auth/ldap';
-import { createSession, SESSION_MAX_AGE_DAYS } from '$lib/server/auth/session';
-import { syncUserGroups, syncAdminRole, extractCN } from '$lib/server/auth/group-sync';
-import { logAudit } from '$lib/server/audit';
-import { RateLimiter } from '$lib/server/auth/rate-limiter';
-import { cookiePath } from '$lib/utils/paths';
-import type { LdapProviderRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { authenticateLdap, findOrCreateLdapUser } from '#lib/server/auth/ldap.ts';
+import { createSession, SESSION_MAX_AGE_DAYS } from '#lib/server/auth/session.ts';
+import { syncUserGroups, syncAdminRole, extractCN } from '#lib/server/auth/group-sync.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { RateLimiter } from '#lib/server/auth/rate-limiter.ts';
+import { cookiePath } from '#lib/utils/paths.ts';
+import type { LdapProviderRow } from '#lib/types/auth.ts';
 
 const ldapLoginLimiter = new RateLimiter({ maxAttempts: 10, windowMs: 60_000, maxMapSize: 1000 });
 

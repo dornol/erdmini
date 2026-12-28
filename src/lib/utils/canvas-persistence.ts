@@ -1,4 +1,4 @@
-import type { ColumnDisplayMode, LineType } from '$lib/store/canvas.svelte';
+import type { ColumnDisplayMode, LineType } from '#lib/store/canvas.svelte.ts';
 
 function safeLsSet(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* quota exceeded — ignore */ }

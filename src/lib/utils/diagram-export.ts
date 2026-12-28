@@ -1,4 +1,4 @@
-import type { ERDSchema, Table, Column } from '$lib/types/erd';
+import type { ERDSchema, Table, Column } from '#lib/types/erd.ts';
 
 function mermaidType(col: Column): string {
   if (col.length) return `${col.type}(${col.length})`;

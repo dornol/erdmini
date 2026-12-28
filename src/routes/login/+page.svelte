@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { authStore } from '$lib/store/auth.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import { page } from '$app/state';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   let { data } = $props();
 

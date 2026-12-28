@@ -102,6 +102,7 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 
 - **`PUBLIC_STORAGE_MODE` env var** gates everything: adapter selection, storage provider, auth middleware, collab features
 - **`hooks.server.ts`** dynamically imports server modules to avoid loading them in static builds
+- **Imports from `src/lib`** use `#lib/…` with the file extension (`package.json` `imports`), e.g. `#lib/utils/paths.ts`, `#lib/store/erd.svelte.ts`; `$lib` is deprecated in SvelteKit 3
 - **App env vars are declared in `src/env.ts`** and imported by name from `$app/env/public` / `$app/env/private`; add new ones there
 - **Base path**: use `appPath()` / `cookiePath()` / `routePath()` from `src/lib/utils/paths.ts`. `paths.relative` is off because `resolve()` otherwise returns relative paths on the server, which breaks cookies and redirects
 - All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (133 test files, ~3960 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)

@@ -1,4 +1,4 @@
-import type { Memo, Table } from '$lib/types/erd';
+import type { Memo, Table } from '#lib/types/erd.ts';
 
 export interface MemoStatePatch {
   attachedTableId?: string | null;

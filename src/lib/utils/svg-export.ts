@@ -1,11 +1,11 @@
-import type { ERDSchema, Table, Memo } from '$lib/types/erd';
-import { TABLE_W, TABLE_CARD_W, HEADER_H, ROW_H, COMMENT_H } from '$lib/constants/layout';
-import { TABLE_COLORS } from '$lib/constants/table-colors';
-import type { TableColorId } from '$lib/constants/table-colors';
-import type { ThemeId } from '$lib/store/theme.svelte';
-import { routeFKLines, computeOrthogonalLine, computeRoundedOrthogonalLine, computeSelfRefLoop, type AABB, type FKLineInput, type FKLineRoute } from '$lib/utils/fk-routing';
-import { isFkUnique } from '$lib/utils/fk-cardinality';
-import type { LineType } from '$lib/store/erd.svelte';
+import type { ERDSchema, Table, Memo } from '#lib/types/erd.ts';
+import { TABLE_W, TABLE_CARD_W, HEADER_H, ROW_H, COMMENT_H } from '#lib/constants/layout.ts';
+import { TABLE_COLORS } from '#lib/constants/table-colors.ts';
+import type { TableColorId } from '#lib/constants/table-colors.ts';
+import type { ThemeId } from '#lib/store/theme.svelte.ts';
+import { routeFKLines, computeOrthogonalLine, computeRoundedOrthogonalLine, computeSelfRefLoop, type AABB, type FKLineInput, type FKLineRoute } from '#lib/utils/fk-routing.ts';
+import { isFkUnique } from '#lib/utils/fk-cardinality.ts';
+import type { LineType } from '#lib/store/erd.svelte.ts';
 
 const PAD = 40;
 

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { canvasState, erdStore } from '$lib/store/erd.svelte';
-  import { HEADER_H, ROW_H } from '$lib/constants/layout';
-  import { TABLE_COLORS } from '$lib/constants/table-colors';
-  import { getEffectiveColor } from '$lib/utils/table-color';
-  import type { Table } from '$lib/types/erd';
-  import { getFilteredColumnCount } from '$lib/utils/column-filter';
+  import { canvasState, erdStore } from '#lib/store/erd.svelte.ts';
+  import { HEADER_H, ROW_H } from '#lib/constants/layout.ts';
+  import { TABLE_COLORS } from '#lib/constants/table-colors.ts';
+  import { getEffectiveColor } from '#lib/utils/table-color.ts';
+  import type { Table } from '#lib/types/erd.ts';
+  import { getFilteredColumnCount } from '#lib/utils/column-filter.ts';
 
   const MAP_W = 180;
   const MAP_H = 120;

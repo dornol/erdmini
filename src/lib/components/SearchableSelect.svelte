@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     options: { value: string; label: string }[];

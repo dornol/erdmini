@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type Database from 'better-sqlite3';
-import type { ERDSchema, Table } from '$lib/types/erd';
-import type { ResolvedApiKey } from '$lib/server/auth/api-key';
+import type { ERDSchema, Table } from '#lib/types/erd.ts';
+import type { ResolvedApiKey } from '#lib/server/auth/api-key.ts';
 
 export interface McpToolContext {
   db: Database.Database;

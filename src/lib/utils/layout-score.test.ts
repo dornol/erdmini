@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { measureLayout, layoutScore, fkPairs } from './layout-score';
 import { makeColumn, makeTable } from './test-helpers';
-import type { Table } from '$lib/types/erd';
+import type { Table } from '#lib/types/erd.ts';
 
 const sz = { w: () => 100, h: () => 60 };
 function t(id: string, refs: string[] = []): Table {

@@ -1,4 +1,4 @@
-import type { ReferentialAction } from '$lib/types/erd';
+import type { ReferentialAction } from '#lib/types/erd.ts';
 
 export interface DDLImportMessages {
   noCreateTable: () => string;
@@ -21,7 +21,7 @@ export interface ParsedFK {
 }
 
 export interface ImportResult {
-  tables: import('$lib/types/erd').Table[];
+  tables: import('#lib/types/erd.ts').Table[];
   errors: string[];
   warnings: string[];
 }

@@ -1,10 +1,10 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { logAudit } from '$lib/server/audit';
-import { clearConfigCache } from '$lib/server/auth/oidc';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { validateProviderInput } from '$lib/server/auth/provider-validation';
+import db from '#lib/server/db.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { clearConfigCache } from '#lib/server/auth/oidc.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { validateProviderInput } from '#lib/server/auth/provider-validation.ts';
 
 export const PUT: RequestHandler = async ({ params, request, locals }) => {
   const err = requireAdmin(locals);

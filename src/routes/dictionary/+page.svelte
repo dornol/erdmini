@@ -1,11 +1,11 @@
 <script lang="ts">
-  import * as m from '$lib/paraglide/messages';
+  import * as m from '#lib/paraglide/messages.js';
   import { page as pageStore } from '$app/state';
   import { goto } from '$app/navigation';
-  import { authStore } from '$lib/store/auth.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
   import { onMount } from 'svelte';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface WordRow {
     id: string;
@@ -274,12 +274,12 @@
   async function exportWordsXlsx() {
     const res = await fetch(appPath(`/api/dictionary/export?dictionaryId=${encodeURIComponent(selectedDictionaryId)}`));
     if (!res.ok) { error = (await res.json()).error || 'Export failed'; return; }
-    const { exportDictionaryXlsx } = await import('$lib/utils/dictionary-xlsx');
+    const { exportDictionaryXlsx } = await import('#lib/utils/dictionary-xlsx.ts');
     exportDictionaryXlsx(await res.json());
   }
 
   async function exportWordsTemplate() {
-    const { exportDictionaryTemplate } = await import('$lib/utils/dictionary-xlsx');
+    const { exportDictionaryTemplate } = await import('#lib/utils/dictionary-xlsx.ts');
     exportDictionaryTemplate();
   }
 
@@ -296,7 +296,7 @@
         try { data = JSON.parse(text); } catch { error = 'Invalid JSON'; return; }
         if (!Array.isArray(data)) { error = 'Expected JSON array'; return; }
       } else {
-        const { parseDictionaryXlsx } = await import('$lib/utils/dictionary-xlsx');
+        const { parseDictionaryXlsx } = await import('#lib/utils/dictionary-xlsx.ts');
         data = parseDictionaryXlsx(await file.arrayBuffer());
         if (data.length === 0) { error = 'No valid rows found'; return; }
       }

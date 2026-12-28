@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Column, ERDSchema, Table } from '$lib/types/erd';
+import type { Column, ERDSchema, Table } from '#lib/types/erd.ts';
 import { importDDL } from './ddl-import';
 import { exportDDL } from './ddl-export';
 import { diffSchemas } from './schema-diff';
@@ -10,7 +10,7 @@ import { importPrisma } from './prisma-import';
 import { exportDrizzle } from './drizzle-export';
 import { exportDBML } from './dbml-export';
 import { importDBML } from './dbml-import';
-import { addColumn } from '$lib/server/mcp/schema-ops';
+import { addColumn } from '#lib/server/mcp/schema-ops.ts';
 
 const col = (id: string, name: string, type: Column['type'], p: Partial<Column> = {}): Column => ({ id, name, type, nullable: true, primaryKey: false, unique: false, autoIncrement: false, ...p });
 
@@ -151,7 +151,7 @@ describe('MySQL UNSIGNED — domain XLSX and MCP', () => {
   });
 
   it('MCP: add_domain stores unsigned; update_domain carries it to linked columns', async () => {
-    const { addDomain, updateDomain } = await import('$lib/server/mcp/schema-ops');
+    const { addDomain, updateDomain } = await import('#lib/server/mcp/schema-ops.ts');
     const base = schema();
     const added = addDomain(base, { name: 'counter', type: 'INT', nullable: true, primaryKey: false, unique: false, autoIncrement: false, unsigned: true });
     expect(added.schema.domains!.find((d) => d.id === added.domainId)!.unsigned).toBe(true);

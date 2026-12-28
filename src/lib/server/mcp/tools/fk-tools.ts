@@ -1,6 +1,6 @@
-import { hasForeignKeyReferences } from '$lib/collab/constraint-references';
+import { hasForeignKeyReferences } from '#lib/collab/constraint-references.ts';
 import { z } from 'zod';
-import type { ReferentialAction } from '$lib/types/erd';
+import type { ReferentialAction } from '#lib/types/erd.ts';
 import type { RegisterFn } from './types';
 import { addForeignKey, updateForeignKey, deleteForeignKey } from '../schema-ops';
 

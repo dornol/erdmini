@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Column, ColumnType, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
+import type { Column, ColumnType, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '#lib/types/erd.ts';
 import { exportDDL } from './ddl-export';
 import { checkSql, defaultValueSql, isJsonValidCheck, stripPostgresCasts } from './ddl-export-expr';
 import { importDDL } from './ddl-import';

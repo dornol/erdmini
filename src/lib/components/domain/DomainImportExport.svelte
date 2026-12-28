@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { exportDictionaryMarkdown, exportDictionaryHtml } from '$lib/utils/domain-dictionary';
-  import { downloadBlob } from '$lib/utils/blob-download';
-  import * as m from '$lib/paraglide/messages';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { exportDictionaryMarkdown, exportDictionaryHtml } from '#lib/utils/domain-dictionary.ts';
+  import { downloadBlob } from '#lib/utils/blob-download.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     uploadMessage: string;
@@ -36,12 +36,12 @@
   }
 
   async function handleDownload() {
-    const { exportDomainsToXlsx } = await import('$lib/utils/domain-xlsx');
+    const { exportDomainsToXlsx } = await import('#lib/utils/domain-xlsx.ts');
     exportDomainsToXlsx(erdStore.schema.domains);
   }
 
   async function handleTemplateDownload() {
-    const { exportDomainTemplate } = await import('$lib/utils/domain-xlsx');
+    const { exportDomainTemplate } = await import('#lib/utils/domain-xlsx.ts');
     exportDomainTemplate();
   }
 
@@ -55,7 +55,7 @@
       && projectStore.index.activeProjectId === projectId && permissionStore.canEdit;
 
     try {
-      const { importDomainsFromXlsx } = await import('$lib/utils/domain-xlsx');
+      const { importDomainsFromXlsx } = await import('#lib/utils/domain-xlsx.ts');
       const items = await importDomainsFromXlsx(file);
       if (!canApply()) return;
       const result = erdStore.upsertDomains(items);

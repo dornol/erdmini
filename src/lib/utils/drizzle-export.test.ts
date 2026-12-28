@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exportDrizzle } from './drizzle-export';
-import type { Column, ERDSchema, Table } from '$lib/types/erd';
+import type { Column, ERDSchema, Table } from '#lib/types/erd.ts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 

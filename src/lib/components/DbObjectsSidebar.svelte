@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let collapsedCategories = $state<Set<string>>(new Set());
   let addingCategory = $state(false);

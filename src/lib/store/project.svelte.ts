@@ -1,13 +1,13 @@
-import type { ERDSchema, ProjectIndex, ProjectMeta } from '$lib/types/erd';
-import type { CanvasData, StorageProvider } from '$lib/storage/types';
-import { erdStore, defaultSchema, canvasState } from '$lib/store/erd.svelte';
-import { snapshotStore } from '$lib/store/snapshot.svelte';
-import { authStore } from '$lib/store/auth.svelte';
-import { permissionStore } from '$lib/store/permission.svelte';
-import { dialogStore } from '$lib/store/dialog.svelte';
-import * as m from '$lib/paraglide/messages';
-import { generateId, now } from '$lib/utils/common';
-import { normalizeSchema } from '$lib/utils/schema-normalize';
+import type { ERDSchema, ProjectIndex, ProjectMeta } from '#lib/types/erd.ts';
+import type { CanvasData, StorageProvider } from '#lib/storage/types.ts';
+import { erdStore, defaultSchema, canvasState } from '#lib/store/erd.svelte.ts';
+import { snapshotStore } from '#lib/store/snapshot.svelte.ts';
+import { authStore } from '#lib/store/auth.svelte.ts';
+import { permissionStore } from '#lib/store/permission.svelte.ts';
+import { dialogStore } from '#lib/store/dialog.svelte.ts';
+import * as m from '#lib/paraglide/messages.js';
+import { generateId, now } from '#lib/utils/common.ts';
+import { normalizeSchema } from '#lib/utils/schema-normalize.ts';
 
 function migrateSchema(schema: ERDSchema): ERDSchema {
   normalizeSchema(schema);

@@ -9,7 +9,7 @@ vi.mock('@sveltejs/kit', () => ({
   },
 }));
 
-import { ok, err, notFound, unauthorized, forbidden } from '$lib/server/api-helpers';
+import { ok, err, notFound, unauthorized, forbidden } from '#lib/server/api-helpers.ts';
 
 describe('ok', () => {
   it('returns 200 with the provided data', async () => {

@@ -1,4 +1,4 @@
-import type { Table, Column, ERDSchema } from '$lib/types/erd';
+import type { Table, Column, ERDSchema } from '#lib/types/erd.ts';
 
 /**
  * Topological sort of tables by FK dependencies (Kahn's algorithm).

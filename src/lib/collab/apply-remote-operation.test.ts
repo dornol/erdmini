@@ -4,9 +4,9 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { applyRemoteOperation } from './operation-bridge';
-import { erdStore, defaultSchema } from '$lib/store/erd.svelte';
-import type { CollabOperation } from '$lib/types/collab';
-import type { Column, ERDSchema, Table } from '$lib/types/erd';
+import { erdStore, defaultSchema } from '#lib/store/erd.svelte.ts';
+import type { CollabOperation } from '#lib/types/collab.ts';
+import type { Column, ERDSchema, Table } from '#lib/types/erd.ts';
 
 const f = { nullable: true, primaryKey: false, unique: false, autoIncrement: false };
 const col = (id: string, name: string, p: Partial<Column> = {}): Column => ({ id, name, type: 'INT', ...f, ...p });

@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { hashPassword, verifyPassword } from '$lib/server/auth/password';
-import { createSession, deleteUserSessions, SESSION_MAX_AGE_DAYS } from '$lib/server/auth/session';
-import { logAudit } from '$lib/server/audit';
-import { unauthorized, err } from '$lib/server/api-helpers';
-import { cookiePath } from '$lib/utils/paths';
-import type { UserRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { hashPassword, verifyPassword } from '#lib/server/auth/password.ts';
+import { createSession, deleteUserSessions, SESSION_MAX_AGE_DAYS } from '#lib/server/auth/session.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { unauthorized, err } from '#lib/server/api-helpers.ts';
+import { cookiePath } from '#lib/utils/paths.ts';
+import type { UserRow } from '#lib/types/auth.ts';
 
 export const PUT: RequestHandler = async ({ locals, request, cookies, url }) => {
   const user = (locals as any).user;

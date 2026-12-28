@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import type { Dialect, ERDSchema } from '$lib/types/erd';
+import type { Dialect, ERDSchema } from '#lib/types/erd.ts';
 import type { RegisterFn } from './types';
-import { generateId } from '$lib/utils/common';
-import { diffSchemas } from '$lib/utils/schema-diff';
-import { generateMigrationSQL } from '$lib/utils/migration-sql';
-import { normalizeSchema } from '$lib/utils/schema-normalize';
+import { generateId } from '#lib/utils/common.ts';
+import { diffSchemas } from '#lib/utils/schema-diff.ts';
+import { generateMigrationSQL } from '#lib/utils/migration-sql.ts';
+import { normalizeSchema } from '#lib/utils/schema-normalize.ts';
 
 export const registerSnapshotTools: RegisterFn = (server, ctx) => {
   const { db, keyInfo, requireAccess, getSchemaOrFail, saveAndNotify, mcpAudit } = ctx;

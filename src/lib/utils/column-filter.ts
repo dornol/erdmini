@@ -1,5 +1,5 @@
-import type { Table, Column } from '$lib/types/erd';
-import type { ColumnDisplayMode } from '$lib/store/canvas.svelte';
+import type { Table, Column } from '#lib/types/erd.ts';
+import type { ColumnDisplayMode } from '#lib/store/canvas.svelte.ts';
 
 export function getFilteredColumns(table: Table, mode: ColumnDisplayMode): Column[] {
   if (mode === 'all' || mode === 'names-only') return table.columns;

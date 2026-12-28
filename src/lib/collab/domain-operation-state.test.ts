@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DomainOperationState } from './domain-operation-state';
-import type { ERDSchema } from '$lib/types/erd';
-import type { CollabOperation } from '$lib/types/collab';
-import { updateColumnOp } from '$lib/store/ops/column-ops';
-import { updateDomainOp } from '$lib/store/ops/domain-ops';
+import type { ERDSchema } from '#lib/types/erd.ts';
+import type { CollabOperation } from '#lib/types/collab.ts';
+import { updateColumnOp } from '#lib/store/ops/column-ops.ts';
+import { updateDomainOp } from '#lib/store/ops/domain-ops.ts';
 
 function fixture(): ERDSchema {
   const flags = { nullable: false, primaryKey: false, unique: false, autoIncrement: false };

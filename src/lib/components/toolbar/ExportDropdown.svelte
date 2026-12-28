@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { erdStore, canvasState } from '$lib/store/erd.svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
-  import { exportSvg } from '$lib/utils/svg-export';
-  import { exportPdf } from '$lib/utils/pdf-export';
-  import { exportCanvasImage } from '$lib/utils/image-export';
-  import { sanitizeFilename } from '$lib/utils/common';
-  import { downloadBlob } from '$lib/utils/blob-download';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore, canvasState } from '#lib/store/erd.svelte.ts';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
+  import { exportSvg } from '#lib/utils/svg-export.ts';
+  import { exportPdf } from '#lib/utils/pdf-export.ts';
+  import { exportCanvasImage } from '#lib/utils/image-export.ts';
+  import { sanitizeFilename } from '#lib/utils/common.ts';
+  import { downloadBlob } from '#lib/utils/blob-download.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     open: boolean;

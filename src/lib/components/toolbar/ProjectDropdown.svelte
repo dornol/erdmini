@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { projectStore } from '$lib/store/project.svelte';
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { authStore } from '$lib/store/auth.svelte';
-  import { toastStore } from '$lib/store/toast.svelte';
-  import * as m from '$lib/paraglide/messages';
-  import { appPath } from '$lib/utils/paths';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import { toastStore } from '#lib/store/toast.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface Props {
     open: boolean;

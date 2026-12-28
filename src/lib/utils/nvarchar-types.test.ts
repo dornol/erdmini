@@ -5,9 +5,9 @@ import { generateDummyValue } from './dummy-data';
 import { lintSchema } from './schema-lint';
 import { exportPrisma } from './prisma-export';
 import { exportDBML } from './dbml-export';
-import type { Column, ERDSchema, Dialect } from '$lib/types/erd';
-import { COLUMN_TYPES, DIALECT_COLUMN_TYPES, getColumnTypesForDialect } from '$lib/types/erd';
-import { addColumnOp } from '$lib/store/ops/column-ops';
+import type { Column, ERDSchema, Dialect } from '#lib/types/erd.ts';
+import { COLUMN_TYPES, DIALECT_COLUMN_TYPES, getColumnTypesForDialect } from '#lib/types/erd.ts';
+import { addColumnOp } from '#lib/store/ops/column-ops.ts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 

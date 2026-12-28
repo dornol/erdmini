@@ -1,8 +1,8 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
-import db from '$lib/server/db';
-import { listWords } from '$lib/server/dictionary';
-import { err } from '$lib/server/api-helpers';
+import db from '#lib/server/db.ts';
+import { listWords } from '#lib/server/dictionary.ts';
+import { err } from '#lib/server/api-helpers.ts';
 
 export const _DICTIONARY_EXPORT_MAX_WORDS = 10000;
 

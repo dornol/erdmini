@@ -1,4 +1,4 @@
-import type { Dialect } from '$lib/types/erd';
+import type { Dialect } from '#lib/types/erd.ts';
 import { maskStrings, matchParen, rewriteColumnDefs, unquoteIdent, type RawConstraints } from './ddl-import-raw';
 
 /**

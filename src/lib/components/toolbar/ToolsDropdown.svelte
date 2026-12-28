@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { authStore } from '$lib/store/auth.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { lintSchema } from '$lib/utils/schema-lint';
-  import { namingRuleStore } from '$lib/store/naming-rules.svelte';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { authStore } from '#lib/store/auth.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { lintSchema } from '#lib/utils/schema-lint.ts';
+  import { namingRuleStore } from '#lib/store/naming-rules.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     open: boolean;

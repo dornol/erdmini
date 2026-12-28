@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { scopedLayoutOptions } from './layout-scope';
 import { computeLayout } from './auto-layout';
 import { makeColumn, makeTable } from './test-helpers';
-import type { Memo, Table } from '$lib/types/erd';
-import { TABLE_W, HEADER_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
+import type { Memo, Table } from '#lib/types/erd.ts';
+import { TABLE_W, HEADER_H, ROW_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
 
 function t(id: string, schema: string, position: { x: number; y: number }, refs: string[] = []): Table {
   return makeTable({

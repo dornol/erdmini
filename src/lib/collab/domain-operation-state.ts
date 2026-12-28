@@ -1,6 +1,6 @@
-import { DOMAIN_FIELDS, type ERDSchema, type Column } from '$lib/types/erd';
-import type { CollabOperation } from '$lib/types/collab';
-import { getDescendantIds } from '$lib/utils/domain-hierarchy';
+import { DOMAIN_FIELDS, type ERDSchema, type Column } from '#lib/types/erd.ts';
+import type { CollabOperation } from '#lib/types/collab.ts';
+import { getDescendantIds } from '#lib/utils/domain-hierarchy.ts';
 
 type ColumnUpdate = Extract<CollabOperation, { kind: 'update-column' }>;
 

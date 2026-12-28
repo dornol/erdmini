@@ -1,13 +1,13 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { canvasState, erdStore } from '$lib/store/erd.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { memoDragState } from '$lib/store/memo-drag.svelte';
-  import { hasDragExceededThreshold } from '$lib/utils/memo-expand';
-  import { now } from '$lib/utils/common';
-  import type { Memo } from '$lib/types/erd';
-  import * as m from '$lib/paraglide/messages';
+  import { canvasState, erdStore } from '#lib/store/erd.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { memoDragState } from '#lib/store/memo-drag.svelte.ts';
+  import { hasDragExceededThreshold } from '#lib/utils/memo-expand.ts';
+  import { now } from '#lib/utils/common.ts';
+  import type { Memo } from '#lib/types/erd.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { memo }: { memo: Memo } = $props();
 

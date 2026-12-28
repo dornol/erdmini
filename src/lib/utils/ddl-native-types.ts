@@ -1,4 +1,4 @@
-import type { ColumnType } from '$lib/types/erd';
+import type { ColumnType } from '#lib/types/erd.ts';
 
 /** Adapt dimensioned binary types unsupported by the PostgreSQL parser without
  * losing their type/length or touching quoted SQL, comments and identifiers. */

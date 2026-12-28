@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { ensureOwnerPermission } from '$lib/server/auth/permissions';
-import { requirePermission } from '$lib/server/auth/guards';
+import db from '#lib/server/db.ts';
+import { ensureOwnerPermission } from '#lib/server/auth/permissions.ts';
+import { requirePermission } from '#lib/server/auth/guards.ts';
 
 function getUserId(locals: App.Locals): string {
   return locals.user?.id ?? 'singleton';

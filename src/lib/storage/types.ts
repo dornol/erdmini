@@ -1,4 +1,4 @@
-import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '$lib/types/erd';
+import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
 
 export interface CanvasData {
   x: number;

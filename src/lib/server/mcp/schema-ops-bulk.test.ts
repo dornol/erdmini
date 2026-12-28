@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { ERDSchema, Table, Column, ColumnDomain } from '$lib/types/erd';
+import type { ERDSchema, Table, Column, ColumnDomain } from '#lib/types/erd.ts';
 import {
   bulkUpdateTables,
   bulkUpdateColumns,

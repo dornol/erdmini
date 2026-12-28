@@ -1,4 +1,4 @@
-import { getLocale, setLocale } from '$lib/paraglide/runtime';
+import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 
 export type Locale = 'ko' | 'en' | 'zh' | 'ja';
 

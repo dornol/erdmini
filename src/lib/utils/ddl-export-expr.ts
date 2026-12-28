@@ -1,4 +1,4 @@
-import type { Column, Dialect, Table } from '$lib/types/erd';
+import type { Column, Dialect, Table } from '#lib/types/erd.ts';
 
 /**
  * Default values and CHECK expressions are stored as the source database wrote

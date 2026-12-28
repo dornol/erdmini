@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { validateEmbedToken, verifyEmbedPassword } from '$lib/server/embed';
-import { RateLimiter } from '$lib/server/auth/rate-limiter';
+import db from '#lib/server/db.ts';
+import { validateEmbedToken, verifyEmbedPassword } from '#lib/server/embed.ts';
+import { RateLimiter } from '#lib/server/auth/rate-limiter.ts';
 
 const embedPasswordLimiter = new RateLimiter({ maxAttempts: 10, windowMs: 15 * 60_000, maxMapSize: 1000 });
 setInterval(() => embedPasswordLimiter.cleanup(), 5 * 60 * 1000);

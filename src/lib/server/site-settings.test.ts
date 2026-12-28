@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import Database from 'better-sqlite3';
-import type { AuthUser } from '$lib/types/auth';
+import type { AuthUser } from '#lib/types/auth.ts';
 
 // Inline implementation to test without DB singleton dependency
 interface SiteSettings {

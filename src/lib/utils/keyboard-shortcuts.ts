@@ -1,5 +1,5 @@
-import type { ERDSchema } from '$lib/types/erd';
-import * as m from '$lib/paraglide/messages';
+import type { ERDSchema } from '#lib/types/erd.ts';
+import * as m from '#lib/paraglide/messages.js';
 
 interface KBCanvasState {
   x: number;

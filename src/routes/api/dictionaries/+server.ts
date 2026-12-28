@@ -1,10 +1,10 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
-import db from '$lib/server/db';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { cloneDictionary, createDictionary, listDictionaries, listDictionariesWithUsage } from '$lib/server/dictionary';
-import { logAudit } from '$lib/server/audit';
-import { err } from '$lib/server/api-helpers';
+import db from '#lib/server/db.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { cloneDictionary, createDictionary, listDictionaries, listDictionariesWithUsage } from '#lib/server/dictionary.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { err } from '#lib/server/api-helpers.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   if (!locals.user) return json({ error: 'Unauthorized' }, { status: 401 });

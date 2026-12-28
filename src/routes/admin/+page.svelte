@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { OIDCProviderRow, LdapProviderRow } from '$lib/types/auth';
-  import * as m from '$lib/paraglide/messages';
+  import type { OIDCProviderRow, LdapProviderRow } from '#lib/types/auth.ts';
+  import * as m from '#lib/paraglide/messages.js';
   import AdminUsersTab from './_components/AdminUsersTab.svelte';
   import AdminOidcTab from './_components/AdminOidcTab.svelte';
   import AdminLdapTab from './_components/AdminLdapTab.svelte';
@@ -16,7 +16,7 @@
   import AdminNamingRulesTab from './_components/AdminNamingRulesTab.svelte';
   import type { UserInfo } from './_components/AdminUsersTab.svelte';
   import type { ApiKeyInfo } from './_components/AdminApiKeysTab.svelte';
-  import { appPath } from '$lib/utils/paths';
+  import { appPath } from '#lib/utils/paths.ts';
 
   let users = $state<UserInfo[]>([]);
   let providers = $state<OIDCProviderRow[]>([]);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import * as m from '$lib/paraglide/messages';
-  import { appPath } from '$lib/utils/paths';
+  import * as m from '#lib/paraglide/messages.js';
+  import { appPath } from '#lib/utils/paths.ts';
 
   interface WordRow {
     id: string;

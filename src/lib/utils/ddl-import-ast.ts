@@ -1,10 +1,10 @@
 // The node-sql-parser AST of a CREATE TABLE as an ERD table: types, defaults, inline and ALTER TABLE keys.
-import type { Column, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, UniqueKey } from '$lib/types/erd';
-import { COLUMN_TYPES, UNSIGNED_TYPES } from '$lib/types/erd';
-import { generateId } from '$lib/utils/common';
+import type { Column, ColumnType, Dialect, ForeignKey, ReferentialAction, Table, UniqueKey } from '#lib/types/erd.ts';
+import { COLUMN_TYPES, UNSIGNED_TYPES } from '#lib/types/erd.ts';
+import { generateId } from '#lib/utils/common.ts';
 import { parseRefAction } from './ddl-import-types';
 import type { DDLImportMessages } from './ddl-import-types';
-import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '$lib/constants/layout';
+import { IMPORT_GRID_COLS, IMPORT_GRID_GAP_X, IMPORT_GRID_GAP_Y, IMPORT_GRID_OFFSET } from '#lib/constants/layout.ts';
 
 // ─── Type normalization ──────────────────────────────────────────────
 

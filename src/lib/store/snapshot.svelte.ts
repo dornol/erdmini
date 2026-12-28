@@ -1,7 +1,7 @@
-import type { SchemaSnapshot, ERDSchema } from '$lib/types/erd';
-import type { StorageProvider } from '$lib/storage/types';
-import { erdStore } from '$lib/store/erd.svelte';
-import { generateId } from '$lib/utils/common';
+import type { SchemaSnapshot, ERDSchema } from '#lib/types/erd.ts';
+import type { StorageProvider } from '#lib/storage/types.ts';
+import { erdStore } from '#lib/store/erd.svelte.ts';
+import { generateId } from '#lib/utils/common.ts';
 
 export const AUTO_SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 export const MAX_AUTO_SNAPSHOTS = 50;

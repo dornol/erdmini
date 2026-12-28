@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { verifyPassword } from '$lib/server/auth/password';
-import { createSession, SESSION_MAX_AGE_DAYS } from '$lib/server/auth/session';
-import { logAudit } from '$lib/server/audit';
-import { RateLimiter } from '$lib/server/auth/rate-limiter';
-import { cookiePath } from '$lib/utils/paths';
-import type { UserRow } from '$lib/types/auth';
+import db from '#lib/server/db.ts';
+import { verifyPassword } from '#lib/server/auth/password.ts';
+import { createSession, SESSION_MAX_AGE_DAYS } from '#lib/server/auth/session.ts';
+import { logAudit } from '#lib/server/audit.ts';
+import { RateLimiter } from '#lib/server/auth/rate-limiter.ts';
+import { cookiePath } from '#lib/utils/paths.ts';
+import type { UserRow } from '#lib/types/auth.ts';
 
 // Pre-computed hash for timing attack mitigation: always run argon2 even if user not found
 const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$g9Xz09nwac+Z2hYEff2CBA$OrsbZAtzn4YIAEPHQyLkD4tfwmYBX2Nf+nBb3XFGNf4';

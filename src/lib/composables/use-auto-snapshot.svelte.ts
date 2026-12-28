@@ -1,9 +1,9 @@
 import { onMount } from 'svelte';
-import { erdStore } from '$lib/store/erd.svelte';
-import { projectStore } from '$lib/store/project.svelte';
-import { collabStore } from '$lib/store/collab.svelte';
-import { permissionStore } from '$lib/store/permission.svelte';
-import { snapshotStore, AUTO_SNAPSHOT_INTERVAL_MS } from '$lib/store/snapshot.svelte';
+import { erdStore } from '#lib/store/erd.svelte.ts';
+import { projectStore } from '#lib/store/project.svelte.ts';
+import { collabStore } from '#lib/store/collab.svelte.ts';
+import { permissionStore } from '#lib/store/permission.svelte.ts';
+import { snapshotStore, AUTO_SNAPSHOT_INTERVAL_MS } from '#lib/store/snapshot.svelte.ts';
 
 /**
  * Sets up periodic auto-snapshot creation with collab peer leader election.

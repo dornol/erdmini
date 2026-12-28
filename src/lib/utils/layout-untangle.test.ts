@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Table } from '$lib/types/erd';
-import { TABLE_W, HEADER_H, ROW_H, BOTTOM_PAD } from '$lib/constants/layout';
+import type { Table } from '#lib/types/erd.ts';
+import { TABLE_W, HEADER_H, ROW_H, BOTTOM_PAD } from '#lib/constants/layout.ts';
 import { untangle } from './layout-untangle';
 import { measureLayout } from './layout-score';
 import { makeColumn, makeTable } from './test-helpers';

@@ -1,4 +1,4 @@
-import type { CollabOperation } from '$lib/types/collab';
+import type { CollabOperation } from '#lib/types/collab.ts';
 import type { MemoStatePatch } from './memo-state';
 
 export interface MemoStateAcknowledgement {

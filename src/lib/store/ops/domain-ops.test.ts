@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ERDSchema, ColumnDomain, Table } from '$lib/types/erd';
-import { addDomainOp, updateDomainOp, deleteDomainOp } from '$lib/store/ops/domain-ops';
+import type { ERDSchema, ColumnDomain, Table } from '#lib/types/erd.ts';
+import { addDomainOp, updateDomainOp, deleteDomainOp } from '#lib/store/ops/domain-ops.ts';
 
-vi.mock('$lib/utils/common', () => {
+vi.mock('#lib/utils/common.ts', () => {
   let counter = 0;
   return {
     generateId: () => `id_${++counter}`,

@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { projectStore } from '$lib/store/project.svelte';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { now } from '$lib/utils/common';
-  import { downloadBlob } from '$lib/utils/blob-download';
-  import { runRestoreFlow } from '$lib/utils/restore-flow';
-  import { mergeImportedTables } from '$lib/utils/import-merge';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { projectStore } from '#lib/store/project.svelte.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { now } from '#lib/utils/common.ts';
+  import { downloadBlob } from '#lib/utils/blob-download.ts';
+  import { runRestoreFlow } from '#lib/utils/restore-flow.ts';
+  import { mergeImportedTables } from '#lib/utils/import-merge.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     open: boolean;
@@ -85,7 +85,7 @@
           // Merge domains by name
           const existingDomainNames = new Set(erdStore.schema.domains.map((d) => d.name));
           if (action === 'overwrite') {
-            const newDomainMap = new Map((schema.domains as import('$lib/types/erd').ColumnDomain[]).map((d) => [d.name, d]));
+            const newDomainMap = new Map((schema.domains as import('#lib/types/erd.ts').ColumnDomain[]).map((d) => [d.name, d]));
             erdStore.schema.domains = erdStore.schema.domains.map((d) =>
               newDomainMap.has(d.name) ? newDomainMap.get(d.name)! : d,
             );

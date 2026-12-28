@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { ColumnDomain } from '$lib/types/erd';
-  import type { DomainTreeNode } from '$lib/utils/domain-hierarchy';
-  import * as m from '$lib/paraglide/messages';
+  import type { ColumnDomain } from '#lib/types/erd.ts';
+  import type { DomainTreeNode } from '#lib/utils/domain-hierarchy.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     domainTree: DomainTreeNode[];

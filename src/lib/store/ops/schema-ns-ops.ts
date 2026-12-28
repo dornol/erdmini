@@ -1,5 +1,5 @@
-import type { ERDSchema } from '$lib/types/erd';
-import { now } from '$lib/utils/common';
+import type { ERDSchema } from '#lib/types/erd.ts';
+import { now } from '#lib/utils/common.ts';
 
 export function addSchemaOp(schema: ERDSchema, name: string): boolean {
   if (!schema.schemas) schema.schemas = [];

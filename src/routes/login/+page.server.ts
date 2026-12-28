@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
-import { appPath } from '$lib/utils/paths';
+import { appPath } from '#lib/utils/paths.ts';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
   // Already logged in — redirect to home

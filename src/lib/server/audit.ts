@@ -1,4 +1,4 @@
-import db from '$lib/server/db';
+import db from '#lib/server/db.ts';
 import { AUDIT_CLEANUP_HOUR, AUDIT_RETENTION_DAYS } from '$app/env/private';
 import { logger } from './logger';
 

@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { erdStore } from '$lib/store/erd.svelte';
-  import { namingRuleStore } from '$lib/store/naming-rules.svelte';
+  import { erdStore } from '#lib/store/erd.svelte.ts';
+  import { namingRuleStore } from '#lib/store/naming-rules.svelte.ts';
   import {
     NAMING_CONVENTIONS,
     NAMING_RULE_TYPES,
     normalizeProjectNamingOverride,
     type NamingRuleType,
     type ProjectNamingOverrideEntry,
-  } from '$lib/types/naming-rules';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import * as m from '$lib/paraglide/messages';
+  } from '#lib/types/naming-rules.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { onclose }: { onclose: () => void } = $props();
 

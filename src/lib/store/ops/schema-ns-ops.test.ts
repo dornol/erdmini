@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ERDSchema, Table, Memo } from '$lib/types/erd';
+import type { ERDSchema, Table, Memo } from '#lib/types/erd.ts';
 import {
   addSchemaOp,
   renameSchemaOp,
   reorderSchemasOp,
   deleteSchemaOp,
   updateTableSchemaOp
-} from '$lib/store/ops/schema-ns-ops';
+} from '#lib/store/ops/schema-ns-ops.ts';
 
-vi.mock('$lib/utils/common', () => ({
+vi.mock('#lib/utils/common.ts', () => ({
   now: () => '2024-06-01T00:00:00.000Z'
 }));
 

@@ -8,7 +8,7 @@
  */
 import { describe, it } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import type { Column, ColumnType, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '$lib/types/erd';
+import type { Column, ColumnType, Dialect, ERDSchema, ForeignKey, ReferentialAction, Table } from '#lib/types/erd.ts';
 import { exportDDL } from './ddl-export';
 import { diffSchemas } from './schema-diff';
 import { generateMigrationSQL } from './migration-sql';

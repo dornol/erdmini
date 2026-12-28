@@ -1,5 +1,5 @@
-import type { AuthUser, OIDCProviderRow } from '$lib/types/auth';
-import { appPath } from '$lib/utils/paths';
+import type { AuthUser, OIDCProviderRow } from '#lib/types/auth.ts';
+import { appPath } from '#lib/utils/paths.ts';
 
 class AuthStore {
   user = $state<AuthUser | null>(null);

@@ -1,4 +1,4 @@
-import type { ForeignKey, Table } from '$lib/types/erd';
+import type { ForeignKey, Table } from '#lib/types/erd.ts';
 
 /**
  * Determines whether a foreign key represents a 1:1 (unique) relationship.

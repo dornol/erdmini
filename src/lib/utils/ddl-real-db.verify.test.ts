@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import type { Dialect } from '$lib/types/erd';
+import type { Dialect } from '#lib/types/erd.ts';
 import { exportDDL } from './ddl-export';
 import { verifySources } from './ddl-verify-sources';
 

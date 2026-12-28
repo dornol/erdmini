@@ -1,5 +1,5 @@
-import type { Dialect } from '$lib/types/erd';
-import { DEFAULT_DDL_OPTIONS, type DDLExportOptions } from '$lib/utils/ddl-export';
+import type { Dialect } from '#lib/types/erd.ts';
+import { DEFAULT_DDL_OPTIONS, type DDLExportOptions } from '#lib/utils/ddl-export.ts';
 
 export const DIALECT_OPTIONS: { value: Dialect; label: string }[] = [
   { value: 'mysql', label: 'MySQL' },

@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { hashPassword } from '$lib/server/auth/password';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { hashPassword } from '#lib/server/auth/password.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { randomUUID } from 'crypto';
-import type { UserRow } from '$lib/types/auth';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { getDefaultPermissions } from '$lib/server/site-settings';
+import type { UserRow } from '#lib/types/auth.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { getDefaultPermissions } from '#lib/server/site-settings.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   const err = requireAdmin(locals);

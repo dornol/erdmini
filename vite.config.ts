@@ -100,7 +100,6 @@ export default defineConfig({
         : (await import('@sveltejs/adapter-static')).default({ fallback: '404.html' }),
       // Absolute, so that resolve() also works for cookie paths and redirects on the server.
       paths: { base: basePath, relative: false },
-      alias: { $lib: 'src/lib' },
     }),
     paraglideVitePlugin({
       project: './project.inlang',

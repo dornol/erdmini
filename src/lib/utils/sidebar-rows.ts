@@ -1,5 +1,5 @@
-import type { Table } from '$lib/types/erd';
-import { TABLE_COLOR_IDS } from '$lib/constants/table-colors';
+import type { Table } from '#lib/types/erd.ts';
+import { TABLE_COLOR_IDS } from '#lib/constants/table-colors.ts';
 
 // ── Types ──────────────────────────────────────────────────────────
 

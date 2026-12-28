@@ -1,7 +1,7 @@
 import { PUBLIC_STORAGE_MODE } from '$app/env/public';
 import type { Handle } from '@sveltejs/kit/hooks';
-import { isPublicPath } from '$lib/server/auth/public-paths';
-import { appPath, cookiePath, routePath } from '$lib/utils/paths';
+import { isPublicPath } from '#lib/server/auth/public-paths.ts';
+import { appPath, cookiePath, routePath } from '#lib/utils/paths.ts';
 
 export const handle: Handle = async ({ event, resolve }) => {
   const isServerMode = PUBLIC_STORAGE_MODE === 'server';
@@ -14,10 +14,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   // Dynamic import to avoid loading server deps in static mode
-  const db = (await import('$lib/server/db')).default;
-  const { setupAdmin } = await import('$lib/server/auth/setup');
-  const { validateSession } = await import('$lib/server/auth/session');
-  const { startAuditCleanupScheduler } = await import('$lib/server/audit');
+  const db = (await import('#lib/server/db.ts')).default;
+  const { setupAdmin } = await import('#lib/server/auth/setup.ts');
+  const { validateSession } = await import('#lib/server/auth/session.ts');
+  const { startAuditCleanupScheduler } = await import('#lib/server/audit.ts');
 
   // Ensure admin user exists (async password hashing)
   await setupAdmin(db);

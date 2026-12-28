@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { hasProjectAccess } from '$lib/server/auth/permissions';
+import db from '#lib/server/db.ts';
+import { hasProjectAccess } from '#lib/server/auth/permissions.ts';
 import { randomUUID } from 'crypto';
-import type { ProjectPermissionRow, UserRow } from '$lib/types/auth';
+import type { ProjectPermissionRow, UserRow } from '#lib/types/auth.ts';
 
 function getUserInfo(locals: App.Locals) {
   if (!locals.user) return null;

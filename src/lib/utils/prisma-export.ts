@@ -1,4 +1,4 @@
-import type { Column, Dialect, ERDSchema, ForeignKey, Table } from '$lib/types/erd';
+import type { Column, Dialect, ERDSchema, ForeignKey, Table } from '#lib/types/erd.ts';
 import { defaultConstraintName, IDENTIFIER_LIMIT, writtenColumn, writtenReferentialActions } from './ddl-export';
 import { defaultValueSql } from './ddl-export-expr';
 

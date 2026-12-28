@@ -7,8 +7,8 @@ import {
   moveColumnUpOp,
   moveColumnDownOp,
   duplicateColumnOp,
-} from '$lib/store/ops/column-ops';
-import type { Column, ERDSchema, ForeignKey, Table } from '$lib/types/erd';
+} from '#lib/store/ops/column-ops.ts';
+import type { Column, ERDSchema, ForeignKey, Table } from '#lib/types/erd.ts';
 
 function makeSchema(tables: Table[] = []): ERDSchema {
   return {

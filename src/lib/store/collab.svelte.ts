@@ -1,4 +1,4 @@
-import type { PeerInfo, PresenceData } from '$lib/types/collab';
+import type { PeerInfo, PresenceData } from '#lib/types/collab.ts';
 
 export interface RemoteCursor {
   cursor: { x: number; y: number };

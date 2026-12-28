@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ERDSchema, ProjectIndex, SchemaSnapshot } from '$lib/types/erd';
-import type { CanvasData, StorageProvider } from '$lib/storage/types';
+import type { ERDSchema, ProjectIndex, SchemaSnapshot } from '#lib/types/erd.ts';
+import type { CanvasData, StorageProvider } from '#lib/storage/types.ts';
 import { canvasState, defaultSchema, erdStore } from './erd.svelte';
 import { permissionStore } from './permission.svelte';
 import { dialogStore } from './dialog.svelte';

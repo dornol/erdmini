@@ -4,8 +4,8 @@
  * actions, reserved names, a named schema) and the real-dump fixtures
  * re-imported. Test support only.
  */
-import type { Column, ColumnType, ERDSchema, ReferentialAction, Table } from '$lib/types/erd';
-import { COLUMN_TYPES } from '$lib/types/erd';
+import type { Column, ColumnType, ERDSchema, ReferentialAction, Table } from '#lib/types/erd.ts';
+import { COLUMN_TYPES } from '#lib/types/erd.ts';
 import { importDDL } from './ddl-import';
 import * as F from './ddl-import-real-dumps.fixtures';
 

@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { erdStore, canvasState } from '$lib/store/erd.svelte';
-  import { fkDragStore } from '$lib/store/fk-drag.svelte';
-  import { dialogStore } from '$lib/store/dialog.svelte';
-  import { themeStore } from '$lib/store/theme.svelte';
-  import type { ForeignKey, Table } from '$lib/types/erd';
-  import { HEADER_H, ROW_H, COMMENT_H } from '$lib/constants/layout';
-  import { permissionStore } from '$lib/store/permission.svelte';
-  import { routeFKLines, fkLineSides, computeOrthogonalLine, computeRoundedOrthogonalLine, computeSelfRefLoop, type AABB, type FKLineInput } from '$lib/utils/fk-routing';
-  import { getFilteredColumns as getFilteredCols } from '$lib/utils/column-filter';
-  import { isFkUnique } from '$lib/utils/fk-cardinality';
-  import * as m from '$lib/paraglide/messages';
+  import { erdStore, canvasState } from '#lib/store/erd.svelte.ts';
+  import { fkDragStore } from '#lib/store/fk-drag.svelte.ts';
+  import { dialogStore } from '#lib/store/dialog.svelte.ts';
+  import { themeStore } from '#lib/store/theme.svelte.ts';
+  import type { ForeignKey, Table } from '#lib/types/erd.ts';
+  import { HEADER_H, ROW_H, COMMENT_H } from '#lib/constants/layout.ts';
+  import { permissionStore } from '#lib/store/permission.svelte.ts';
+  import { routeFKLines, fkLineSides, computeOrthogonalLine, computeRoundedOrthogonalLine, computeSelfRefLoop, type AABB, type FKLineInput } from '#lib/utils/fk-routing.ts';
+  import { getFilteredColumns as getFilteredCols } from '#lib/utils/column-filter.ts';
+  import { isFkUnique } from '#lib/utils/fk-cardinality.ts';
+  import * as m from '#lib/paraglide/messages.js';
 
   let { visibleTables, oneditfk }: { visibleTables?: Table[]; oneditfk?: (tableId: string, fkId: string) => void } = $props();
 
@@ -132,7 +132,7 @@
 
     // Step 2: Route all lines
     const lineType = canvasState.lineType;
-    let routes: Map<string, import('$lib/utils/fk-routing').FKLineRoute>;
+    let routes: Map<string, import('#lib/utils/fk-routing.ts').FKLineRoute>;
 
     if (lineType === 'bezier') {
       routes = routeFKLines(inputs, aabbs);

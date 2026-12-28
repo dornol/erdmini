@@ -1,11 +1,11 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import db from '$lib/server/db';
-import { logAudit } from '$lib/server/audit';
+import db from '#lib/server/db.ts';
+import { logAudit } from '#lib/server/audit.ts';
 import { randomUUID } from 'crypto';
-import type { OIDCProviderRow } from '$lib/types/auth';
-import { requireAdmin } from '$lib/server/auth/guards';
-import { validateProviderInput } from '$lib/server/auth/provider-validation';
+import type { OIDCProviderRow } from '#lib/types/auth.ts';
+import { requireAdmin } from '#lib/server/auth/guards.ts';
+import { validateProviderInput } from '#lib/server/auth/provider-validation.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   const err = requireAdmin(locals);
