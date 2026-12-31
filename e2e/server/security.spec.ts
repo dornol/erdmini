@@ -3553,6 +3553,8 @@ test('collaborators create, edit, move and delete DB objects and categories with
   await expect(category(collaborator, 'Reporting')).toBeVisible();
   await owner.getByRole('button', { name: /^Redo/ }).click();
   await expect(category(collaborator, 'Reporting')).toHaveCount(0);
+  // Auto-save is debounced; reloading earlier would discard the last redo.
+  await expect.poll(async () => JSON.stringify(await resources.admin.get(schemaUrl).then(r => r.json()))).not.toContain('Reporting');
   for (const page of [owner, collaborator]) {
     await page.reload();
     await page.getByRole('button', { name: /objects 0/i }).click();
