@@ -1,3 +1,8 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Applied migrations are verified by checksum, line endings included.
+# V001-V016 were released with CRLF: converting them would stop existing servers from starting.
+src/lib/server/migrations/V00[1-9]__*.sql -text
+src/lib/server/migrations/V01[0-6]__*.sql -text
