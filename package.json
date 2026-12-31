@@ -65,7 +65,7 @@
 		"better-sqlite3": "^13.2.0",
 		"codemirror": "^6.0.2",
 		"d3-force": "^3.0.0",
-		"html-to-image": "^1.11.13",
+		"html-to-image": "^2.3.56",
 		"jspdf": "^4.2.1",
 		"ldapts": "^9.3.11",
 		"node-sql-parser": "^5.4.0",
