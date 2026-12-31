@@ -231,7 +231,7 @@
             <td>{user.display_name}</td>
             <td>{user.email ?? '-'}</td>
             <td>
-              <span class="badge" class:badge-admin={user.role === 'admin'}>{user.role}</span>
+              <span class={['badge', { 'badge-admin': user.role === 'admin' }]}>{user.role}</span>
               {#if isLastAdmin(user)}
                 <span class="badge badge-warn" title={m.admin_users_sole_hint()}>{m.admin_users_sole_badge()}</span>
               {/if}

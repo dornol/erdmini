@@ -20,8 +20,7 @@
 {#each [...entries].reverse() as entry, i}
     {@const realIndex = entries.length - 1 - i}
     <button
-      class="history-entry {entryClass}"
-      class:time-start={timePosition === 'start'}
+      class={[`history-entry ${entryClass}`, { 'time-start': timePosition === 'start' }]}
       onclick={() => onjump(realIndex)}
     >
       {#if timePosition === 'start'}

@@ -49,7 +49,7 @@
         <div class="tree-node" style="padding-left: {node.depth * 20}px">
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="tree-row" class:unused={usageCount === 0} onclick={() => onRowClick(node.domain)}>
+          <div class={['tree-row', { unused: usageCount === 0 }]} onclick={() => onRowClick(node.domain)}>
             {#if hasChildren}
               <button class="tree-toggle" onclick={(e) => { e.stopPropagation(); toggleNode(node.domain.id); }}>
                 {isCollapsed ? '▶' : '▼'}

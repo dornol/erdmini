@@ -68,10 +68,11 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="column-row"
-  class:fk-highlighted={isFkHighlighted || isUkHighlighted || isIdxHighlighted}
-  class:lint-highlighted={isLintHighlighted}
-  class:fk-drag-target={isFkDragTarget}
+  class={['column-row', {
+    'fk-highlighted': isFkHighlighted || isUkHighlighted || isIdxHighlighted,
+    'lint-highlighted': isLintHighlighted,
+    'fk-drag-target': isFkDragTarget,
+  }]}
   data-table-id={table.id}
   data-column-id={col.id}
   ondblclick={ondblclick}
@@ -133,7 +134,7 @@
     </div>
     <div class="tt-row">
       <span class="tt-label">{m.tt_nullable()}</span>
-      <span class:tt-yes={col.nullable} class:tt-no={!col.nullable}>
+      <span class={{ 'tt-yes': col.nullable, 'tt-no': !col.nullable }}>
         {col.nullable ? 'YES' : 'NO'}
       </span>
     </div>
@@ -146,7 +147,7 @@
         <span class="tt-badge fk">FK → {refTableName}.{refColName}</span>
       {/if}
       {#if hasAnyUnique}
-        <span class="tt-badge uq" class:with-details={hasCompositeUnique}>
+        <span class={['tt-badge uq', { 'with-details': hasCompositeUnique }]}>
           <span>{m.tt_unique()}</span>
           {#if hasCompositeUnique}
             {#each compositeUniqueMemberships as uk}

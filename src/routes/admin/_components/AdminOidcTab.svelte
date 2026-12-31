@@ -148,7 +148,7 @@
           <strong>{provider.display_name}</strong>
           <span class="provider-detail">{provider.issuer_url}</span>
           <div class="provider-badges">
-            <span class="badge" class:badge-on={provider.enabled === 1}>
+            <span class={['badge', { 'badge-on': provider.enabled === 1 }]}>
               {provider.enabled ? m.admin_oidc_enabled() : m.admin_oidc_disabled()}
             </span>
             <span class="badge">

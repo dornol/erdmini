@@ -24,10 +24,11 @@
       <div class="coverage-body">
         <div class="coverage-bar-wrapper">
           <div
-            class="coverage-bar"
-            class:green={coverageStats.coveragePercent > 80}
-            class:yellow={coverageStats.coveragePercent > 50 && coverageStats.coveragePercent <= 80}
-            class:red={coverageStats.coveragePercent <= 50}
+            class={['coverage-bar', {
+              green: coverageStats.coveragePercent > 80,
+              yellow: coverageStats.coveragePercent > 50 && coverageStats.coveragePercent <= 80,
+              red: coverageStats.coveragePercent <= 50,
+            }]}
             style="width: {coverageStats.coveragePercent}%"
           ></div>
         </div>
@@ -38,10 +39,11 @@
                 <span class="coverage-group-name">{gb.group}</span>
                 <div class="coverage-minibar-wrapper">
                   <div
-                    class="coverage-minibar"
-                    class:green={gb.percent > 80}
-                    class:yellow={gb.percent > 50 && gb.percent <= 80}
-                    class:red={gb.percent <= 50}
+                    class={['coverage-minibar', {
+                      green: gb.percent > 80,
+                      yellow: gb.percent > 50 && gb.percent <= 80,
+                      red: gb.percent <= 50,
+                    }]}
                     style="width: {gb.percent}%"
                   ></div>
                 </div>

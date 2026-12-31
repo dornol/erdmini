@@ -254,8 +254,7 @@
       <div class="bar-dropdown-menu" role="menu" tabindex="-1" onmouseleave={() => closeDropdown()}>
         {#each VIEW_MODES as vm}
           <button
-            class="bar-dropdown-item"
-            class:bar-dropdown-item-active={canvasState.columnDisplayMode === vm.mode}
+            class={['bar-dropdown-item', { 'bar-dropdown-item-active': canvasState.columnDisplayMode === vm.mode }]}
             role="menuitem"
             onclick={() => { canvasState.columnDisplayMode = vm.mode; closeDropdown(); }}
           >
@@ -284,8 +283,7 @@
       <div class="bar-dropdown-menu" role="menu" tabindex="-1" onmouseleave={() => closeDropdown()}>
         {#each LINE_TYPES as lt}
           <button
-            class="bar-dropdown-item"
-            class:bar-dropdown-item-active={canvasState.lineType === lt.type}
+            class={['bar-dropdown-item', { 'bar-dropdown-item-active': canvasState.lineType === lt.type }]}
             role="menuitem"
             onclick={() => { canvasState.lineType = lt.type; closeDropdown(); }}
           >
@@ -300,8 +298,7 @@
 
   <!-- Show/hide relation lines toggle -->
   <button
-    class="bar-btn bar-btn-icon"
-    class:bar-btn-active={canvasState.showRelationLines}
+    class={['bar-btn bar-btn-icon', { 'bar-btn-active': canvasState.showRelationLines }]}
     onclick={() => (canvasState.showRelationLines = !canvasState.showRelationLines)}
     title={canvasState.showRelationLines ? m.tooltip_hide_fk_lines() : m.tooltip_show_fk_lines()}
   >
@@ -314,8 +311,7 @@
 
   <!-- Show/hide grid toggle -->
   <button
-    class="bar-btn bar-btn-icon"
-    class:bar-btn-active={canvasState.showGrid}
+    class={['bar-btn bar-btn-icon', { 'bar-btn-active': canvasState.showGrid }]}
     onclick={() => (canvasState.showGrid = !canvasState.showGrid)}
     title={canvasState.showGrid ? m.grid_hide() : m.grid_show()}
   >
@@ -329,8 +325,7 @@
 
   <!-- Snap to grid toggle -->
   <button
-    class="bar-btn bar-btn-icon"
-    class:bar-btn-active={canvasState.snapToGrid}
+    class={['bar-btn bar-btn-icon', { 'bar-btn-active': canvasState.snapToGrid }]}
     onclick={() => (canvasState.snapToGrid = !canvasState.snapToGrid)}
     title={canvasState.snapToGrid ? m.tooltip_snap_on() : m.tooltip_snap_off()}
     disabled={permissionStore.isReadOnly}
@@ -360,8 +355,7 @@
       <div class="bar-dropdown-menu" role="menu" tabindex="-1" onmouseleave={() => closeDropdown()}>
         {#each THEMES as t}
           <button
-            class="bar-dropdown-item"
-            class:bar-dropdown-item-active={themeStore.current === t.id}
+            class={['bar-dropdown-item', { 'bar-dropdown-item-active': themeStore.current === t.id }]}
             role="menuitem"
             onclick={() => { themeStore.set(t.id); closeDropdown(); }}
           >
@@ -411,8 +405,7 @@
 
     <!-- Fullscreen / Present toggle -->
     <button
-      class="bar-btn bar-btn-icon"
-      class:bar-btn-active={fullscreenMode}
+      class={['bar-btn bar-btn-icon', { 'bar-btn-active': fullscreenMode }]}
       onclick={() => onfullscreen?.()}
       title={fullscreenMode ? m.fullscreen_exit() : m.toolbar_fullscreen()}
     >

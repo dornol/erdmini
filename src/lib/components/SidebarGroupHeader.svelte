@@ -40,14 +40,13 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="group-header"
-  class:drag-target={dragTarget}
+  class={['group-header', { 'drag-target': dragTarget }]}
   onclick={ontoggle}
   ondragover={(e) => ondragover(e)}
   {ondragleave}
   ondrop={(e) => ondrop(e)}
 >
-  <span class="group-chevron" class:collapsed>▸</span>
+  <span class={['group-chevron', { collapsed }]}>▸</span>
   {#if group.name}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span

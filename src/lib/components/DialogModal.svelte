@@ -57,9 +57,7 @@
           </button>
         {/if}
         <button
-          class="btn"
-          class:btn-danger={isDanger}
-          class:btn-primary={!isDanger}
+          class={['btn', { 'btn-danger': isDanger, 'btn-primary': !isDanger }]}
           bind:this={confirmBtn}
           onclick={onConfirm}
         >
@@ -85,10 +83,11 @@
         </button>
         {#each choiceOpts.choices as c}
           <button
-            class="btn"
-            class:btn-danger={c.variant === 'danger'}
-            class:btn-primary={c.variant === 'primary'}
-            class:btn-default={!c.variant || c.variant === 'default'}
+            class={['btn', {
+              'btn-danger': c.variant === 'danger',
+              'btn-primary': c.variant === 'primary',
+              'btn-default': !c.variant || c.variant === 'default',
+            }]}
             onclick={() => dialogStore.closeChoice(c.key)}
           >
             {c.label}

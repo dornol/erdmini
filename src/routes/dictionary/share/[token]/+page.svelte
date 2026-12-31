@@ -124,9 +124,9 @@
     <div class="filters">
       <input class="search-input" placeholder={m.dict_search()} bind:value={search} />
       <div class="category-filter">
-        <button class="cat-btn" class:active={selectedCategory === undefined} onclick={() => (selectedCategory = undefined)}>{m.dict_all_categories()}</button>
+        <button class={['cat-btn', { active: selectedCategory === undefined }]} onclick={() => (selectedCategory = undefined)}>{m.dict_all_categories()}</button>
         {#each categories as cat}
-          <button class="cat-btn" class:active={selectedCategory === cat} onclick={() => (selectedCategory = cat)}>{cat}</button>
+          <button class={['cat-btn', { active: selectedCategory === cat }]} onclick={() => (selectedCategory = cat)}>{cat}</button>
         {/each}
       </div>
     </div>

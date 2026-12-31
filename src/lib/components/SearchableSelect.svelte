@@ -137,7 +137,7 @@
 
 <svelte:window onmousedown={onWindowMouseDown} onscroll={onWindowScroll} />
 
-<div class="ss-root" class:sm={size === 'sm'} class:md={size === 'md'}>
+<div class={['ss-root', { sm: size === 'sm', md: size === 'md' }]}>
   <button
     class="ss-trigger"
     bind:this={triggerEl}
@@ -147,7 +147,7 @@
     aria-haspopup="listbox"
     aria-expanded={open}
   >
-    <span class="ss-trigger-label" class:placeholder={!selectedLabel}>
+    <span class={['ss-trigger-label', { placeholder: !selectedLabel }]}>
       {selectedLabel || placeholder}
     </span>
     <span class="ss-chevron">▾</span>
@@ -174,9 +174,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_interactive_supports_focus -->
           <div
-            class="ss-item"
-            class:highlighted={idx === highlightIdx}
-            class:selected={opt.value === value}
+            class={['ss-item', { highlighted: idx === highlightIdx, selected: opt.value === value }]}
             role="option"
             aria-selected={opt.value === value}
             onmousedown={(e) => { e.preventDefault(); select(opt.value); }}

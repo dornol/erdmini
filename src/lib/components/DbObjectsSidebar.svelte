@@ -132,7 +132,7 @@
   <!-- Categories -->
   {#each categories as cat (cat)}
     {@const objs = filteredObjects(cat)}
-    <div class="category-group" class:drag-over={dragOverCat === cat}>
+    <div class={['category-group', { 'drag-over': dragOverCat === cat }]}>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="category-header"
@@ -143,7 +143,7 @@
         ondragend={onCatDragEnd}
       >
         <button class="category-toggle" onclick={() => toggleCategory(cat)}>
-          <span class="chevron" class:collapsed={collapsedCategories.has(cat)}>▾</span>
+          <span class={['chevron', { collapsed: collapsedCategories.has(cat) }]}>▾</span>
           {#if renamingCategory === cat}
             <!-- svelte-ignore a11y_autofocus -->
             <input
@@ -174,7 +174,7 @@
           <div class="empty-hint">{m.db_object_no_items()}</div>
         {:else}
           {#each objs as obj (obj.id)}
-            <div class="object-row" class:active={erdStore.selectedDbObjectId === obj.id}>
+            <div class={['object-row', { active: erdStore.selectedDbObjectId === obj.id }]}>
               <button
                 type="button"
                 class="object-item"

@@ -169,7 +169,7 @@
           <td>{t.hasPassword ? '🔒' : '—'}</td>
           <td>
             {#if t.expiresAt}
-              <span class:expired={isExpired(t.expiresAt)}>{new Date(t.expiresAt).toLocaleDateString()}</span>
+              <span class={{ expired: isExpired(t.expiresAt) }}>{new Date(t.expiresAt).toLocaleDateString()}</span>
             {:else}
               {m.dict_share_never()}
             {/if}

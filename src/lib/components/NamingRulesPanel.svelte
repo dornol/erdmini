@@ -163,11 +163,12 @@
         <div class="nr-rule-header">
           <span class="nr-rule-name">{RULE_LABELS[ruleType]()}</span>
           <span
-            class="nr-rule-source"
-            class:nr-source-project={hasOverride}
-            class:nr-source-inherited={isInherited(ruleType)}
-            class:nr-source-locked={isLocked(ruleType)}
-            class:nr-source-disabled={!isEnabled(ruleType) || (namingRuleStore.canOverride(ruleType) && isProjectDisabled(ruleType))}
+            class={['nr-rule-source', {
+              'nr-source-project': hasOverride,
+              'nr-source-inherited': isInherited(ruleType),
+              'nr-source-locked': isLocked(ruleType),
+              'nr-source-disabled': !isEnabled(ruleType) || (namingRuleStore.canOverride(ruleType) && isProjectDisabled(ruleType)),
+            }]}
           >
             {statusLabel(ruleType)}
           </span>

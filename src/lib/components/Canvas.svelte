@@ -390,14 +390,13 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="canvas-viewport"
+  class={['canvas-viewport', { 'hide-grid': !canvasState.showGrid }]}
   bind:this={viewportEl}
   onwheel={onWheel}
   onmousedown={onMouseDown}
   ontouchstart={onTouchStart}
   oncontextmenu={onContextMenu}
   data-theme={themeStore.current}
-  class:hide-grid={!canvasState.showGrid}
   style="cursor: {fkDragStore.active ? 'crosshair' : isMarquee ? 'crosshair' : isSpaceHeld ? (isPanning ? 'grabbing' : 'grab') : isPanning ? 'grabbing' : 'default'}; {gridBgStyle}"
 >
   <div

@@ -54,10 +54,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="table-item"
-  class:table-item-grouped={grouped}
-  class:active
-  class:dragging
+  class={['table-item', { 'table-item-grouped': grouped, active, dragging }]}
   draggable={grouped && !permissionStore.isReadOnly}
   {onclick}
   ondragstart={(e) => ondragstart(e)}

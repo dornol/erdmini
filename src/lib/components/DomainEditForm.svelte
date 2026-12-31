@@ -232,8 +232,7 @@
           {#if supportsMaxLength(formType)}
             <button
               type="button"
-              class="max-toggle"
-              class:active={formLength === 'MAX'}
+              class={['max-toggle', { active: formLength === 'MAX' }]}
               aria-pressed={formLength === 'MAX'}
               title={m.column_length_max_hint()}
               onclick={() => (formLength = formLength === 'MAX' ? undefined : 'MAX')}

@@ -234,8 +234,7 @@
           bind:value={searchQuery}
         />
         <button
-          class="unused-toggle"
-          class:active={showUnusedOnly}
+          class={['unused-toggle', { active: showUnusedOnly }]}
           onclick={() => showUnusedOnly = !showUnusedOnly}
           title={m.domain_show_unused_only()}
         >

@@ -67,7 +67,7 @@
 </script>
 
 {#if obj}
-  <aside class="db-object-editor" class:readonly={permissionStore.isReadOnly} class:resizing style="width:{panelWidth}px">
+  <aside class={['db-object-editor', { readonly: permissionStore.isReadOnly, resizing }]} style="width:{panelWidth}px">
     {#if permissionStore.isReadOnly}
       <div class="readonly-notice">{m.label_read_only()}</div>
     {/if}

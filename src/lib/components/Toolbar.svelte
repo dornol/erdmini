@@ -218,9 +218,8 @@
 
       {#if !isServerMode}
         <button
-          class="btn-secondary btn-share"
+          class={['btn-secondary btn-share', { copied: shareStatus === 'copied' }]}
           data-testid="copy-share-link"
-          class:copied={shareStatus === 'copied'}
           onclick={shareLink}
         >
           {shareStatus === 'copied' ? m.share_copied() : m.share_link()}

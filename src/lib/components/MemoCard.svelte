@@ -230,11 +230,8 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="memo-card"
+  class={['memo-card', { selected: isSelected, locked: memo.locked, editing: isEditing }]}
   data-testid="memo-card"
-  class:selected={isSelected}
-  class:locked={memo.locked}
-  class:editing={isEditing}
   draggable="false"
   style="left:{memo.position.x}px; top:{memo.position.y}px; width:{memo.width}px; height:{memo.height}px; background:{colors.bg}; cursor:{memo.locked ? 'default' : isDragging ? 'grabbing' : 'default'}; z-index:{isHovered ? 20 : isSelected ? 10 : 1}"
   ondragstart={(e) => e.preventDefault()}
@@ -295,8 +292,7 @@
     <div class="memo-colors">
       {#each Object.keys(MEMO_COLORS) as c}
         <button
-          class="color-dot"
-          class:active={c === (memo.color ?? 'yellow')}
+          class={['color-dot', { active: c === (memo.color ?? 'yellow') }]}
           style="background:{MEMO_COLORS[c].header}"
           onclick={(e) => onColorClick(e, c)}
           aria-label={c}

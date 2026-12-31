@@ -94,7 +94,7 @@
           <td class="nowrap">{t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '-'}</td>
           <td class="nowrap">
             {#if t.expiresAt}
-              <span class:expired={isExpired(t.expiresAt)}>
+              <span class={{ expired: isExpired(t.expiresAt) }}>
                 {new Date(t.expiresAt).toLocaleDateString()}
               </span>
             {:else}

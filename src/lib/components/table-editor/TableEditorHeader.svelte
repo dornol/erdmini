@@ -71,8 +71,7 @@
     }}
   >{table.id}</button>
   <button
-    class="lock-btn"
-    class:locked={table.locked}
+    class={['lock-btn', { locked: table.locked }]}
     title={table.locked ? m.label_unlock_position() : m.label_lock_position()}
     onclick={() => {
       const t = erdStore.schema.tables.find((tt) => tt.id === table.id);

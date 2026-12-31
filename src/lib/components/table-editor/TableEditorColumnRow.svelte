@@ -38,10 +38,8 @@
   role="option"
   tabindex="0"
   aria-selected="false"
-  class="col-row"
+  class={['col-row', { 'drag-over': dragOverIdx === idx, dragging: dragColId === col.id }]}
   data-testid="column-row"
-  class:drag-over={dragOverIdx === idx}
-  class:dragging={dragColId === col.id}
   draggable="true"
   ondragstart={(e) => ondragstart(e, col.id)}
   ondragover={(e) => ondragover(e, idx)}

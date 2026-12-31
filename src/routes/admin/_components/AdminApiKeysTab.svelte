@@ -235,7 +235,7 @@
             <td>{key.last_used_at ? new Date(key.last_used_at).toLocaleString() : m.admin_api_keys_never()}</td>
             <td>
               {#if key.expires_at}
-                <span class:expired={new Date(key.expires_at) < new Date()}>
+                <span class={{ expired: new Date(key.expires_at) < new Date() }}>
                   {new Date(key.expires_at).toLocaleDateString()}
                 </span>
               {:else}

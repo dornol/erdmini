@@ -40,8 +40,7 @@
     >
       {#each Object.entries(LOCALE_LABELS) as [locale, label]}
         <button
-          class="dropdown-item"
-          class:active={languageStore.current === locale}
+          class={['dropdown-item', { active: languageStore.current === locale }]}
           role="menuitem"
           onclick={() => changeLocale(locale as Locale)}
         >

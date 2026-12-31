@@ -203,8 +203,7 @@
         <!-- Top bar: project name + close button -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="fullscreen-topbar"
-          class:fullscreen-topbar-hidden={!fullscreen.barVisible}
+          class={['fullscreen-topbar', { 'fullscreen-topbar-hidden': !fullscreen.barVisible }]}
           onmouseenter={fullscreen.showBar}
         >
           <span class="fullscreen-project-name">{projectStore.activeProject?.name ?? 'Project'}</span>

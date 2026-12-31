@@ -128,8 +128,7 @@
     >
       {#each projectStore.index.projects as proj (proj.id)}
         <div
-          class="project-item"
-          class:active={proj.id === projectStore.index.activeProjectId}
+          class={['project-item', { active: proj.id === projectStore.index.activeProjectId }]}
         >
           {#if renamingId === proj.id}
             <!-- svelte-ignore a11y_autofocus -->

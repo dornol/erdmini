@@ -249,8 +249,7 @@
                 {#if supportsMaxLength(col.type)}
                   <button
                     type="button"
-                    class="max-toggle"
-                    class:active={col.length === 'MAX'}
+                    class={['max-toggle', { active: col.length === 'MAX' }]}
                     aria-pressed={col.length === 'MAX'}
                     title={m.column_length_max_hint()}
                     disabled={permissionStore.isReadOnly}
@@ -345,8 +344,7 @@
                 <div class="preset-dropdown">
                   {#each currentPresets as preset, pi}
                     <button
-                      class="preset-item"
-                      class:preset-highlighted={pi === presetIdx}
+                      class={['preset-item', { 'preset-highlighted': pi === presetIdx }]}
                       onclick={() => { onChange('defaultValue', preset === 'NULL' ? undefined : preset); presetOpen = false; presetIdx = -1; }}
                     >{preset}</button>
                   {/each}

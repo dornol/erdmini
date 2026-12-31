@@ -48,8 +48,7 @@
   <div class="snippet-tabs">
     {#each SNIPPET_TABS as tab}
       <button
-        class="snippet-tab"
-        class:active={activeSnippet === tab.id}
+        class={['snippet-tab', { active: activeSnippet === tab.id }]}
         onclick={() => { activeSnippet = tab.id; snippetCopied = false; }}
       >{tab.label}</button>
     {/each}

@@ -141,7 +141,7 @@
                         <div class="member-row">
                           <span class="member-name">{member.display_name}</span>
                           {#if member.username}<span class="member-username">({member.username})</span>{/if}
-                          <span class="badge" class:badge-admin={member.permission === 'owner'}>{member.permission}</span>
+                          <span class={['badge', { 'badge-admin': member.permission === 'owner' }]}>{member.permission}</span>
                         </div>
                       {/each}
                     </div>

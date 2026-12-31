@@ -145,18 +145,15 @@
       <div class="source-section">
         <div class="source-tabs">
           <button
-            class="source-tab"
-            class:active={sourceMode === 'history'}
+            class={['source-tab', { active: sourceMode === 'history' }]}
             onclick={() => (sourceMode = 'history')}
           >{m.diff_from_history()}</button>
           <button
-            class="source-tab"
-            class:active={sourceMode === 'file'}
+            class={['source-tab', { active: sourceMode === 'file' }]}
             onclick={() => (sourceMode = 'file')}
           >{m.diff_from_file()}</button>
           <button
-            class="source-tab"
-            class:active={sourceMode === 'snapshot'}
+            class={['source-tab', { active: sourceMode === 'snapshot' }]}
             onclick={() => (sourceMode = 'snapshot')}
           >{m.diff_from_snapshot()}</button>
         </div>

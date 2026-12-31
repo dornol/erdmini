@@ -75,43 +75,43 @@
   </header>
 
   <div class="tabs">
-    <button class="tab" class:active={activeTab === 'users'} onclick={() => (activeTab = 'users')}>
+    <button class={['tab', { active: activeTab === 'users' }]} onclick={() => (activeTab = 'users')}>
       {m.admin_tab_users()} ({users.length})
       {#if pendingCount > 0}
         <span class="tab-badge">{pendingCount}</span>
       {/if}
     </button>
-    <button class="tab" class:active={activeTab === 'groups'} onclick={() => (activeTab = 'groups')}>
+    <button class={['tab', { active: activeTab === 'groups' }]} onclick={() => (activeTab = 'groups')}>
       {m.admin_tab_groups()} ({groups.length})
     </button>
-    <button class="tab" class:active={activeTab === 'oidc'} onclick={() => (activeTab = 'oidc')}>
+    <button class={['tab', { active: activeTab === 'oidc' }]} onclick={() => (activeTab = 'oidc')}>
       {m.admin_tab_oidc()} ({providers.length})
     </button>
-    <button class="tab" class:active={activeTab === 'ldap'} onclick={() => (activeTab = 'ldap')}>
+    <button class={['tab', { active: activeTab === 'ldap' }]} onclick={() => (activeTab = 'ldap')}>
       {m.admin_tab_ldap()} ({ldapProviders.length})
     </button>
-    <button class="tab" class:active={activeTab === 'api-keys'} onclick={() => (activeTab = 'api-keys')}>
+    <button class={['tab', { active: activeTab === 'api-keys' }]} onclick={() => (activeTab = 'api-keys')}>
       {m.admin_tab_api_keys()} ({apiKeys.length})
     </button>
-    <button class="tab" class:active={activeTab === 'embeds'} onclick={() => (activeTab = 'embeds')}>
+    <button class={['tab', { active: activeTab === 'embeds' }]} onclick={() => (activeTab = 'embeds')}>
       {m.admin_tab_embeds()} ({embedCount})
     </button>
-    <button class="tab" class:active={activeTab === 'dictionary'} onclick={() => (activeTab = 'dictionary')}>
+    <button class={['tab', { active: activeTab === 'dictionary' }]} onclick={() => (activeTab = 'dictionary')}>
       {m.admin_tab_dictionary()}
     </button>
-    <button class="tab" class:active={activeTab === 'naming-rules'} onclick={() => (activeTab = 'naming-rules')}>
+    <button class={['tab', { active: activeTab === 'naming-rules' }]} onclick={() => (activeTab = 'naming-rules')}>
       {m.admin_tab_naming_rules()}
     </button>
-    <button class="tab" class:active={activeTab === 'projects'} onclick={() => (activeTab = 'projects')}>
+    <button class={['tab', { active: activeTab === 'projects' }]} onclick={() => (activeTab = 'projects')}>
       {m.admin_tab_projects()} ({projectCount})
     </button>
-    <button class="tab" class:active={activeTab === 'branding'} onclick={() => (activeTab = 'branding')}>
+    <button class={['tab', { active: activeTab === 'branding' }]} onclick={() => (activeTab = 'branding')}>
       {m.admin_tab_branding()}
     </button>
-    <button class="tab" class:active={activeTab === 'backup'} onclick={() => (activeTab = 'backup')}>
+    <button class={['tab', { active: activeTab === 'backup' }]} onclick={() => (activeTab = 'backup')}>
       {m.admin_tab_backup()}
     </button>
-    <button class="tab" class:active={activeTab === 'audit-log'} onclick={() => (activeTab = 'audit-log')}>
+    <button class={['tab', { active: activeTab === 'audit-log' }]} onclick={() => (activeTab = 'audit-log')}>
       {m.admin_tab_audit_log()}
     </button>
   </div>

@@ -95,8 +95,7 @@
         <div class="search-hints-title">{m.search_hint_title()}</div>
         {#each SEARCH_PREFIXES as prefix, i}
           <button
-            class="search-hint-item"
-            class:hint-active={hintIndex === i}
+            class={['search-hint-item', { 'hint-active': hintIndex === i }]}
             onmousedown={(e) => {
               e.preventDefault();
               onsearchchange?.(prefix.key);
@@ -119,8 +118,7 @@
     {sortBy === 'creation' ? m.sidebar_sort_creation() : m.sidebar_sort_name()}
   </button>
   <button
-    class="sort-btn"
-    class:active-mode={viewMode === 'group'}
+    class={['sort-btn', { 'active-mode': viewMode === 'group' }]}
     title={m.sidebar_group_by()}
     onclick={toggleViewMode}
   >

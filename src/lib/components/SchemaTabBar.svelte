@@ -152,8 +152,7 @@
 <div class="schema-tab-bar">
   <span class="schema-label">Schema</span>
   <button
-    class="schema-tab"
-    class:active={canvasState.activeSchema === '(all)'}
+    class={['schema-tab', { active: canvasState.activeSchema === '(all)' }]}
     onclick={() => switchSchema('(all)')}
   >
     {m.schema_tab_all()}
@@ -162,8 +161,7 @@
   {#each (erdStore.schema.schemas ?? []) as schemaName (schemaName)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="schema-tab-wrapper"
-      class:drop-before={dropTarget === schemaName}
+      class={['schema-tab-wrapper', { 'drop-before': dropTarget === schemaName }]}
       draggable={!permissionStore.isReadOnly && renamingSchema !== schemaName}
       ondragstart={(e) => onDragStart(schemaName, e)}
       ondragover={(e) => onDragOver(schemaName, e)}
@@ -182,9 +180,7 @@
         />
       {:else}
         <button
-          class="schema-tab"
-          class:active={canvasState.activeSchema === schemaName}
-          class:dragging={dragSchema === schemaName}
+          class={['schema-tab', { active: canvasState.activeSchema === schemaName, dragging: dragSchema === schemaName }]}
           onclick={() => switchSchema(schemaName)}
           ondblclick={(e) => startRename(schemaName, e)}
         >

@@ -24,8 +24,7 @@
 
 <div class="dropdown-wrap">
   <button
-    class="btn-secondary btn-tools"
-    class:tools-active={false}
+    class={['btn-secondary btn-tools', { 'tools-active': false }]}
     onclick={ontoggle}
     aria-expanded={open}
     aria-haspopup="menu"

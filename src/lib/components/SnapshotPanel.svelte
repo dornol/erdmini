@@ -97,9 +97,9 @@
   {/if}
 
   <div class="snapshot-filter">
-    <button class="filter-btn" class:active={filter === 'all'} onclick={() => filter = 'all'}>{m.snapshot_filter_all()}</button>
-    <button class="filter-btn" class:active={filter === 'manual'} onclick={() => filter = 'manual'}>{m.snapshot_filter_manual()}</button>
-    <button class="filter-btn" class:active={filter === 'auto'} onclick={() => filter = 'auto'}>{m.snapshot_filter_auto()}</button>
+    <button class={['filter-btn', { active: filter === 'all' }]} onclick={() => filter = 'all'}>{m.snapshot_filter_all()}</button>
+    <button class={['filter-btn', { active: filter === 'manual' }]} onclick={() => filter = 'manual'}>{m.snapshot_filter_manual()}</button>
+    <button class={['filter-btn', { active: filter === 'auto' }]} onclick={() => filter = 'auto'}>{m.snapshot_filter_auto()}</button>
   </div>
 
   <div class="snapshot-body">

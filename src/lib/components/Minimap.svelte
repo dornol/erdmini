@@ -162,8 +162,7 @@
     {/each}
     {#each miniTables as mt (mt.id)}
       <div
-        class="mini-table"
-        class:active={mt.active}
+        class={['mini-table', { active: mt.active }]}
         style="left:{mt.x}px; top:{mt.y}px; width:{mt.w}px; height:{mt.h}px;{mt.dotColor ? ` background:${mt.dotColor}` : ''}"
       ></div>
     {/each}

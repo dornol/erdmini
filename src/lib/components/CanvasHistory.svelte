@@ -62,8 +62,7 @@
       </svg>
     </button>
     <button
-      class="hist-btn"
-      class:active={panelOpen}
+      class={['hist-btn', { active: panelOpen }]}
       onclick={() => (panelOpen = !panelOpen)}
       title={m.history_title()}
     >

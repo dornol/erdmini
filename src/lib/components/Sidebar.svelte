@@ -348,14 +348,14 @@
     </svg>
   </button>
 {:else}
-  <aside class="sidebar" class:resizing style="width:{sidebarWidth}px">
+  <aside class={['sidebar', { resizing }]} style="width:{sidebarWidth}px">
     <div class="sidebar-header">
       <div class="header-top-row">
         <div class="sidebar-tabs">
-          <button class="sidebar-tab" class:active={activeTab === 'tables'} onclick={() => (activeTab = 'tables')}>
+          <button class={['sidebar-tab', { active: activeTab === 'tables' }]} onclick={() => (activeTab = 'tables')}>
             {m.sidebar_tab_tables()} <span class="count">{erdStore.schema.tables.length}</span>
           </button>
-          <button class="sidebar-tab" class:active={activeTab === 'objects'} onclick={() => (activeTab = 'objects')}>
+          <button class={['sidebar-tab', { active: activeTab === 'objects' }]} onclick={() => (activeTab = 'objects')}>
             {m.sidebar_tab_objects()} <span class="count">{erdStore.schema.dbObjects?.length ?? 0}</span>
           </button>
         </div>
@@ -373,7 +373,7 @@
             <button class="bulk-edit-btn" onclick={() => onbulkedit?.()}>
               {m.bulk_edit_title()}({erdStore.selectedTableIds.size})
             </button>
-            <button class="bulk-lock-btn" class:locked={allSelectedLocked} onclick={bulkToggleLock}>
+            <button class={['bulk-lock-btn', { locked: allSelectedLocked }]} onclick={bulkToggleLock}>
               {allSelectedLocked ? m.sidebar_bulk_unlock({ count: erdStore.selectedTableIds.size }) : m.sidebar_bulk_lock({ count: erdStore.selectedTableIds.size })}
             </button>
           {/if}
@@ -474,8 +474,7 @@
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
-              class="memo-item"
-              class:active={erdStore.selectedMemoIds.has(memo.id)}
+              class={['memo-item', { active: erdStore.selectedMemoIds.has(memo.id) }]}
               onclick={() => {
                 erdStore.selectedTableId = null;
                 erdStore.selectedTableIds = new Set();

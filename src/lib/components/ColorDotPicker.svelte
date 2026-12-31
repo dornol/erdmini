@@ -11,10 +11,9 @@
   let { value, onchange, size = 'md' }: Props = $props();
 </script>
 
-<div class="color-dots" class:sm={size === 'sm'}>
+<div class={['color-dots', { sm: size === 'sm' }]}>
   <button
-    class="color-dot color-dot-none"
-    class:active={!value}
+    class={['color-dot color-dot-none', { active: !value }]}
     title={m.table_color_none()}
     onclick={() => onchange(undefined)}
   >
@@ -22,8 +21,7 @@
   </button>
   {#each TABLE_COLOR_IDS as colorId}
     <button
-      class="color-dot"
-      class:active={value === colorId}
+      class={['color-dot', { active: value === colorId }]}
       style="background:{TABLE_COLORS[colorId].dot}"
       title={colorId}
       onclick={() => onchange(colorId)}

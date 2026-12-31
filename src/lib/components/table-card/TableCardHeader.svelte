@@ -79,7 +79,7 @@
         <span class="chip-pin">📌</span>
         <span class="chip-content">{mm.content.slice(0, 20) || m.memo_empty()}</span>
         <span class="chip-tooltip" role="tooltip">
-          <span class="chip-tt-content" class:empty={!mm.content}>{memoText}</span>
+          <span class={['chip-tt-content', { empty: !mm.content }]}>{memoText}</span>
           {#if !permissionStore.isReadOnly}
             <span class="chip-tt-hint">{m.memo_detach()}</span>
           {/if}
@@ -116,8 +116,7 @@
   {#if schemas.length > 0}
     <div class="schema-selector">
       <button
-        class="schema-badge-btn"
-        class:assigned={!!table.schema}
+        class={['schema-badge-btn', { assigned: !!table.schema }]}
         onmousedown={(e) => e.stopPropagation()}
         onclick={(e) => { e.stopPropagation(); if (!permissionStore.isReadOnly) onschematoggle(); }}
         title={table.schema ? `Schema: ${table.schema} — click to change` : 'Assign to schema'}
@@ -133,8 +132,7 @@
         <div class="schema-dropdown" onmousedown={(e) => e.stopPropagation()}>
           {#each schemas as s}
             <button
-              class="schema-option"
-              class:active={table.schema === s}
+              class={['schema-option', { active: table.schema === s }]}
               onclick={() => onschemaassign(s)}
             >{s}</button>
           {/each}

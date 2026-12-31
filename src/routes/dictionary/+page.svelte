@@ -459,7 +459,7 @@
         <button class="btn-sm" onclick={exportWordsJson}>JSON</button>
       </div>
       {#if isAdmin}
-        <button class="btn-sm" class:btn-sm-active={showShare} onclick={() => (showShare = !showShare)}>{m.dict_share_title()}</button>
+        <button class={['btn-sm', { 'btn-sm-active': showShare }]} onclick={() => (showShare = !showShare)}>{m.dict_share_title()}</button>
       {/if}
     </div>
   </div>
@@ -580,7 +580,7 @@
                 <td>{t.hasPassword ? '🔒' : '—'}</td>
                 <td>
                   {#if t.expiresAt}
-                    <span class:expired={new Date(t.expiresAt) < new Date()}>{new Date(t.expiresAt).toLocaleDateString()}</span>
+                    <span class={{ expired: new Date(t.expiresAt) < new Date() }}>{new Date(t.expiresAt).toLocaleDateString()}</span>
                   {:else}
                     {m.dict_share_never()}
                   {/if}
@@ -684,10 +684,10 @@
     </div>
     {#if categories.length > 0}
       <div class="filter-pills">
-        <button class="pill" class:active={selectedCategory === undefined} onclick={() => selectCategory(undefined)}>{m.dict_all_categories()}</button>
-        <button class="pill" class:active={selectedCategory === ''} onclick={() => selectCategory('')}>{m.dict_uncategorized()}</button>
+        <button class={['pill', { active: selectedCategory === undefined }]} onclick={() => selectCategory(undefined)}>{m.dict_all_categories()}</button>
+        <button class={['pill', { active: selectedCategory === '' }]} onclick={() => selectCategory('')}>{m.dict_uncategorized()}</button>
         {#each categories as cat}
-          <button class="pill" class:active={selectedCategory === cat} onclick={() => selectCategory(cat)}>{cat}</button>
+          <button class={['pill', { active: selectedCategory === cat }]} onclick={() => selectCategory(cat)}>{cat}</button>
         {/each}
       </div>
     {/if}

@@ -213,7 +213,7 @@
           <div class="loading">Loading...</div>
         {:else}
           {#each apiKeys as key}
-            <div class="key-row" class:key-row-editing={editingKeyId === key.id}>
+            <div class={['key-row', { 'key-row-editing': editingKeyId === key.id }]}>
               <div class="key-info">
                 <span class="key-name">{key.name}</span>
                 <span class="key-detail">
@@ -222,7 +222,7 @@
                     · Last used: {new Date(key.last_used_at).toLocaleString()}
                   {/if}
                   {#if key.expires_at}
-                    · Expires: <span class:expired={new Date(key.expires_at) < new Date()}>
+                    · Expires: <span class={{ expired: new Date(key.expires_at) < new Date() }}>
                       {new Date(key.expires_at).toLocaleDateString()}
                     </span>
                   {/if}

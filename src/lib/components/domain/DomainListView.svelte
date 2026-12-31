@@ -131,7 +131,7 @@
               {#if editingId !== domain.id}
                 <!-- Display row -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
-                <tr class="display-row" class:unused={usageCount === 0} onclick={() => onRowClick(domain)}>
+                <tr class={['display-row', { unused: usageCount === 0 }]} onclick={() => onRowClick(domain)}>
                   <td class="td-group">{domain.group ?? ''}</td>
                   <td class="td-name" style="padding-left: {10 + (depthMap.get(domain.id) ?? 0) * 20}px">
                     {#if domain.parentId}

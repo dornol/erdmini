@@ -111,7 +111,7 @@
 </script>
 
 {#if selectedTable}
-  <aside class="editor" data-testid="table-editor" class:readonly={permissionStore.isReadOnly}>
+  <aside class={['editor', { readonly: permissionStore.isReadOnly }]} data-testid="table-editor">
     {#if permissionStore.isReadOnly}
       <div class="readonly-notice">{m.label_read_only()}</div>
     {/if}

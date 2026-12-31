@@ -169,7 +169,7 @@
   <h2>{m.admin_ldap_title()}</h2>
 
   {#each providers as provider}
-    <div class="provider-card" class:provider-card-editing={editingProvider === provider.id}>
+    <div class={['provider-card', { 'provider-card-editing': editingProvider === provider.id }]}>
       {#if editingProvider === provider.id}
         <div class="ldap-form">
           <div class="ldap-form-group">
@@ -274,7 +274,7 @@
           <span class="provider-detail">{provider.server_url}</span>
           <span class="provider-detail">{provider.user_search_base}</span>
           <div class="provider-badges">
-            <span class="badge" class:badge-on={provider.enabled === 1}>
+            <span class={['badge', { 'badge-on': provider.enabled === 1 }]}>
               {provider.enabled ? m.admin_ldap_enabled() : m.admin_ldap_disabled()}
             </span>
             <span class="badge">

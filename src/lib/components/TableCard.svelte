@@ -258,13 +258,14 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="table-card"
+  class={['table-card', {
+    selected: isSelected,
+    locked: table.locked,
+    'fk-dragging': fkDragStore.active,
+    'memo-drop-target': isMemoDragTarget,
+    'flash-new': isNew,
+  }]}
   data-testid="table-card"
-  class:selected={isSelected}
-  class:locked={table.locked}
-  class:fk-dragging={fkDragStore.active}
-  class:memo-drop-target={isMemoDragTarget}
-  class:flash-new={isNew}
   draggable="false"
   data-table-id={table.id}
   bind:offsetWidth={cardWidth}
