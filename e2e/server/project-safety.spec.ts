@@ -177,3 +177,49 @@ test('the last active admin cannot be deactivated', async () => {
   expect((await admin.put(`/api/admin/users/${adminId}`, { data: { status: 'pending' } })).status()).toBe(400);
   expect((await admin.get('/api/admin/users')).status()).toBe(200);
 });
+
+async function renameTable(page: Page, name: string) {
+  await page.getByTestId('table-card').click();
+  await page.getByTestId('table-name-input').fill(name);
+  await page.getByTestId('table-name-input').press('Enter');
+}
+
+for (const leave of ['reload', 'close', 'another page'] as const) {
+  test(`an edit made right before leaving by ${leave} is kept`, async ({ page, context }) => {
+    const { ids } = await userWithProjects(page, 1);
+    const stored = async () => (await (await context.request.get(`/api/storage/schemas/${ids[0]}`)).json()).tables.map((t: { name: string }) => t.name);
+    await page.goto('/');
+    await expect(page.getByTestId('table-card')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await renameTable(page, 'last_edit');
+    if (leave === 'reload') await page.reload();
+    else if (leave === 'close') await page.close({ runBeforeUnload: true });
+    else await page.goto('/dictionary');
+    await expect.poll(stored).toEqual(['last_edit']);
+  });
+}
+
+test('leaving with a large unsaved project asks first and saves meanwhile', async ({ page }) => {
+  const { ids } = await userWithProjects(page, 1);
+  const path = `/api/storage/schemas/${ids[0]}`;
+  const stored = async () => (await (await page.request.get(path)).json()).tables[0].name;
+  const large = schema('large');
+  expect((await page.request.put(path, { data: { ...large, tables: [{ ...large.tables[0], comment: 'x'.repeat(200_000) }] } })).ok()).toBeTruthy();
+  const asked: string[] = [];
+  page.on('dialog', async (dialog) => {
+    asked.push(dialog.type());
+    await expect.poll(stored).toBe('large_edit');
+    await dialog.accept();
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('table-card')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await renameTable(page, 'large_edit');
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+  await expect(page.getByTestId('table-card')).toContainText('large_edit');
+  await page.waitForLoadState('networkidle');
+  // Nothing is unsaved now, so leaving does not ask.
+  await page.reload();
+  expect(asked).toHaveLength(1);
+});

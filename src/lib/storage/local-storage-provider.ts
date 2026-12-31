@@ -145,6 +145,8 @@ export class LocalStorageProvider implements StorageProvider {
 				new Promise<void>((resolve, reject) => {
 					const tx = db.transaction(storeName, 'readwrite');
 					tx.objectStore(storeName).put(value, key);
+					// Without this, closing the page can abort a write that was already queued.
+					tx.commit();
 					tx.oncomplete = () => resolve();
 					tx.onerror = () => reject(tx.error);
 				})

@@ -251,4 +251,61 @@ describe('ProjectStore with server ownership rules', () => {
     expect(projectStore.previewing).toBe(false);
     expect(shown()).toEqual(['table_a']);
   });
+
+  describe('leaving the page', () => {
+    const saves = () => vi.spyOn(provider, 'saveSchema');
+
+    it('has nothing to store after opening or saving a project', async () => {
+      provider.seed('a');
+      await projectStore.init(provider);
+      const save = saves();
+      expect(projectStore.hasUnsavedEdits).toBe(false);
+      projectStore.saveOnExit();
+      expect(save).not.toHaveBeenCalled();
+      erdStore.addTable();
+      expect(projectStore.hasUnsavedEdits).toBe(true);
+      await projectStore.saveCurrentSchema();
+      expect(projectStore.hasUnsavedEdits).toBe(false);
+    });
+
+    it('sends the latest edit at once, even while an older save is in flight', async () => {
+      provider.seed('a');
+      await projectStore.init(provider);
+      let finish = () => {};
+      const save = saves().mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+      erdStore.addTable();
+      const older = projectStore.saveCurrentSchema();
+      erdStore.addTable();
+      projectStore.saveOnExit();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(save).toHaveBeenLastCalledWith('a', expect.objectContaining({ tables: expect.any(Array) }), true);
+      expect(stored(provider, 'a')).toHaveLength(3);
+      finish();
+      await older;
+    });
+
+    it('never stores a previewed share link', async () => {
+      provider.seed('a');
+      await projectStore.init(provider);
+      await projectStore.previewSchema(schemaWith('shared'));
+      const save = saves();
+      projectStore.saveOnExit();
+      expect(save).not.toHaveBeenCalled();
+      expect(projectStore.closingLosesEdits).toBe(false);
+    });
+
+    it('warns only about unsaved edits over the limit of the storage', async () => {
+      provider.seed('a');
+      await projectStore.init(provider);
+      const limited = provider as StorageProvider & { exitSaveLimit?: number };
+      limited.exitSaveLimit = 10;
+      expect(projectStore.closingLosesEdits).toBe(false);
+      erdStore.addTable();
+      expect(projectStore.closingLosesEdits).toBe(true);
+      limited.exitSaveLimit = 1_000_000;
+      expect(projectStore.closingLosesEdits).toBe(false);
+      limited.exitSaveLimit = undefined;
+      expect(projectStore.closingLosesEdits).toBe(false);
+    });
+  });
 });

@@ -3,6 +3,9 @@ import type { CanvasData, StorageProvider } from './types';
 import { appPath } from '#lib/utils/paths.ts';
 
 export class ServerStorageProvider implements StorageProvider {
+  // Browsers reject keepalive requests over 64 KiB, counting all that are in flight.
+  readonly exitSaveLimit = 60_000;
+
   async loadIndex(): Promise<ProjectIndex | null> {
     const res = await fetch(appPath('/api/storage/index'));
     if (res.status === 404) return null;
@@ -28,11 +31,13 @@ export class ServerStorageProvider implements StorageProvider {
     return (await res.json()) as ERDSchema;
   }
 
-  async saveSchema(projectId: string, schema: ERDSchema): Promise<void> {
+  async saveSchema(projectId: string, schema: ERDSchema, leaving = false): Promise<void> {
+    const body = JSON.stringify(schema);
     const res = await fetch(appPath(`/api/storage/schemas/${encodeURIComponent(projectId)}`), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(schema),
+      body,
+      ...(leaving && new Blob([body]).size <= this.exitSaveLimit && { keepalive: true }),
     });
     if (!res.ok) {
       throw new Error(`Failed to save schema (${res.status})`);

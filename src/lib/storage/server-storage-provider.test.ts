@@ -133,6 +133,18 @@ describe('ServerStorageProvider', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
+      expect(mockFetch.mock.calls[0][1].keepalive).toBeUndefined();
+    });
+
+    it('outlives the page only when leaving with a body browsers accept', async () => {
+      mockFetch.mockResolvedValue(jsonResponse({ ok: true }));
+      await provider.saveSchema('proj1', emptySchema(), true);
+      expect(mockFetch.mock.calls[0][1].keepalive).toBe(true);
+
+      // 3 bytes per character in UTF-8: under the limit in characters, over it in bytes.
+      const large = { ...emptySchema(), createdAt: '가'.repeat(30_000) };
+      await provider.saveSchema('proj1', large, true);
+      expect(mockFetch.mock.calls[1][1].keepalive).toBeUndefined();
     });
   });
 

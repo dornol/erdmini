@@ -84,3 +84,17 @@ test('closing every tab and restarting the browser retains independent projects,
     expect((await savedSchema(page, a))?.tables[1].foreignKeys[0]).toEqual(schema.tables[1].foreignKeys[0]);
   } finally { await context?.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+for (const leave of ['reload', 'close'] as const) {
+  test(`an edit made right before leaving by ${leave} is kept`, async ({ page, context }) => {
+    await page.goto('/'); await page.getByTestId('create-project').click();
+    await page.getByTestId('empty-add-table').click();
+    await page.getByTestId('table-name-input').fill('first'); await page.getByTestId('table-name-input').press('Enter');
+    await expect.poll(async () => (await savedSchema(page))?.tables[0]?.name).toBe('first');
+    await page.getByTestId('table-name-input').fill('last_edit'); await page.getByTestId('table-name-input').press('Enter');
+    let next = page;
+    if (leave === 'reload') await page.reload();
+    else { next = await context.newPage(); await page.close({ runBeforeUnload: true }); await next.goto('/'); }
+    await expect(next.getByTestId('table-card').locator('.table-name')).toHaveText('last_edit');
+  });
+}

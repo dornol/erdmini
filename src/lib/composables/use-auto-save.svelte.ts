@@ -61,8 +61,43 @@ export function useAutoSave(): () => void {
     }, 300);
   });
 
+  // Edits wait 300ms for the autosave, so save them at once when the page goes away.
+  let closing = false;
+  const saveNow = () => {
+    if (!permissionStore.isReadOnly && projectStore.hasUnsavedEdits) void projectStore.saveCurrentSchema();
+  };
+  const onBeforeUnload = (e: BeforeUnloadEvent) => {
+    if (permissionStore.isReadOnly || !projectStore.closingLosesEdits) return;
+    // Let the browser ask before leaving; the save usually finishes meanwhile.
+    saveNow();
+    e.preventDefault();
+  };
+  const onPageHide = () => {
+    closing = true;
+    if (!permissionStore.isReadOnly) projectStore.saveOnExit();
+  };
+  const onPageShow = () => { closing = false; };
+  // Mobile browsers may end a hidden tab without any further event.
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden' && !closing) saveNow();
+  };
+  $effect(() => {
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  });
+
   return () => {
     clearTimeout(saveTimer);
     clearTimeout(canvasSaveTimer);
+    // Another page of the app is opening.
+    saveNow();
   };
 }

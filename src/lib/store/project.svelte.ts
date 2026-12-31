@@ -223,14 +223,49 @@ class ProjectStore {
     return { id, opVersion: erdStore._opVersion, content: JSON.stringify(content) };
   }
 
+  private isStored(current: { id: string; opVersion: number; content: string }) {
+    // The version catches local edits that end at the same content, such as undoing a sync.
+    return this._stored?.id === current.id && this._stored.opVersion === current.opVersion
+      && this._stored.content === current.content;
+  }
+
+  /** The open project if it has edits storage does not have yet. */
+  private unsavedProject() {
+    const id = this.index.activeProjectId;
+    if (!id || !this.safeToSave) return null;
+    const schema = $state.snapshot(erdStore.schema) as ERDSchema;
+    const current = this.currentState(id, schema);
+    return this.isStored(current) ? null : { id, schema, current };
+  }
+
+  get hasUnsavedEdits(): boolean {
+    return this.unsavedProject() !== null;
+  }
+
+  /** True when the unsaved edits are too large to store while the page closes. */
+  get closingLosesEdits(): boolean {
+    const unsaved = this.unsavedProject();
+    const limit = this.provider?.exitSaveLimit;
+    return !!unsaved && limit !== undefined && new Blob([JSON.stringify(unsaved.schema)]).size > limit;
+  }
+
+  /** Store unsaved edits while the page closes. It cannot wait for a save already in flight. */
+  saveOnExit(): void {
+    const unsaved = this.unsavedProject();
+    if (!unsaved) return;
+    // The page may come back from the back/forward cache, so record the result.
+    this.provider.saveSchema(unsaved.id, unsaved.schema, true).then(
+      () => { this._stored = unsaved.current; },
+      () => { this.storageFull = true; },
+    );
+  }
+
   private async saveProjectState(id: string) {
     try {
       const schema = $state.snapshot(erdStore.schema) as ERDSchema;
       const current = this.currentState(id, schema);
       // Writing back what was only opened would undo changes made meanwhile by MCP or a peer.
-      // The version catches local edits that end at the same content, such as undoing a sync.
-      const changed = this._stored?.id !== id || this._stored.opVersion !== current.opVersion
-        || this._stored.content !== current.content;
+      const changed = !this.isStored(current);
       if (changed) {
         await this.provider.saveSchema(id, schema);
         this._stored = current;
