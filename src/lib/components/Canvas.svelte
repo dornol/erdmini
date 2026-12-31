@@ -407,10 +407,10 @@
   </div>
 
   {#if isMarquee}
-    {@const left = Math.min(marqueeStart.x, marqueeEnd.x)}
-    {@const top = Math.min(marqueeStart.y, marqueeEnd.y)}
-    {@const width = Math.abs(marqueeEnd.x - marqueeStart.x)}
-    {@const height = Math.abs(marqueeEnd.y - marqueeStart.y)}
+    {const left = $derived(Math.min(marqueeStart.x, marqueeEnd.x))}
+    {const top = $derived(Math.min(marqueeStart.y, marqueeEnd.y))}
+    {const width = $derived(Math.abs(marqueeEnd.x - marqueeStart.x))}
+    {const height = $derived(Math.abs(marqueeEnd.y - marqueeStart.y))}
     <div
       class="marquee-rect"
       style="left:{left}px;top:{top}px;width:{width}px;height:{height}px"

@@ -18,7 +18,7 @@
 </script>
 
 {#each [...entries].reverse() as entry, i}
-    {@const realIndex = entries.length - 1 - i}
+    {const realIndex = $derived(entries.length - 1 - i)}
     <button
       class={[`history-entry ${entryClass}`, { 'time-start': timePosition === 'start' }]}
       onclick={() => onjump(realIndex)}

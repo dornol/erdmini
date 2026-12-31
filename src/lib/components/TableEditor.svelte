@@ -161,7 +161,7 @@
       </div>
 
       {#each selectedTable.foreignKeys as fk (fk.id)}
-        {@const label = getFkLabel(fk)}
+        {const label = $derived(getFkLabel(fk))}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="fk-row"

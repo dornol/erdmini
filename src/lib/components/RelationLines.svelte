@@ -331,19 +331,19 @@
 >
   <!-- Non-hovered lines first (back) -->
   {#each lines as line, idx (line.fk.id + '-' + idx)}
-    {@const hc = erdStore.hoveredColumnInfo}
-    {@const isColumnHovered = hc !== null && (
+    {const hc = $derived(erdStore.hoveredColumnInfo)}
+    {const isColumnHovered = $derived(hc !== null && (
       (hc.tableId === line.tableId && line.fk.columnIds.includes(hc.columnId)) ||
       (hc.tableId === line.fk.referencedTableId && line.fk.referencedColumnIds.includes(hc.columnId))
-    )}
-    {@const isEditorFkHovered = erdStore.hoveredFkInfo.some((hfk) =>
+    ))}
+    {const isEditorFkHovered = $derived(erdStore.hoveredFkInfo.some((hfk) =>
       hfk.sourceTableId === line.tableId &&
       hfk.sourceColumnIds.every((id) => line.fk.columnIds.includes(id)) &&
       hfk.refTableId === line.fk.referencedTableId
-    )}
-    {@const isHovered = hoveredId === line.fk.id || isColumnHovered || isEditorFkHovered}
+    ))}
+    {const isHovered = $derived(hoveredId === line.fk.id || isColumnHovered || isEditorFkHovered)}
     {#if !isHovered}
-      {@const color = lineColors.normal}
+      {const color = $derived(lineColors.normal)}
       <!-- Hit area -->
       <path
         d={line.path}
@@ -384,19 +384,19 @@
 
   <!-- Hovered lines on top (front) -->
   {#each lines as line, idx (line.fk.id + '-h-' + idx)}
-    {@const hc = erdStore.hoveredColumnInfo}
-    {@const isColumnHovered = hc !== null && (
+    {const hc = $derived(erdStore.hoveredColumnInfo)}
+    {const isColumnHovered = $derived(hc !== null && (
       (hc.tableId === line.tableId && line.fk.columnIds.includes(hc.columnId)) ||
       (hc.tableId === line.fk.referencedTableId && line.fk.referencedColumnIds.includes(hc.columnId))
-    )}
-    {@const isEditorFkHovered = erdStore.hoveredFkInfo.some((hfk) =>
+    ))}
+    {const isEditorFkHovered = $derived(erdStore.hoveredFkInfo.some((hfk) =>
       hfk.sourceTableId === line.tableId &&
       hfk.sourceColumnIds.every((id) => line.fk.columnIds.includes(id)) &&
       hfk.refTableId === line.fk.referencedTableId
-    )}
-    {@const isHovered = hoveredId === line.fk.id || isColumnHovered || isEditorFkHovered}
+    ))}
+    {const isHovered = $derived(hoveredId === line.fk.id || isColumnHovered || isEditorFkHovered)}
     {#if isHovered}
-      {@const color = lineColors.hover}
+      {const color = $derived(lineColors.hover)}
       <!-- Hit area -->
       <path
         d={line.path}
@@ -437,7 +437,7 @@
 
   <!-- FK drag preview line -->
   {#if fkDragStore.active}
-    {@const dragColor = lineColors.hover}
+    {const dragColor = $derived(lineColors.hover)}
     <line
       x1={fkDragStore.startX}
       y1={fkDragStore.startY}
@@ -454,13 +454,13 @@
       fill={dragColor}
     />
     {#if fkDragStore.targetTableId && fkDragStore.targetColumnId}
-      {@const tgtTable = erdStore.schema.tables.find((t) => t.id === fkDragStore.targetTableId)}
+      {const tgtTable = $derived(erdStore.schema.tables.find((t) => t.id === fkDragStore.targetTableId))}
       {#if tgtTable}
-        {@const tgtColIdx = tgtTable.columns.findIndex((c) => c.id === fkDragStore.targetColumnId)}
+        {const tgtColIdx = $derived(tgtTable.columns.findIndex((c) => c.id === fkDragStore.targetColumnId))}
         {#if tgtColIdx >= 0}
-          {@const commentH = tgtTable.comment ? 26 : 0}
-          {@const snapX = tgtTable.position.x}
-          {@const snapY = tgtTable.position.y + HEADER_H + commentH + tgtColIdx * ROW_H + ROW_H / 2}
+          {const commentH = $derived(tgtTable.comment ? 26 : 0)}
+          {const snapX = $derived(tgtTable.position.x)}
+          {const snapY = $derived(tgtTable.position.y + HEADER_H + commentH + tgtColIdx * ROW_H + ROW_H / 2)}
           <circle
             cx={snapX}
             cy={snapY}
@@ -476,11 +476,11 @@
 </svg>
 
 {#if fkPopover}
-  {@const pop = fkPopover}
-  {@const srcTable = erdStore.schema.tables.find((t) => t.id === pop.line.tableId)}
-  {@const refTable = erdStore.schema.tables.find((t) => t.id === pop.line.fk.referencedTableId)}
-  {@const srcColNames = pop.line.fk.columnIds.map((id) => srcTable?.columns.find((c) => c.id === id)?.name ?? '?')}
-  {@const refColNames = pop.line.fk.referencedColumnIds.map((id) => refTable?.columns.find((c) => c.id === id)?.name ?? '?')}
+  {const pop = $derived(fkPopover)}
+  {const srcTable = $derived(erdStore.schema.tables.find((t) => t.id === pop.line.tableId))}
+  {const refTable = $derived(erdStore.schema.tables.find((t) => t.id === pop.line.fk.referencedTableId))}
+  {const srcColNames = $derived(pop.line.fk.columnIds.map((id) => srcTable?.columns.find((c) => c.id === id)?.name ?? '?'))}
+  {const refColNames = $derived(pop.line.fk.referencedColumnIds.map((id) => refTable?.columns.find((c) => c.id === id)?.name ?? '?'))}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="fk-popover"
@@ -516,7 +516,7 @@
       placeholder="Label..."
       onkeydown={(e) => { if (e.key === 'Enter') commitLabel(); if (e.key === 'Escape') cancelLabel(); }}
       onblur={commitLabel}
-      use:autoFocus
+      {@attach autoFocus}
     />
   </div>
 {/if}

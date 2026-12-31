@@ -156,9 +156,9 @@
     {/if}
 
     {#each NAMING_RULE_TYPES as ruleType}
-      {@const hasOverride = hasProjectOverride(ruleType)}
-      {@const value = currentValue(ruleType)}
-      {@const mode = projectRuleMode(ruleType)}
+      {const hasOverride = $derived(hasProjectOverride(ruleType))}
+      {const value = $derived(currentValue(ruleType))}
+      {const mode = $derived(projectRuleMode(ruleType))}
       <div class="nr-rule">
         <div class="nr-rule-header">
           <span class="nr-rule-name">{RULE_LABELS[ruleType]()}</span>

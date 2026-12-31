@@ -366,7 +366,7 @@
             </div>
             <div class="dbo-export-list thin-scrollbar">
               {#each erdStore.schema.dbObjectCategories ?? [] as cat}
-                {@const catObjs = (erdStore.schema.dbObjects ?? []).filter(o => o.category === cat)}
+                {const catObjs = $derived((erdStore.schema.dbObjects ?? []).filter(o => o.category === cat))}
                 {#if catObjs.length > 0}
                   <div class="dbo-cat-name">{cat}</div>
                   {#each catObjs as obj (obj.id)}

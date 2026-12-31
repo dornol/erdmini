@@ -43,9 +43,9 @@
   {:else}
     {#snippet treeNodes(nodes: DomainTreeNode[])}
       {#each nodes as node (node.domain.id)}
-        {@const usageCount = domainUsageMap.get(node.domain.id) ?? 0}
-        {@const hasChildren = node.children.length > 0}
-        {@const isCollapsed = collapsedNodes.has(node.domain.id)}
+        {const usageCount = $derived(domainUsageMap.get(node.domain.id) ?? 0)}
+        {const hasChildren = $derived(node.children.length > 0)}
+        {const isCollapsed = $derived(collapsedNodes.has(node.domain.id))}
         <div class="tree-node" style="padding-left: {node.depth * 20}px">
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->

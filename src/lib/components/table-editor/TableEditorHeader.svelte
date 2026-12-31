@@ -113,7 +113,7 @@
     <span class="cg-toggle">{colorGroupExpanded ? '▼' : '▶'}</span>
     <span class="cg-label">{m.table_color()} & {m.table_group()}</span>
     {#if !colorGroupExpanded}
-      {@const effectiveId = getEffectiveColor(table, schema)}
+      {const effectiveId = $derived(getEffectiveColor(table, schema))}
       {#if effectiveId}
         <span class="cg-dot" style="background:{TABLE_COLORS[effectiveId]?.dot ?? '#ccc'}"></span>
       {/if}
@@ -124,7 +124,7 @@
   </button>
 
   {#if colorGroupExpanded}
-    {@const inheritedColor = table.group ? schema.groupColors?.[table.group] as TableColorId | undefined : undefined}
+    {const inheritedColor = $derived(table.group ? schema.groupColors?.[table.group] as TableColorId | undefined : undefined)}
     <!-- svelte-ignore a11y_label_has_associated_control -->
     <label class="field-label" style="margin-top:8px">{m.table_color()}</label>
     {#if !table.color && inheritedColor}

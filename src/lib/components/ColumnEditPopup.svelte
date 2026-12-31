@@ -417,7 +417,7 @@
             <!-- svelte-ignore a11y_label_has_associated_control -->
             <label class="field-label">{m.label_domain()}</label>
             {#if col.domainId}
-              {@const linkedDomain = erdStore.schema.domains.find((d) => d.id === col.domainId)}
+              {const linkedDomain = $derived(erdStore.schema.domains.find((d) => d.id === col.domainId))}
               <div class="domain-badge">
                 <span class="domain-badge-name">{linkedDomain?.name ?? '?'}</span>
                 <button

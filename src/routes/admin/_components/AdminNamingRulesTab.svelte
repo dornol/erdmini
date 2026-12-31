@@ -94,7 +94,7 @@
   <div class="form-section">
     <h3>{m.naming_rule_case_section()}</h3>
     {#each CASE_RULES as ruleType}
-      {@const entry = getEntry(ruleType)}
+      {const entry = $derived(getEntry(ruleType))}
       <div class="rule-row">
         <label class="rule-toggle">
           <input type="checkbox" checked={entry.enabled} onchange={() => toggleEnabled(ruleType)} />
@@ -125,7 +125,7 @@
   <div class="form-section">
     <h3>{m.naming_rule_affix_section()}</h3>
     {#each AFFIX_RULES as ruleType}
-      {@const entry = getEntry(ruleType)}
+      {const entry = $derived(getEntry(ruleType))}
       <div class="rule-row">
         <label class="rule-toggle">
           <input type="checkbox" checked={entry.enabled} onchange={() => toggleEnabled(ruleType)} />
@@ -156,7 +156,7 @@
     <h3>{m.naming_rule_dictionary_section()}</h3>
     <p class="field-desc">{m.naming_rule_dictionary_desc()}</p>
     {#each DICT_RULES as ruleType}
-      {@const entry = getEntry(ruleType)}
+      {const entry = $derived(getEntry(ruleType))}
       <div class="rule-row">
         <label class="rule-toggle">
           <input type="checkbox" checked={entry.enabled} onchange={() => toggleEnabled(ruleType)} />

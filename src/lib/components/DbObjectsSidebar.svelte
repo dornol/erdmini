@@ -131,7 +131,7 @@
 
   <!-- Categories -->
   {#each categories as cat (cat)}
-    {@const objs = filteredObjects(cat)}
+    {const objs = $derived(filteredObjects(cat))}
     <div class={['category-group', { 'drag-over': dragOverCat === cat }]}>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div

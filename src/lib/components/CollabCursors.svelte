@@ -12,7 +12,7 @@
 </script>
 
 {#each [...collabStore.remoteCursors.entries()] as [peerId, cursor] (peerId)}
-  {@const vp = worldToViewport(cursor.cursor.x, cursor.cursor.y)}
+  {const vp = $derived(worldToViewport(cursor.cursor.x, cursor.cursor.y))}
   <div
     class="collab-cursor"
     style="left:{vp.x}px;top:{vp.y}px;--cursor-color:{cursor.color}"

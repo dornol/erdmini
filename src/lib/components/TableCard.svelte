@@ -310,18 +310,18 @@
       <div class="col-filter-hint">({displayColumns.length}/{table.columns.length})</div>
     {/if}
     {#each displayColumns as col, colIdx (col.id)}
-      {@const fk = table.foreignKeys.find((f) => f.columnIds.includes(col.id))}
-      {@const fkPairIdx = fk ? fk.columnIds.indexOf(col.id) : -1}
-      {@const refTable = fk ? erdStore.schema.tables.find((t) => t.id === fk.referencedTableId) : undefined}
-      {@const refCol = (refTable && fk && fkPairIdx >= 0) ? refTable.columns.find((c) => c.id === fk.referencedColumnIds[fkPairIdx]) : undefined}
-      {@const isFkHighlighted = erdStore.hoveredFkInfo.some((hfk) =>
+      {const fk = $derived(table.foreignKeys.find((f) => f.columnIds.includes(col.id)))}
+      {const fkPairIdx = $derived(fk ? fk.columnIds.indexOf(col.id) : -1)}
+      {const refTable = $derived(fk ? erdStore.schema.tables.find((t) => t.id === fk.referencedTableId) : undefined)}
+      {const refCol = $derived((refTable && fk && fkPairIdx >= 0) ? refTable.columns.find((c) => c.id === fk.referencedColumnIds[fkPairIdx]) : undefined)}
+      {const isFkHighlighted = $derived(erdStore.hoveredFkInfo.some((hfk) =>
         (hfk.sourceTableId === table.id && hfk.sourceColumnIds.includes(col.id)) ||
         (hfk.refTableId === table.id && hfk.refColumnIds.includes(col.id))
-      )}
-      {@const isUkHighlighted = erdStore.hoveredUkInfo?.tableId === table.id && erdStore.hoveredUkInfo.columnIds.includes(col.id)}
-      {@const isIdxHighlighted = erdStore.hoveredIdxInfo?.tableId === table.id && erdStore.hoveredIdxInfo.columnIds.includes(col.id)}
-      {@const isFkDragTarget = fkDragStore.active && fkDragStore.targetTableId === table.id && fkDragStore.targetColumnId === col.id}
-      {@const isLintHighlighted = erdStore.highlightedColumn?.tableId === table.id && erdStore.highlightedColumn?.columnId === col.id}
+      ))}
+      {const isUkHighlighted = $derived(erdStore.hoveredUkInfo?.tableId === table.id && erdStore.hoveredUkInfo.columnIds.includes(col.id))}
+      {const isIdxHighlighted = $derived(erdStore.hoveredIdxInfo?.tableId === table.id && erdStore.hoveredIdxInfo.columnIds.includes(col.id))}
+      {const isFkDragTarget = $derived(fkDragStore.active && fkDragStore.targetTableId === table.id && fkDragStore.targetColumnId === col.id)}
+      {const isLintHighlighted = $derived(erdStore.highlightedColumn?.tableId === table.id && erdStore.highlightedColumn?.columnId === col.id)}
       <TableCardColumnRow
         {col}
         {colIdx}

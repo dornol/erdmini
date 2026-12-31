@@ -178,6 +178,23 @@ for (const style of ['Orthogonal', 'Bezier', 'Rounded']) {
   });
 }
 
+test('FK line label editor opens focused with its text selected, cancels on Escape and saves on Enter', async ({ page }) => {
+  const input = page.locator('.fk-label-editor input');
+  const open = async () => {
+    const hit = page.getByRole('button', { name: 'FK line', exact: true }).first();
+    await hit.focus(); await hit.press('Enter');
+    await page.locator('.fk-popover').getByRole('button', { name: /Relationship label/ }).click();
+    await expect(input).toBeFocused();
+  };
+  await open(); await expect(input).toHaveValue('original ownership');
+  await page.keyboard.type('discarded'); await expect(input).toHaveValue('discarded');
+  await page.keyboard.press('Escape'); await expect(input).toHaveCount(0);
+  expect((await currentFk(page))!.label).toBe('original ownership');
+  await open(); await page.keyboard.type('owned by'); await page.keyboard.press('Enter');
+  await expect(input).toHaveCount(0);
+  await expect.poll(async () => (await currentFk(page))?.label).toBe('owned by');
+});
+
 for (const interaction of ['mouse', 'keyboard']) {
   test(`FK line ${interaction} popover cancels and deletes the whole composite relationship with undo and reload`, async ({ page }) => {
     const before = await savedSchema(page);

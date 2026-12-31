@@ -134,7 +134,7 @@
         {#if filtered.tables.length > 0}
           <div class="cmd-group-label">{m.cmd_palette_tables()}</div>
           {#each filtered.tables as item, i}
-            {@const globalIdx = i}
+            {const globalIdx = $derived(i)}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
@@ -154,7 +154,7 @@
         {#if filtered.columns.length > 0}
           <div class="cmd-group-label">{m.cmd_palette_columns()}</div>
           {#each filtered.columns as item, i}
-            {@const globalIdx = filtered.tables.length + i}
+            {const globalIdx = $derived(filtered.tables.length + i)}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div

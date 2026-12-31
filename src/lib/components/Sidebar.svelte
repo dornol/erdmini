@@ -467,7 +467,7 @@
         </div>
         <div class="memo-list thin-scrollbar">
           {#each erdStore.schema.memos as memo (memo.id)}
-            {@const MEMO_DOTS: Record<string, string> = {
+            {const MEMO_DOTS: Record<string, string> = {
               yellow: '#facc15', blue: '#60a5fa', green: '#4ade80',
               pink: '#f472b6', purple: '#c084fc', orange: '#fb923c',
             }}
@@ -512,9 +512,9 @@
     {/if}
 
     {#if richTooltip}
-      {@const tt = richTooltip}
-      {@const meta = getTableMeta(tt.table)}
-      {@const tooltipTop = Math.min(tt.top, (typeof window !== 'undefined' ? window.innerHeight : 600) - 300)}
+      {const tt = $derived(richTooltip)}
+      {const meta = $derived(getTableMeta(tt.table))}
+      {const tooltipTop = $derived(Math.min(tt.top, (typeof window !== 'undefined' ? window.innerHeight : 600) - 300))}
       <div class="rich-tooltip" style="left:{sidebarWidth + 4}px;top:{tooltipTop}px">
         <div class="rt-header">
           {#if getColorDot(tt.table)}

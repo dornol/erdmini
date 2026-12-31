@@ -166,7 +166,7 @@
               <select class="history-select" bind:value={selectedHistoryIdx}>
                 <option value={-1}>{m.diff_select_history()}</option>
                 {#each historyEntries.slice().reverse() as entry, ri}
-                  {@const i = historyEntries.length - 1 - ri}
+                  {const i = $derived(historyEntries.length - 1 - ri)}
                   <option value={i}>{historyLabel(entry)}</option>
                 {/each}
               </select>

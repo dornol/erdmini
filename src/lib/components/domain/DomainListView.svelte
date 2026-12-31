@@ -127,7 +127,7 @@
           {/if}
           {#if !hasMultipleGroups || !collapsedGroups.has(groupKey)}
             {#each domains as domain (domain.id)}
-              {@const usageCount = domainUsageMap.get(domain.id) ?? 0}
+              {const usageCount = $derived(domainUsageMap.get(domain.id) ?? 0)}
               {#if editingId !== domain.id}
                 <!-- Display row -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->

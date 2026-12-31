@@ -63,11 +63,11 @@
     onmouseleave={() => onchipmouseleave?.()}
   >
     {#each attachedMemos as mm}
-      {@const chipColor = MEMO_CHIP_COLORS[mm.color ?? 'yellow'] ?? MEMO_CHIP_COLORS.yellow}
-      {@const memoText = mm.content || m.memo_empty()}
-      {@const ariaLabel = permissionStore.isReadOnly
+      {const chipColor = $derived(MEMO_CHIP_COLORS[mm.color ?? 'yellow'] ?? MEMO_CHIP_COLORS.yellow)}
+      {const memoText = $derived(mm.content || m.memo_empty())}
+      {const ariaLabel = $derived(permissionStore.isReadOnly
         ? m.memo_aria_label({ content: memoText })
-        : `${m.memo_aria_label({ content: memoText })}. ${m.memo_detach()}`}
+        : `${m.memo_aria_label({ content: memoText })}. ${m.memo_detach()}`)}
       <button
         class="memo-chip"
         style="background:{chipColor.header}; color:{chipColor.text}"
