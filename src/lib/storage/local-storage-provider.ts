@@ -1,5 +1,5 @@
 import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
-import type { CanvasData, StorageProvider } from './types';
+import type { CanvasData, StorageProvider, StoredSchema } from './types';
 
 const DB_NAME = 'erdmini';
 const DB_VERSION = 2;
@@ -173,12 +173,13 @@ export class LocalStorageProvider implements StorageProvider {
 		return this.idbPut(STORE_PROJECTS, PROJECTS_INDEX_KEY, index);
 	}
 
-	async loadSchema(projectId: string): Promise<ERDSchema | null> {
-		return this.idbGet<ERDSchema>(STORE_SCHEMAS, projectId);
+	async loadSchema(projectId: string): Promise<StoredSchema | null> {
+		const schema = await this.idbGet<ERDSchema>(STORE_SCHEMAS, projectId);
+		return schema && { schema };
 	}
 
-	async saveSchema(projectId: string, schema: ERDSchema): Promise<void> {
-		return this.idbPut(STORE_SCHEMAS, projectId, schema);
+	async saveSchema(projectId: string, schema: ERDSchema): Promise<undefined> {
+		await this.idbPut(STORE_SCHEMAS, projectId, schema);
 	}
 
 	async deleteSchema(projectId: string): Promise<void> {

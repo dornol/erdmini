@@ -1,6 +1,13 @@
 import type { ProjectIndex, ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
-import type { CanvasData, StorageProvider } from './types';
+import { SchemaConflictError, type CanvasData, type SaveSchemaOptions, type StorageProvider, type StoredSchema } from './types';
+import { SCHEMA_REVISION_HEADER } from '#lib/constants/schema-revision.ts';
 import { appPath } from '#lib/utils/paths.ts';
+
+/** The schema revision a response reports, if any. */
+function revisionOf(res: Response): number | undefined {
+  const value = res.headers.get(SCHEMA_REVISION_HEADER);
+  return value === null ? undefined : Number(value);
+}
 
 export class ServerStorageProvider implements StorageProvider {
   // Browsers reject keepalive requests over 64 KiB, counting all that are in flight.
@@ -24,24 +31,29 @@ export class ServerStorageProvider implements StorageProvider {
     if (!res.ok) throw new Error(`Failed to save index (${res.status})`);
   }
 
-  async loadSchema(projectId: string): Promise<ERDSchema | null> {
+  async loadSchema(projectId: string): Promise<StoredSchema | null> {
     const res = await fetch(appPath(`/api/storage/schemas/${encodeURIComponent(projectId)}`));
     if (res.status === 403 || res.status === 404) return null;
     if (!res.ok) throw new Error(`Failed to load schema (${res.status})`);
-    return (await res.json()) as ERDSchema;
+    return { schema: (await res.json()) as ERDSchema, revision: revisionOf(res) };
   }
 
-  async saveSchema(projectId: string, schema: ERDSchema, leaving = false): Promise<void> {
+  async saveSchema(projectId: string, schema: ERDSchema, { revision, leaving }: SaveSchemaOptions = {}): Promise<number | undefined> {
     const body = JSON.stringify(schema);
     const res = await fetch(appPath(`/api/storage/schemas/${encodeURIComponent(projectId)}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(revision !== undefined && { [SCHEMA_REVISION_HEADER]: String(revision) }),
+      },
       body,
       ...(leaving && new Blob([body]).size <= this.exitSaveLimit && { keepalive: true }),
     });
-    if (!res.ok) {
-      throw new Error(`Failed to save schema (${res.status})`);
+    if (res.status === 409) {
+      throw new SchemaConflictError({ schema: (await res.json()) as ERDSchema, revision: revisionOf(res) });
     }
+    if (!res.ok) throw new Error(`Failed to save schema (${res.status})`);
+    return revisionOf(res);
   }
 
   async deleteSchema(projectId: string): Promise<void> {

@@ -254,6 +254,8 @@ Architecture:
 
 Write operations call `notifyCollabSchemaChange()` via `globalThis.__erdmini_notifySchemaChange` to push changes to connected WebSocket clients.
 
+Changes made outside the editor raise `schemas.revision`. A browser save names the revision it is based on (`X-Schema-Revision`); if it is outdated the server answers 409 with the stored schema, and the browser merges both sides (`src/lib/utils/schema-merge.ts`) and saves again. Additions, edits and deletions of both sides are kept; where both changed the same value, the browser's wins. Saves by editors of one room do not conflict, because they already exchange every operation.
+
 ---
 
 ## Key Technical Decisions
@@ -267,7 +269,7 @@ Write operations call `notifyCollabSchemaChange()` via `globalThis.__erdmini_not
 | DDL parser | node-sql-parser | Multi-dialect support (MySQL/PG/MariaDB/MSSQL/SQLite/Oracle/H2) |
 | Server DB | SQLite (better-sqlite3, WAL) | Single-file, zero-config, sufficient for collaboration scale |
 | Auth | Local + OIDC + LDAP | Standard protocols, multi-provider support |
-| Collaboration | WebSocket + LWW | Low latency, simple conflict resolution |
+| Collaboration | WebSocket + LWW; three-way merge with MCP changes | Low latency, simple conflict resolution |
 | MCP | @modelcontextprotocol/sdk + Streamable HTTP | Integrated into SvelteKit route; no separate process |
 | i18n | Paraglide JS v2 | Compile-time, type-safe, 4 languages |
 | Themes | CSS variables per theme | Canvas-only theming; table colors have per-theme mappings |

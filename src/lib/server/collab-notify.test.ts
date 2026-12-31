@@ -44,6 +44,14 @@ describe('notifyCollabSchemaChange', () => {
     expect(handler).toHaveBeenCalledWith('proj1', expect.any(Object), 'mcp');
   });
 
+  it('passes what an editor needs to merge the change', () => {
+    const handler = vi.fn();
+    globalThis.__erdmini_notifySchemaChange = handler;
+    const change = { base: makeSchema(), revision: 2 };
+    notifyCollabSchemaChange('proj1', makeSchema(), 'mcp', change);
+    expect(handler).toHaveBeenCalledWith('proj1', expect.any(Object), 'mcp', change);
+  });
+
   it('defaults source to "collab"', () => {
     const handler = vi.fn();
     globalThis.__erdmini_notifySchemaChange = handler;

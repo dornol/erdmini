@@ -74,13 +74,10 @@
 
   async function openSharedProject(proj: SharedProject) {
     try {
-      const res = await fetch(appPath(`/api/storage/schemas/${proj.projectId}`));
-      if (!res.ok) {
+      if (!await projectStore.loadSharedProject(proj.projectId, proj.projectName)) {
         toastStore.error(m.login_network_error());
         return;
       }
-      const schema = await res.json();
-      await projectStore.loadSharedProject(proj.projectId, proj.projectName, schema);
       onclose();
     } catch {
       toastStore.error(m.login_network_error());

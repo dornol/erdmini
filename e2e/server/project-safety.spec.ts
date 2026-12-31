@@ -223,3 +223,84 @@ test('leaving with a large unsaved project asks first and saves meanwhile', asyn
   await page.reload();
   expect(asked).toHaveLength(1);
 });
+
+/** An MCP client working as the user signed in on `page`. */
+async function mcpClient(page: Page) {
+  const created = await page.request.post('/api/my/api-keys', { data: { name: 'Merge E2E key' } });
+  expect(created.status()).toBe(201);
+  const { key } = await created.json() as { key: string };
+  return async (name: string, args: Record<string, unknown>) => {
+    const response = await page.request.post('/mcp', {
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json, text/event-stream' },
+      data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+    });
+    const body = await response.json();
+    expect(body.error).toBeUndefined();
+    expect(body.result.isError).not.toBe(true);
+  };
+}
+
+for (const connected of [true, false]) {
+  test(`an edit and an MCP change made at the same time are both kept ${connected ? 'live' : 'without a live connection'}`, async ({ page }) => {
+    const { ids } = await userWithProjects(page, 1);
+    const path = `/api/storage/schemas/${ids[0]}`;
+    const mcp = await mcpClient(page);
+    const names = (tables: { name: string }[]) => tables.map((t) => t.name).sort();
+    const stored = async () => names((await (await page.request.get(path)).json()).tables);
+    if (!connected) await page.routeWebSocket('**/collab', (ws) => ws.close());
+    await page.goto('/');
+    await expect(page.getByTestId('table-card')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    // The page's save is on its way when MCP changes the project.
+    const statuses: number[] = [];
+    let first = true;
+    await page.route(`**${path}`, async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      if (first) {
+        first = false;
+        await mcp('add_table', { projectId: ids[0], name: 'from_mcp' });
+      }
+      const response = await route.fetch();
+      statuses.push(response.status());
+      await route.fulfill({ response });
+    });
+    await renameTable(page, 'edited');
+    await expect.poll(stored).toEqual(['edited', 'from_mcp']);
+    await expect(page.getByTestId('table-card').filter({ hasText: 'edited' })).toBeVisible();
+    await expect(page.getByTestId('table-card').filter({ hasText: 'from_mcp' })).toBeVisible();
+    expect(statuses).toEqual([409, 200]);
+
+    await page.waitForLoadState('networkidle');
+    await page.reload();
+    await expect(page.getByTestId('table-card')).toHaveCount(2);
+    expect(await stored()).toEqual(['edited', 'from_mcp']);
+  });
+}
+
+test('a save names the revision it is based on, and only changes from outside the editor make it outdated', async ({ page }) => {
+  const { ids } = await userWithProjects(page, 1);
+  const path = `/api/storage/schemas/${ids[0]}`;
+  const read = async () => {
+    const response = await page.request.get(path);
+    return { revision: response.headers()['x-schema-revision'], name: (await response.json()).tables[0].name };
+  };
+  const save = (name: string, revision?: string) =>
+    page.request.put(path, { data: schema(name), headers: revision === undefined ? {} : { 'X-Schema-Revision': revision } });
+
+  const { revision } = await read();
+  // Two editors of one room exchange their edits over the WebSocket, so their saves never conflict.
+  for (const name of ['first_editor', 'second_editor']) {
+    const response = await save(name, revision);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['x-schema-revision']).toBe(revision);
+  }
+  expect((await save('restored')).status()).toBe(200);
+  const refused = await save('outdated', revision);
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).tables[0].name).toBe('restored');
+  const current = await read();
+  expect(current.name).toBe('restored');
+  expect(refused.headers()['x-schema-revision']).toBe(current.revision);
+  expect((await save('merged', current.revision)).status()).toBe(200);
+});

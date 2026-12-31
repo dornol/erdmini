@@ -82,6 +82,7 @@ export type ServerMessage =
   | { type: 'operation'; op: CollabOperation; fromPeerId: string }
   | { type: 'operation-ack'; operationId: string }
   | { type: 'presence'; data: PresenceData; fromPeerId: string }
-  | { type: 'sync'; schema: ERDSchema }
-  | { type: 'mcp-sync'; schema: ERDSchema }
+  | { type: 'sync'; schema: ERDSchema; revision?: number }
+  /** `base` is the schema MCP changed, so its change can be told apart from edits made meanwhile. */
+  | { type: 'mcp-sync'; schema: ERDSchema; base?: ERDSchema; revision?: number }
   | { type: 'error'; message: string };

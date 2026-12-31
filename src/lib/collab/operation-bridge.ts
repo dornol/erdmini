@@ -4,12 +4,13 @@ import { hasConstraintColumns, hasForeignKeyReferences } from './constraint-refe
 import { OperationAcknowledgements } from './operation-acknowledgements';
 import { generateId } from '#lib/utils/common.ts';
 import { erdStore } from '#lib/store/erd.svelte.ts';
+import { projectStore } from '#lib/store/project.svelte.ts';
 import { collabStore } from '#lib/store/collab.svelte.ts';
 import { collabClient } from './collab-client';
 import { applyMemoPatch } from './memo-patch';
 import { applyMemoState } from './memo-state';
 import type { CollabOperation, ServerMessage } from '#lib/types/collab.ts';
-import type { ERDSchema, Table } from '#lib/types/erd.ts';
+import type { Table } from '#lib/types/erd.ts';
 
 const acknowledgements = new OperationAcknowledgements();
 const domainOperations = new DomainOperationState();
@@ -347,10 +348,10 @@ export function handleServerMessage(msg: ServerMessage) {
       collabStore.updatePresence(msg.fromPeerId, msg.data);
       break;
     case 'sync':
-      applyFullSync(msg.schema);
+      projectStore.receiveSchema(msg, 'sync');
       break;
     case 'mcp-sync':
-      applyMcpSync(msg.schema);
+      projectStore.receiveSchema(msg, 'mcp');
       break;
     case 'error':
       if (msg.message === '__disconnected__') {
@@ -362,15 +363,6 @@ export function handleServerMessage(msg: ServerMessage) {
       }
       break;
   }
-}
-
-function applyFullSync(schema: ERDSchema) {
-  erdStore._isRemoteOp = true;
-  erdStore.loadSchema(schema);
-}
-
-function applyMcpSync(schema: ERDSchema) {
-  erdStore.loadSchemaFromMcp(schema);
 }
 
 // ── Presence throttle ──

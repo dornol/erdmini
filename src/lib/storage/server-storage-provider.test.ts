@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ServerStorageProvider } from './server-storage-provider';
+import { SchemaConflictError } from './types';
 import type { ERDSchema, SchemaSnapshot } from '#lib/types/erd.ts';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
-function jsonResponse(data: unknown, status = 200) {
+function jsonResponse(data: unknown, status = 200, revision?: number) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: new Headers(revision === undefined ? {} : { 'X-Schema-Revision': String(revision) }),
     json: async () => data,
   };
 }
@@ -75,10 +77,10 @@ describe('ServerStorageProvider', () => {
   describe('loadSchema', () => {
     it('returns schema on success', async () => {
       const schema = emptySchema();
-      mockFetch.mockResolvedValue(jsonResponse(schema));
+      mockFetch.mockResolvedValue(jsonResponse(schema, 200, 3));
 
       const result = await provider.loadSchema('proj1');
-      expect(result).toEqual(schema);
+      expect(result).toEqual({ schema, revision: 3 });
     });
 
     it('encodes projectId in URL', async () => {
@@ -136,14 +138,26 @@ describe('ServerStorageProvider', () => {
       expect(mockFetch.mock.calls[0][1].keepalive).toBeUndefined();
     });
 
+    it('names the revision it is based on and reports the stored schema when refused', async () => {
+      mockFetch.mockResolvedValue(jsonResponse({ ok: true }, 200, 4));
+      expect(await provider.saveSchema('proj1', emptySchema(), { revision: 4 })).toBe(4);
+      expect(mockFetch.mock.calls[0][1].headers).toMatchObject({ 'X-Schema-Revision': '4' });
+
+      const current = { ...emptySchema(), dialect: 'mysql' };
+      mockFetch.mockResolvedValue(jsonResponse(current, 409, 5));
+      const refused = provider.saveSchema('proj1', emptySchema(), { revision: 4 });
+      await expect(refused).rejects.toBeInstanceOf(SchemaConflictError);
+      await expect(refused).rejects.toMatchObject({ current: { schema: current, revision: 5 } });
+    });
+
     it('outlives the page only when leaving with a body browsers accept', async () => {
       mockFetch.mockResolvedValue(jsonResponse({ ok: true }));
-      await provider.saveSchema('proj1', emptySchema(), true);
+      await provider.saveSchema('proj1', emptySchema(), { leaving: true });
       expect(mockFetch.mock.calls[0][1].keepalive).toBe(true);
 
       // 3 bytes per character in UTF-8: under the limit in characters, over it in bytes.
       const large = { ...emptySchema(), createdAt: '가'.repeat(30_000) };
-      await provider.saveSchema('proj1', large, true);
+      await provider.saveSchema('proj1', large, { leaving: true });
       expect(mockFetch.mock.calls[1][1].keepalive).toBeUndefined();
     });
   });

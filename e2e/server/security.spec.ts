@@ -1339,7 +1339,7 @@ test('restoring a version 17 backup migrates legacy dictionary words and share t
   const shareToken = randomUUID();
   try {
     candidate.pragma('journal_mode = DELETE');
-    candidate.exec('DROP TABLE word_dictionary; DROP TABLE dictionary_share_tokens; DROP TABLE dictionaries; DELETE FROM schema_migrations WHERE version >= 18;');
+    candidate.exec('DROP TABLE word_dictionary; DROP TABLE dictionary_share_tokens; DROP TABLE dictionaries; ALTER TABLE schemas DROP COLUMN revision; DELETE FROM schema_migrations WHERE version >= 18;');
     candidate.exec(await readFile('src/lib/server/migrations/V017__word_dictionary.sql', 'utf8'));
     candidate.prepare('INSERT INTO word_dictionary (id, word, meaning, created_by) VALUES (?, ?, ?, ?)').run('legacy-word', 'legacy_word', 'Preserved legacy meaning', 'system');
     candidate.prepare('INSERT INTO dictionary_share_tokens (id, token, created_by) VALUES (?, ?, ?)').run('legacy-share', shareToken, 'system');

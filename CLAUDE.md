@@ -47,7 +47,7 @@ scripts/verify-ddl.sh [--keep] [export|roundtrip|orm|migration]   # default: all
 All stores use **Svelte 5 Runes** (`.svelte.ts` files with `$state`). They are singleton class instances — no legacy Svelte stores API.
 
 - **`erd.svelte.ts`**: Central store. Two exports: `erdStore` (schema, selection, undo/redo stack, all CRUD methods) and `canvasState` (viewport transform, grid snap, display mode, active schema). Every mutation calls `_emitOp()` to publish a `CollabOperation`.
-- **`project.svelte.ts`**: Multi-project management. Delegates to the injected `StorageProvider`. New projects save the index before the schema (the server grants ownership from the index). `loadError` (storage unreadable) and `previewing` (share link on screen) block all saving. A schema is written only when it changed since it was opened or last saved, so opening a project never overwrites MCP or peer changes. The autosave waits 300ms; `useAutoSave` stores pending edits at once when the page is hidden, closed or left (`saveOnExit()`: `keepalive` up to 60 KB in server mode; larger projects get the browser's leave prompt).
+- **`project.svelte.ts`**: Multi-project management. Delegates to the injected `StorageProvider`. New projects save the index before the schema (the server grants ownership from the index). `loadError` (storage unreadable) and `previewing` (share link on screen) block all saving. A schema is written only when it changed since it was opened or last saved, so opening a project never overwrites MCP or peer changes. A save names the schema revision it is based on; when MCP changed the schema since, the server answers 409 and the store merges both sides (`mergeSchemas()` in `src/lib/utils/schema-merge.ts`) and saves again. The same merge applies MCP and reconnect messages without dropping unsaved edits (`receiveSchema()`). The autosave waits 300ms; `useAutoSave` stores pending edits at once when the page is hidden, closed or left (`saveOnExit()`: `keepalive` up to 60 KB in server mode; larger projects get the browser's leave prompt).
 - **`collab.svelte.ts`**: WebSocket connection state, peers, remote cursors/selections.
 - **`memo-drag.svelte.ts`**: Memo drag hover state for memo-table attachment.
 - **`auth.svelte.ts`**, **`permission.svelte.ts`**, **`theme.svelte.ts`**, **`language.svelte.ts`**, **`dialog.svelte.ts`**, **`fk-drag.svelte.ts`**
@@ -56,7 +56,7 @@ All stores use **Svelte 5 Runes** (`.svelte.ts` files with `$state`). They are s
 
 `StorageProvider` interface with two implementations:
 - `LocalStorageProvider` — IndexedDB (`erdmini` database)
-- `ServerStorageProvider` — REST calls to `/api/storage/*`
+- `ServerStorageProvider` — REST calls to `/api/storage/*`. `X-Schema-Revision` carries `schemas.revision` (V019), which only changes made outside the editor raise: MCP writes and saves without the header. Editors of one room exchange operations, so their saves do not conflict
 
 Factory in `index.ts` selects based on `PUBLIC_STORAGE_MODE`.
 
@@ -105,7 +105,7 @@ Paraglide JS v2 with four languages: Korean (base locale), English, Japanese, Ch
 - **Imports from `src/lib`** use `#lib/…` with the file extension (`package.json` `imports`), e.g. `#lib/utils/paths.ts`, `#lib/store/erd.svelte.ts`; `$lib` is deprecated in SvelteKit 3
 - **App env vars are declared in `src/env.ts`** and imported by name from `$app/env/public` / `$app/env/private`; add new ones there
 - **Base path**: use `appPath()` / `cookiePath()` / `routePath()` from `src/lib/utils/paths.ts`. `paths.relative` is off because `resolve()` otherwise returns relative paths on the server, which breaks cookies and redirects
-- All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (133 test files, ~3960 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
+- All utility functions in `src/lib/utils/` are pure; most have corresponding `.test.ts` files (135 test files, ~4000 tests; `*.verify.test.ts` only produce files for `scripts/verify-ddl.sh`)
 - 49 collab operation types in `src/lib/types/collab.ts` covering all schema mutations (tables, columns, FKs, domains, memos, schemas)
 - `_isRemoteOp` and `_isUndoRedoing` flags on `erdStore` prevent unwanted undo history entries
 - The main page (`src/routes/+page.svelte`) orchestrates all top-level effects: collab lifecycle, undo snapshots, debounced auto-save, keyboard shortcuts

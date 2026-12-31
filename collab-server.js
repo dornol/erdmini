@@ -139,9 +139,9 @@ class RoomManager {
 
 const roomManager = new RoomManager();
 
-function notifySchemaChange(projectId, schema, source) {
+function notifySchemaChange(projectId, schema, source, change) {
   const type = source === 'mcp' ? 'mcp-sync' : 'sync';
-  roomManager.broadcast(projectId, { type, schema });
+  roomManager.broadcast(projectId, { type, schema, ...change });
 }
 
 // ── Rate Limiting ──
@@ -242,7 +242,7 @@ function handleMessage(peerId, raw, db, userId, userRole) {
       case 'request-sync': {
         const projectId = roomManager.getProjectId(peerId);
         if (!projectId) { roomManager.sendTo(peerId, { type: 'error', message: 'Not in a room' }); return; }
-        const row = db.prepare('SELECT data FROM schemas WHERE project_id = ?').get(projectId);
+        const row = db.prepare('SELECT data, revision FROM schemas WHERE project_id = ?').get(projectId);
         if (row) {
           let schema;
           try { schema = JSON.parse(row.data); } catch (parseErr) {
@@ -250,7 +250,7 @@ function handleMessage(peerId, raw, db, userId, userRole) {
             roomManager.sendTo(peerId, { type: 'error', message: 'Schema data corrupted' });
             return;
           }
-          roomManager.sendTo(peerId, { type: 'sync', schema });
+          roomManager.sendTo(peerId, { type: 'sync', schema, revision: row.revision });
         } else {
           roomManager.sendTo(peerId, { type: 'error', message: 'Schema not found' });
         }

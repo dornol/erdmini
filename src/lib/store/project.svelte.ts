@@ -1,5 +1,5 @@
 import type { ERDSchema, ProjectIndex, ProjectMeta } from '#lib/types/erd.ts';
-import type { CanvasData, StorageProvider } from '#lib/storage/types.ts';
+import { SchemaConflictError, type CanvasData, type StorageProvider, type StoredSchema } from '#lib/storage/types.ts';
 import { erdStore, defaultSchema, canvasState } from '#lib/store/erd.svelte.ts';
 import { snapshotStore } from '#lib/store/snapshot.svelte.ts';
 import { authStore } from '#lib/store/auth.svelte.ts';
@@ -7,12 +7,19 @@ import { permissionStore } from '#lib/store/permission.svelte.ts';
 import { dialogStore } from '#lib/store/dialog.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { generateId, now } from '#lib/utils/common.ts';
+import { mergeSchemas, sameContent } from '#lib/utils/schema-merge.ts';
 import { normalizeSchema } from '#lib/utils/schema-normalize.ts';
 
 function migrateSchema(schema: ERDSchema): ERDSchema {
   normalizeSchema(schema);
   return schema;
 }
+
+/** The project as storage has it: `content` is its JSON without the time stamp. */
+interface StoredState { id: string; opVersion: number; content: string; revision?: number }
+
+/** Merging again is only needed when another change arrives during the retry. */
+const MAX_SAVE_ATTEMPTS = 5;
 
 class ProjectStore {
   index = $state<ProjectIndex>({ version: '1', activeProjectId: '', projects: [] });
@@ -26,7 +33,7 @@ class ProjectStore {
   private provider!: StorageProvider;
   private _saving: Promise<void> | null = null;
   /** The open project as storage last had it, from opening or saving it. */
-  private _stored: { id: string; opVersion: number; content: string } | null = null;
+  private _stored: StoredState | null = null;
 
   get initialized(): boolean {
     return this._initialized;
@@ -95,18 +102,18 @@ class ProjectStore {
    * from the index and a fallback is attempted. A storage failure is not
    * inaccessibility: it blocks saving and throws, leaving the index alone.
    */
-  private async loadProjectSchema(projectId: string, preloaded?: ERDSchema | null): Promise<boolean> {
-    let schema = preloaded;
-    if (schema === undefined) {
+  private async loadProjectSchema(projectId: string, preloaded?: StoredSchema | null): Promise<boolean> {
+    let stored = preloaded;
+    if (stored === undefined) {
       try {
-        schema = await this.provider.loadSchema(projectId);
+        stored = await this.provider.loadSchema(projectId);
       } catch (e) {
         // The canvas may still hold another project's schema.
         this.loadError = true;
         throw e;
       }
     }
-    if (!schema) {
+    if (!stored) {
       // Project inaccessible — prune from index
       const had = this.index.projects.some((p) => p.id === projectId);
       if (had) {
@@ -125,15 +132,15 @@ class ProjectStore {
     }
     // The viewport is not worth failing for once the schema has loaded.
     const canvas = await this.provider.loadCanvasState(projectId).catch(() => null);
-    this.showSchema(migrateSchema(schema), canvas);
+    this.showSchema(migrateSchema(stored.schema), canvas, stored.revision);
     return true;
   }
 
-  private showSchema(schema: ERDSchema, canvas?: CanvasData | null) {
+  private showSchema(schema: ERDSchema, canvas?: CanvasData | null, revision?: number) {
     erdStore.loadSchema(schema);
     // Opening a stored schema is not an edit: broadcast, it would replace peers' newer work.
     erdStore.drainOperations();
-    this._stored = this.currentState(this.index.activeProjectId, $state.snapshot(erdStore.schema) as ERDSchema);
+    this._stored = { ...this.currentState(this.index.activeProjectId, $state.snapshot(erdStore.schema) as ERDSchema), revision };
     canvasState.x = canvas?.x ?? 0;
     canvasState.y = canvas?.y ?? 0;
     canvasState.scale = canvas?.scale ?? 1;
@@ -158,15 +165,16 @@ class ProjectStore {
     const previous = $state.snapshot(this.index) as ProjectIndex;
     const next: ProjectIndex = { ...previous, activeProjectId: meta.id, projects: [...previous.projects, meta] };
     await this.provider.saveIndex(next);
+    let revision: number | undefined;
     try {
-      await this.provider.saveSchema(meta.id, schema);
+      revision = await this.provider.saveSchema(meta.id, schema);
     } catch (e) {
       await this.provider.saveIndex(previous).catch(() => {});
       throw e;
     }
     this.index = next;
     erdStore.clearHistory();
-    this.showSchema(schema);
+    this.showSchema(schema, null, revision);
     await snapshotStore.init(this.provider, meta.id);
   }
 
@@ -218,12 +226,12 @@ class ProjectStore {
     }
   }
 
-  private currentState(id: string, schema: ERDSchema) {
+  private currentState(id: string, schema: ERDSchema): StoredState {
     const { updatedAt: _loadTime, ...content } = schema;
     return { id, opVersion: erdStore._opVersion, content: JSON.stringify(content) };
   }
 
-  private isStored(current: { id: string; opVersion: number; content: string }) {
+  private isStored(current: StoredState) {
     // The version catches local edits that end at the same content, such as undoing a sync.
     return this._stored?.id === current.id && this._stored.opVersion === current.opVersion
       && this._stored.content === current.content;
@@ -254,22 +262,80 @@ class ProjectStore {
     const unsaved = this.unsavedProject();
     if (!unsaved) return;
     // The page may come back from the back/forward cache, so record the result.
-    this.provider.saveSchema(unsaved.id, unsaved.schema, true).then(
-      () => { this._stored = unsaved.current; },
-      () => { this.storageFull = true; },
+    const base = this._stored;
+    this.provider.saveSchema(unsaved.id, unsaved.schema, { revision: base?.revision, leaving: true }).then(
+      (revision) => { if (this._stored === base) this._stored = { ...unsaved.current, revision }; },
+      (e) => {
+        // Not reached if the page is gone: then the change that caused the conflict stays.
+        if (e instanceof SchemaConflictError) void this.saveCurrentSchema();
+        else this.storageFull = true;
+      },
     );
+  }
+
+  /** Store the open project if it was edited. Returns whether anything was written. */
+  private async saveChanges(id: string): Promise<boolean> {
+    for (let attempt = 1; attempt <= MAX_SAVE_ATTEMPTS; attempt++) {
+      const schema = $state.snapshot(erdStore.schema) as ERDSchema;
+      const current = this.currentState(id, schema);
+      // Writing back what was only opened would undo changes made meanwhile by MCP or a peer.
+      if (this.isStored(current)) return attempt > 1;
+      const base = this._stored;
+      try {
+        const revision = await this.provider.saveSchema(id, schema, { revision: base?.revision });
+        if (this._stored === base) {
+          this._stored = { ...current, revision };
+          return true;
+        }
+        // A change arrived during the save and was merged on screen: store the result too.
+      } catch (e) {
+        if (!(e instanceof SchemaConflictError)) throw e;
+        // Unless a newer change was merged during the save, bring in the one that caused the refusal.
+        if (this._stored === base) this.mergeStored(e.current, 'mcp');
+        if (attempt === MAX_SAVE_ATTEMPTS) throw e;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The server sent the stored schema: MCP changed it, or this page reconnected.
+   * Edits not stored yet are kept and saved on top of it.
+   */
+  receiveSchema(message: StoredSchema & { base?: ERDSchema }, source: 'mcp' | 'sync') {
+    // Not in the open project yet: what is being loaded is at least as new, or the next save merges.
+    if (this._loading || this.loadError || this.previewing) return;
+    const known = this._stored?.id === this.index.activeProjectId ? this._stored.revision : undefined;
+    const { revision, base } = message;
+    // A refused save has already brought this change in.
+    if (source === 'mcp' && revision !== undefined && known !== undefined && revision <= known) return;
+    // The message explains only the latest change. If one was missed, compare with the last stored state.
+    const complete = known === undefined || revision === known + 1;
+    this.mergeStored(message, source, complete ? base : undefined);
+  }
+
+  /** Bring a stored schema onto the screen, keeping edits made since `base`. */
+  private mergeStored({ schema: remote, revision }: StoredSchema, source: 'mcp' | 'sync', base?: ERDSchema) {
+    const id = this.index.activeProjectId;
+    normalizeSchema(remote);
+    // A viewer has no edits to keep, and nothing it was sent by peers counts as stored.
+    if (!base && this._stored?.id === id && !permissionStore.isReadOnly) base = { ...JSON.parse(this._stored.content), updatedAt: '' };
+    if (base) normalizeSchema(base);
+    const local = $state.snapshot(erdStore.schema) as ERDSchema;
+    const merged = base ? mergeSchemas(base, local, remote) : remote;
+    this._stored = { ...this.currentState(id, remote), revision };
+    if (sameContent({ ...merged, updatedAt: '' }, { ...local, updatedAt: '' })) return;
+    if (source === 'mcp') {
+      erdStore.loadSchemaFromMcp(merged);
+    } else {
+      erdStore._isRemoteOp = true;
+      erdStore.loadSchema(merged);
+    }
   }
 
   private async saveProjectState(id: string) {
     try {
-      const schema = $state.snapshot(erdStore.schema) as ERDSchema;
-      const current = this.currentState(id, schema);
-      // Writing back what was only opened would undo changes made meanwhile by MCP or a peer.
-      const changed = !this.isStored(current);
-      if (changed) {
-        await this.provider.saveSchema(id, schema);
-        this._stored = current;
-      }
+      const changed = await this.saveChanges(id);
       await this.provider.saveCanvasState(id, {
         x: canvasState.x, y: canvasState.y, scale: canvasState.scale,
       });
@@ -289,7 +355,7 @@ class ProjectStore {
     await this.saveCurrentSchema();
     this._loading = true;
     try {
-      let schema: ERDSchema | null;
+      let schema: StoredSchema | null;
       try {
         schema = await this.provider.loadSchema(id);
       } catch {
@@ -366,18 +432,21 @@ class ProjectStore {
     }
   }
 
-  async loadSharedProject(projectId: string, name: string, schema: ERDSchema) {
-    if (this._loading) return;
+  /** Add a project someone shared to the list and open it. Returns false if it cannot be opened. */
+  async loadSharedProject(projectId: string, name: string): Promise<boolean> {
+    if (this._loading) return false;
     await this.saveCurrentSchema();
     // Check if project already exists in our index
     const existing = this.index.projects.find((p) => p.id === projectId);
     if (existing) {
       // Already exists — just switch to it
       await this.switchProject(projectId);
-      return;
+      return true;
     }
     this._loading = true;
     try {
+      const stored = await this.provider.loadSchema(projectId);
+      if (!stored) return false;
       // Add as a new project entry pointing to the shared schema
       const ts = now();
       const meta: ProjectMeta = {
@@ -391,9 +460,10 @@ class ProjectStore {
       this.index.projects = [...this.index.projects, meta];
       this.index.activeProjectId = projectId;
       erdStore.clearHistory();
-      this.showSchema(schema, canvas);
+      this.showSchema(migrateSchema(stored.schema), canvas, stored.revision);
       await this.saveIndex();
       await snapshotStore.init(this.provider, projectId);
+      return true;
     } finally {
       this._loading = false;
     }
@@ -429,8 +499,8 @@ class ProjectStore {
     };
     const schemas = backup.schemas as Record<string, unknown>;
     for (const proj of this.index.projects) {
-      const schema = await this.provider.loadSchema(proj.id);
-      schemas[proj.id] = schema ?? null;
+      const stored = await this.provider.loadSchema(proj.id);
+      schemas[proj.id] = stored?.schema ?? null;
     }
     return JSON.stringify(backup, null, 2);
   }
@@ -518,8 +588,8 @@ class ProjectStore {
         updatedAt: ts,
         lastOpenedAt: ts,
       };
-      const schema = await this.provider.loadSchema(id);
-      await this.addProject(meta, schema ? migrateSchema(schema) : defaultSchema());
+      const stored = await this.provider.loadSchema(id);
+      await this.addProject(meta, stored ? migrateSchema(stored.schema) : defaultSchema());
     } finally {
       this._loading = false;
     }

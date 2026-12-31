@@ -54,19 +54,8 @@ export async function autoLoadSharedProjects() {
   try {
     const res = await fetch(appPath('/api/storage/shared'));
     if (!res.ok) return;
-    const shared = await res.json();
-    if (!shared.length) return;
-    const first = shared[0];
-    const schemaRes = await fetch(appPath(`/api/storage/schemas/${first.projectId}`));
-    if (!schemaRes.ok) return;
-    const schema = await schemaRes.json();
-    await projectStore.loadSharedProject(first.projectId, first.projectName, schema);
-    for (let i = 1; i < shared.length; i++) {
-      const s = shared[i];
-      const sRes = await fetch(appPath(`/api/storage/schemas/${s.projectId}`));
-      if (!sRes.ok) continue;
-      const sSchema = await sRes.json();
-      await projectStore.loadSharedProject(s.projectId, s.projectName, sSchema);
+    for (const project of await res.json()) {
+      await projectStore.loadSharedProject(project.projectId, project.projectName);
     }
   } catch { /* ignore */ }
 }

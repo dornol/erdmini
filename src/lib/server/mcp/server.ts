@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 
 import type { ResolvedApiKey } from '#lib/server/auth/api-key.ts';
 import { logAudit } from '#lib/server/audit.ts';
-import { checkAccess, getSchema, saveSchema, listUserProjects } from './db-helpers';
+import { checkAccess, getSchema, getSchemaRevision, saveSchema, listUserProjects } from './db-helpers';
 import { notifyCollabSchemaChange } from '#lib/server/collab-notify.ts';
 import type { ERDSchema, Table } from '#lib/types/erd.ts';
 import type { McpToolContext } from './tools/types';
@@ -51,8 +51,10 @@ export function createMcpServer(
     },
 
     saveAndNotify(projectId: string, schema: ERDSchema): void {
+      // Tools do not await between reading and saving, so this is what the change was made on.
+      const base = getSchema(db, projectId) ?? undefined;
       saveSchema(db, projectId, schema);
-      notifyCollabSchemaChange(projectId, schema, 'mcp');
+      notifyCollabSchemaChange(projectId, schema, 'mcp', { base, revision: getSchemaRevision(db, projectId) });
     },
 
     mcpAudit(action: string, projectId: string, detail?: Record<string, unknown>): void {

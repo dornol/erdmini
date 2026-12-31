@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MAX_AUTO_SNAPSHOTS } from '#lib/store/snapshot.svelte.ts';
 import type { SchemaSnapshot, ERDSchema, ProjectIndex, Column, ForeignKey, Table, Memo, ColumnDomain, UniqueKey, TableIndex } from '#lib/types/erd.ts';
-import type { StorageProvider, CanvasData } from '#lib/storage/types.ts';
+import type { StorageProvider, CanvasData, StoredSchema } from '#lib/storage/types.ts';
 
 // Mock storage provider (mirrors LocalStorageProvider snapshot logic)
 class MockStorageProvider implements StorageProvider {
@@ -42,10 +42,11 @@ class MockStorageProvider implements StorageProvider {
   // Required interface methods
   async loadIndex(): Promise<ProjectIndex | null> { return null; }
   async saveIndex(): Promise<void> {}
-  async loadSchema(projectId: string): Promise<ERDSchema | null> {
-    return this.schemas.get(projectId) ?? null;
+  async loadSchema(projectId: string): Promise<StoredSchema | null> {
+    const schema = this.schemas.get(projectId);
+    return schema ? { schema } : null;
   }
-  async saveSchema(projectId: string, schema: ERDSchema): Promise<void> {
+  async saveSchema(projectId: string, schema: ERDSchema): Promise<undefined> {
     this.schemas.set(projectId, schema);
   }
   async deleteSchema(projectId: string): Promise<void> {

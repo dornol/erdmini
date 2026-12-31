@@ -163,6 +163,12 @@ export function getSchema(db: Database.Database, projectId: string): ERDSchema |
   }
 }
 
+/** Counts the changes made outside the editor; an editor that has not seen the latest cannot overwrite it. */
+export function getSchemaRevision(db: Database.Database, projectId: string): number {
+  const row = db.prepare('SELECT revision FROM schemas WHERE project_id = ?').get(projectId) as { revision: number } | undefined;
+  return row?.revision ?? 0;
+}
+
 export function saveSchema(db: Database.Database, projectId: string, schema: ERDSchema): void {
   schema.updatedAt = new Date().toISOString();
   let json: string;
@@ -173,6 +179,6 @@ export function saveSchema(db: Database.Database, projectId: string, schema: ERD
   }
   db.prepare(
     `INSERT INTO schemas (project_id, data, updated_at) VALUES (?, ?, datetime('now'))
-     ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, updated_at = datetime('now')`
+     ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, revision = schemas.revision + 1, updated_at = datetime('now')`
   ).run(projectId, json);
 }

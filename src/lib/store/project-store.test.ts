@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ERDSchema, ProjectIndex, SchemaSnapshot } from '#lib/types/erd.ts';
-import type { CanvasData, StorageProvider } from '#lib/storage/types.ts';
+import { SchemaConflictError, type CanvasData, type SaveSchemaOptions, type StorageProvider } from '#lib/storage/types.ts';
 import { canvasState, defaultSchema, erdStore } from './erd.svelte';
 import { permissionStore } from './permission.svelte';
 import { dialogStore } from './dialog.svelte';
@@ -20,6 +20,7 @@ function schemaWith(name: string): ERDSchema {
 class ServerLikeProvider implements StorageProvider {
   index: ProjectIndex | null = null;
   schemas = new Map<string, ERDSchema>();
+  revisions = new Map<string, number>();
   canvases = new Map<string, CanvasData>();
   owned = new Set<string>();
   snapshots: string[] = [];
@@ -42,8 +43,28 @@ class ServerLikeProvider implements StorageProvider {
     for (const p of index.projects) if (!this.schemas.has(p.id)) this.owned.add(p.id);
     this.index = structuredClone(index);
   }
-  async loadSchema(id: string) { this.check(`loadSchema:${id}`); return structuredClone(this.owned.has(id) ? this.schemas.get(id) ?? null : null); }
-  async saveSchema(id: string, schema: ERDSchema) { this.check('saveSchema', id); this.schemas.set(id, structuredClone(schema)); }
+  async loadSchema(id: string) { this.check(`loadSchema:${id}`); return this.owned.has(id) ? this.current(id) : null; }
+  async saveSchema(id: string, schema: ERDSchema, { revision }: SaveSchemaOptions = {}) {
+    this.check('saveSchema', id);
+    const current = this.current(id);
+    if (current && revision !== undefined && revision !== current.revision) throw new SchemaConflictError(current);
+    if (current && revision === undefined) this.revisions.set(id, current.revision + 1);
+    this.schemas.set(id, structuredClone(schema));
+    return this.revisions.get(id) ?? 0;
+  }
+  /** What the MCP server does: change the stored schema and tell the open pages. */
+  mcp(id: string, change: (schema: ERDSchema) => void) {
+    const base = this.current(id)!.schema;
+    const schema = structuredClone(base);
+    change(schema);
+    this.schemas.set(id, structuredClone(schema));
+    this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
+    return { schema, base, revision: this.revisions.get(id)! };
+  }
+  private current(id: string) {
+    const schema = this.schemas.get(id);
+    return schema ? { schema: structuredClone(schema), revision: this.revisions.get(id) ?? 0 } : null;
+  }
   async deleteSchema(id: string) { this.check('deleteSchema', id); this.schemas.delete(id); this.owned.delete(id); }
   async loadCanvasState(id: string) { this.check('loadCanvas'); return this.canvases.get(id) ?? null; }
   async saveCanvasState(id: string, data: CanvasData) { this.check('saveCanvas', id); this.canvases.set(id, data); }
@@ -143,12 +164,148 @@ describe('ProjectStore with server ownership rules', () => {
     erdStore._isRemoteOp = false;
   });
 
+  describe('changes made by MCP', () => {
+    const column = (id: string) => ({ id, name: id, type: 'INT' as const, nullable: true, primaryKey: false, unique: false, autoIncrement: false });
+    const addTable = (name: string) => (schema: ERDSchema) => { schema.tables.push(schemaWith(name).tables[0]); };
+    /** What useAutoSave's effect does after every change. */
+    const settle = () => { erdStore._isRemoteOp = false; };
+
+    beforeEach(async () => {
+      provider.seed('a');
+      await projectStore.init(provider);
+      erdStore.clearHistory();
+      settle();
+    });
+
+    it('are merged when a save based on the older schema is refused', async () => {
+      provider.mcp('a', addTable('from_mcp'));
+      erdStore.updateTableName('t-table_a', 'edited');
+      await projectStore.saveCurrentSchema();
+      expect(shown()).toEqual(['edited', 'from_mcp']);
+      expect(stored(provider, 'a')).toEqual(['edited', 'from_mcp']);
+      expect(projectStore.storageFull).toBe(false);
+      expect(projectStore.hasUnsavedEdits).toBe(false);
+    });
+
+    it('do not replace an edit that is not stored yet', async () => {
+      erdStore.updateTableName('t-table_a', 'edited');
+      projectStore.receiveSchema(provider.mcp('a', addTable('from_mcp')), 'mcp');
+      expect(shown()).toEqual(['edited', 'from_mcp']);
+      await projectStore.saveCurrentSchema();
+      expect(stored(provider, 'a')).toEqual(['edited', 'from_mcp']);
+    });
+
+    it('are not written back by a page without edits, and can be undone', async () => {
+      const save = vi.spyOn(provider, 'saveSchema');
+      projectStore.receiveSchema(provider.mcp('a', addTable('from_mcp')), 'mcp');
+      settle();
+      await projectStore.saveCurrentSchema();
+      expect(save).not.toHaveBeenCalled();
+      erdStore.undo();
+      await projectStore.saveCurrentSchema();
+      expect(stored(provider, 'a')).toEqual(['table_a']);
+    });
+
+    it('are applied once when the notice arrives after the refused save', async () => {
+      const notice = provider.mcp('a', addTable('from_mcp'));
+      erdStore.updateTableName('t-table_a', 'edited');
+      await projectStore.saveCurrentSchema();
+      settle();
+      erdStore.deleteTable('t-from_mcp');
+      projectStore.receiveSchema(notice, 'mcp');
+      expect(shown()).toEqual(['edited']);
+    });
+
+    it('that arrive while a save is running are stored together with it', async () => {
+      erdStore.updateTableName('t-table_a', 'edited');
+      const real = provider.saveSchema.bind(provider);
+      vi.spyOn(provider, 'saveSchema').mockImplementationOnce(async (...args) => {
+        const revision = await real(...args);
+        projectStore.receiveSchema(provider.mcp('a', addTable('from_mcp')), 'mcp');
+        return revision;
+      });
+      await projectStore.saveCurrentSchema();
+      expect(shown()).toEqual(['edited', 'from_mcp']);
+      expect(stored(provider, 'a')).toEqual(['edited', 'from_mcp']);
+      expect(projectStore.hasUnsavedEdits).toBe(false);
+    });
+
+    it('are not reverted by the older schema in a late refusal', async () => {
+      erdStore.updateTableName('t-table_a', 'edited');
+      provider.mcp('a', addTable('first'));
+      vi.spyOn(provider, 'saveSchema').mockImplementationOnce(async () => {
+        const older = (await provider.loadSchema('a'))!;
+        projectStore.receiveSchema(provider.mcp('a', addTable('second')), 'mcp');
+        throw new SchemaConflictError(older);
+      });
+      await projectStore.saveCurrentSchema();
+      expect(stored(provider, 'a')).toEqual(['edited', 'first', 'second']);
+    });
+
+    it('include an earlier one whose notice was missed', async () => {
+      provider.mcp('a', addTable('missed'));
+      projectStore.receiveSchema(provider.mcp('a', addTable('noticed')), 'mcp');
+      expect(shown()).toEqual(['table_a', 'missed', 'noticed']);
+    });
+
+    it('keep what a peer added and deleted meanwhile', () => {
+      // Peers' operations are on screen before this page stores anything.
+      erdStore._isRemoteOp = true;
+      erdStore.schema.tables = [...erdStore.schema.tables, schemaWith('from_peer').tables[0]];
+      projectStore.receiveSchema(provider.mcp('a', (s) => { s.tables[0].columns.push(column('c1')); }), 'mcp');
+      expect(shown()).toEqual(['table_a', 'from_peer']);
+      expect(erdStore.schema.tables[0].columns.map((c) => c.id)).toEqual(['c1']);
+    });
+
+    it('survive an edit sent while the page closes, which is merged if the page returns', async () => {
+      provider.mcp('a', addTable('from_mcp'));
+      erdStore.updateTableName('t-table_a', 'edited');
+      projectStore.saveOnExit();
+      expect(stored(provider, 'a')).toEqual(['table_a', 'from_mcp']);
+      await vi.waitFor(() => expect(stored(provider, 'a')).toEqual(['edited', 'from_mcp']));
+    });
+
+    it('stop after a few attempts when every retry is refused', async () => {
+      const save = vi.spyOn(provider, 'saveSchema').mockImplementation(async () => {
+        provider.mcp('a', addTable(`t${provider.revisions.get('a')}`));
+        throw new SchemaConflictError((await provider.loadSchema('a'))!);
+      });
+      erdStore.updateTableName('t-table_a', 'edited');
+      await projectStore.saveCurrentSchema();
+      expect(save).toHaveBeenCalledTimes(5);
+      expect(projectStore.storageFull).toBe(true);
+      expect(shown()[0]).toBe('edited');
+    });
+
+    it('reach a reconnecting page without losing its edits, and replace a viewer\'s copy', async () => {
+      erdStore.updateTableName('t-table_a', 'offline_edit');
+      provider.mcp('a', addTable('from_mcp'));
+      projectStore.receiveSchema((await provider.loadSchema('a'))!, 'sync');
+      expect(shown()).toEqual(['offline_edit', 'from_mcp']);
+      permissionStore.set('viewer');
+      projectStore.receiveSchema((await provider.loadSchema('a'))!, 'sync');
+      expect(shown()).toEqual(['table_a', 'from_mcp']);
+    });
+  });
+
+  it('opens a shared project once and reports one that is gone', async () => {
+    provider.seed('a');
+    await projectStore.init(provider);
+    provider.owned.add('b');
+    provider.schemas.set('b', schemaWith('theirs'));
+    expect(await projectStore.loadSharedProject('b', 'B')).toBe(true);
+    expect(shown()).toEqual(['theirs']);
+    expect(await projectStore.loadSharedProject('gone', 'Gone')).toBe(false);
+    expect(projectStore.index.projects.map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
   it('keeps the open project and index when a new project cannot be stored', async () => {
     provider.seed('a');
     await projectStore.init(provider);
     const save = vi.spyOn(provider, 'saveSchema').mockImplementation(async (id, schema) => {
       if (!provider.schemas.has(id)) throw new Error('503');
       provider.schemas.set(id, structuredClone(schema));
+      return 0;
     });
     await expect(projectStore.createProject('new')).rejects.toThrow('503');
     save.mockRestore();
@@ -272,13 +429,13 @@ describe('ProjectStore with server ownership rules', () => {
       provider.seed('a');
       await projectStore.init(provider);
       let finish = () => {};
-      const save = saves().mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+      const save = saves().mockImplementationOnce(() => new Promise<number>((resolve) => { finish = () => resolve(0); }));
       erdStore.addTable();
       const older = projectStore.saveCurrentSchema();
       erdStore.addTable();
       projectStore.saveOnExit();
       expect(save).toHaveBeenCalledTimes(2);
-      expect(save).toHaveBeenLastCalledWith('a', expect.objectContaining({ tables: expect.any(Array) }), true);
+      expect(save).toHaveBeenLastCalledWith('a', expect.objectContaining({ tables: expect.any(Array) }), { revision: 0, leaving: true });
       expect(stored(provider, 'a')).toHaveLength(3);
       finish();
       await older;
